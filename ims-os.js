@@ -644,11 +644,17 @@
   function printSummary() {
     // only the summary block (plus the common Iceman print header from ims-print.js) on one A4 landscape page
     const st = document.createElement('style'); st.id = 'osSumPrint';
-    st.textContent = '@media print{@page{size:A4 landscape;margin:10mm}'
+    // v6.7.3: everything outside the summary takes no room (no min-height, no other blocks), compact header and table, so it stays on one page
+    st.textContent = '@media print{@page{size:A4 landscape;margin:8mm}'
+      + 'body.sumOnly,body.sumOnly #app,body.sumOnly .shell,body.sumOnly #content,body.sumOnly #page,html{height:auto!important;min-height:0!important;margin:0!important;padding:0!important}'
+      + 'body.sumOnly > *:not(#app){display:none!important}'
+      + 'body.sumOnly #app > *:not(.shell){display:none!important}body.sumOnly .shell > *:not(#content){display:none!important}'
       + 'body.sumOnly #page > *:not(#osSumBlock):not(#prHead){display:none!important}'
-      + 'body.sumOnly #osSumBlock button{display:none!important}'
-      + 'body.sumOnly #osSumBlock table{font-size:10.5pt!important}body.sumOnly #osSumBlock th,body.sumOnly #osSumBlock td{padding:4px 6px!important}'
-      + 'body.sumOnly #osSumBlock h3{margin:0 0 6px!important;font-size:14pt}}';
+      + 'body.sumOnly #osSumBlock button,body.sumOnly #osSumBlock .hint{display:none!important}'
+      + 'body.sumOnly #prHead{padding:0 0 5px!important;margin:0 0 8px!important}body.sumOnly #prHead img{height:38px!important}body.sumOnly #prHead h1{font-size:16px!important}'
+      + 'body.sumOnly #osSumBlock{break-inside:avoid;page-break-inside:avoid}'
+      + 'body.sumOnly #osSumBlock table{font-size:9pt!important}body.sumOnly #osSumBlock th,body.sumOnly #osSumBlock td{padding:3px 5px!important}'
+      + 'body.sumOnly #osSumBlock h3{margin:0 0 4px!important;font-size:12pt}}';
     document.head.appendChild(st); document.body.classList.add('sumOnly');
     const h2 = document.querySelector('#page h2.pt'), old = h2 ? h2.textContent : null; if (h2) h2.textContent = 'Outstanding summary by operation';   // headline of the print header
     const done = () => { st.remove(); document.body.classList.remove('sumOnly'); if (h2) h2.textContent = old; window.removeEventListener('afterprint', done); };

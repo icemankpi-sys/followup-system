@@ -49,3 +49,4 @@ v6.6 (2026-11-21): Compare & decide as charts: comparison cards (now, before, ch
 v6.7 (2026-11-23): Outstanding Report tab opens with a daily summary by operation (Operation Head, Officer, customers, 31-60, 61-90, 91-120, 121-240, Over 240, total outstanding Over 30, total row with shares) and a CSV download of it. Control Board: Operation Head per operation (Supabase/47).
 v6.7.1 (2026-11-23): Over 240 per customer (daily sync now sends b241): Customers list, customer page and customers CSV show Over 240 and 121-240 instead of one Over 120 column; the Report summary's Over 240 comes from the customer records (falls back to the invoice lines).
 v6.7.2 (2026-11-23): Report > Summary by operation: 'Print this summary (one A4 page)' button prints only the summary table, A4 landscape, with the Iceman print header.
+v6.7.3 (2026-11-23): 'Print this summary' fits on one A4 landscape page: nothing outside the summary takes room, compact header and table.
