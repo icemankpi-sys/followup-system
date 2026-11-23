@@ -1,4 +1,5 @@
 // v6.7.1 (2026-11-23): Over 240 per customer (details.b241 from the daily sync) in Customers, customer page, CSV and the Report summary.
+// v6.7.4 (2026-11-23): Operation Head column removed from the summary, its print and CSV (Oshan).
 // v6.7 (2026-11-23): Report tab opens with a daily summary by operation: Operation Head, 31-60 / 61-90 / 91-120 / 121-240 / Over 240, total outstanding (Over 30), CSV download.
 // v6.6 (2026-11-21): Compare & decide shown as charts: comparison cards, line chart (per operation lines, period shading), pie charts (age mix now / before, share by operation, Over 60 follow-up status, money in).
 // v6.5 (2026-11-21): Compare & decide tab: pick operations (one, several, all) and a period (day / week / month / since start / two dates); this vs previous for Over 120/90/60/30, customers, cash; decisions from rules; by operation table + bars.
@@ -634,11 +635,11 @@
     const pct = (v, t) => t ? ' <span class="hint">' + Math.round(v / t * 100) + '%</span>' : '';
     return '<div id="osSumBlock"><div class="sum-ptitle" style="display:none">Iceman · Outstanding summary by operation · C40 as at ' + dmy(asAt(op)) + ' · source C40 B2001 + B2011 · printed ' + esc(fmtDT(new Date())) + '</div>'
       + '<div class="row2" style="justify-content:space-between;align-items:center"><h3 style="margin-top:4px">Summary by operation · age from the invoice date</h3><button class="btn noprint" data-osact="printsum">Print this summary (one A4 page)</button></div>'
-      + '<div class="wrap"><table style="min-width:1050px"><thead><tr><th>Operation</th><th>Operation Head</th><th>Officer</th><th class="n">Customers</th><th class="n">31-60</th><th class="n">61-90</th><th class="n">91-120</th><th class="n">121-240</th><th class="n">Over 240</th><th class="n">Total outstanding (Over 30)</th></tr></thead><tbody>'
-      + SUMROWS.map(r => '<tr><td><b>' + esc(r.op) + '</b> ' + esc(r.name) + '</td><td>' + (r.head ? esc(r.head) : '<span class="hint">not set</span>') + '</td><td>' + esc(r.officer) + '</td><td class="n">' + r.customers + '</td>' + cell(r.b31) + cell(r.b61) + cell(r.b91) + cell(r.b121) + cell(r.b241) + '<td class="n"><b>' + m0(r.o30) + '</b></td></tr>').join('')
-      + '</tbody><tfoot><tr class="tot"><td colspan="3"><b>Total · ' + SUMROWS.length + ' operations</b></td><td class="n">' + T('customers') + '</td>'
+      + '<div class="wrap"><table style="min-width:950px"><thead><tr><th>Operation</th><th>Officer</th><th class="n">Customers</th><th class="n">31-60</th><th class="n">61-90</th><th class="n">91-120</th><th class="n">121-240</th><th class="n">Over 240</th><th class="n">Total outstanding (Over 30)</th></tr></thead><tbody>'
+      + SUMROWS.map(r => '<tr><td><b>' + esc(r.op) + '</b> ' + esc(r.name) + '</td><td>' + esc(r.officer) + '</td><td class="n">' + r.customers + '</td>' + cell(r.b31) + cell(r.b61) + cell(r.b91) + cell(r.b121) + cell(r.b241) + '<td class="n"><b>' + m0(r.o30) + '</b></td></tr>').join('')
+      + '</tbody><tfoot><tr class="tot"><td colspan="2"><b>Total · ' + SUMROWS.length + ' operations</b></td><td class="n">' + T('customers') + '</td>'
       + ['b31', 'b61', 'b91', 'b121', 'b241'].map(k => '<td class="n">' + m0(T(k)) + pct(T(k), T('o30')) + '</td>').join('') + '<td class="n"><b>' + m0(T('o30')) + '</b></td></tr></tfoot></table></div>'
-      + '<div class="hint" style="margin:4px 0 12px">Buckets add up to the total. Over 240 = every invoice older than 240 days. Operation Head is set in Control Board.</div></div>';
+      + '<div class="hint" style="margin:4px 0 12px">Buckets add up to the total. Over 240 = every invoice older than 240 days.</div></div>';
   }
   // print only the summary block on one A4 landscape page
   function printSummary() {
@@ -664,9 +665,9 @@
 
   function csvSummary() {
     const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-    const head = ['Operation code', 'Operation', 'Operation Head', 'Officer', 'Customers', '31-60', '61-90', '91-120', '121-240', 'Over 240', 'Total outstanding (Over 30)', 'C40 as at'];
+    const head = ['Operation code', 'Operation', 'Officer', 'Customers', '31-60', '61-90', '91-120', '121-240', 'Over 240', 'Total outstanding (Over 30)', 'C40 as at'];
     const T = k => SUMROWS.reduce((s, r) => s + n(r[k]), 0);
-    const lines = SUMROWS.map(r => [r.op, r.name, r.head, r.officer, r.customers, r.b31.toFixed(2), r.b61.toFixed(2), r.b91.toFixed(2), n(r.b121).toFixed(2), r.b241 == null ? '' : r.b241.toFixed(2), r.o30.toFixed(2), r.as_at]);
+    const lines = SUMROWS.map(r => [r.op, r.name, r.officer, r.customers, r.b31.toFixed(2), r.b61.toFixed(2), r.b91.toFixed(2), n(r.b121).toFixed(2), r.b241 == null ? '' : r.b241.toFixed(2), r.o30.toFixed(2), r.as_at]);
     lines.push(['TOTAL', '', '', '', T('customers'), T('b31').toFixed(2), T('b61').toFixed(2), T('b91').toFixed(2), T('b121').toFixed(2), T('b241').toFixed(2), T('o30').toFixed(2), '']);
     const txt = '﻿' + head.map(q).join(',') + '\r\n' + lines.map(l => l.map(q).join(',')).join('\r\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], {type: 'text/csv'})); a.download = 'Outstanding summary by operation ' + (asAt(op) || '') + '.csv'; document.body.appendChild(a); a.click(); a.remove();
