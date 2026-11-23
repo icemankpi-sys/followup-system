@@ -40,8 +40,9 @@
       + '<button class="btn p" data-cbact="saveg">Save global</button><button class="btn" data-cbact="applyall" title="Copy the default block / warn days to every operation">Use defaults for all operations</button></div>'
       + '<div class="hint">Master switch: Off = no mails at all · Test = every operation\'s mail goes only to the test address · Live = each operation follows its own mode below.</div></div>'
       + '<div class="card" style="margin-top:10px"><div class="row2" style="justify-content:space-between"><h3>By operation</h3><button class="btn p" data-cbact="saveall">Save all changes</button></div>'
-      + '<div class="wrap"><table style="min-width:1350px"><thead><tr><th>Operation</th><th>Officer</th><th>Officer e-mail(s)</th><th>CC (Operation Head etc.)</th><th class="n">Block days</th><th class="n">Warn days before</th><th class="n">Warn from day</th><th>Also list outlets over block</th><th>Mode</th><th class="n">Today: near block</th><th class="n">Today: over block</th><th>Last mail</th></tr></thead><tbody>'
+      + '<div class="wrap"><table style="min-width:1350px"><thead><tr><th>Operation</th><th>Operation Head</th><th>Officer</th><th>Officer e-mail(s)</th><th>CC (Operation Head etc.)</th><th class="n">Block days</th><th class="n">Warn days before</th><th class="n">Warn from day</th><th>Also list outlets over block</th><th>Mode</th><th class="n">Today: near block</th><th class="n">Today: over block</th><th>Last mail</th></tr></thead><tbody>'
       + list.map(s => { const p = preview(s), l = lastOf(s.operation); return '<tr data-row="' + e(s.operation) + '"><td><b>' + e(s.operation) + '</b> <span class="hint">' + e(opName(s.operation)) + '</span></td>'
+        + '<td><input data-cb="op_head" data-op="' + e(s.operation) + '" value="' + e(s.op_head) + '" placeholder="name" style="width:130px"></td>'
         + '<td><input data-cb="officer" data-op="' + e(s.operation) + '" value="' + e(s.officer) + '" style="width:150px"></td>'
         + '<td><input data-cb="to_emails" data-op="' + e(s.operation) + '" value="' + e(s.to_emails) + '" placeholder="name@icemanlk.com" style="width:210px"></td>'
         + '<td><input data-cb="cc_emails" data-op="' + e(s.operation) + '" value="' + e(s.cc_emails) + '" placeholder="optional" style="width:190px"></td>'
@@ -61,7 +62,7 @@
     const g = k => { const el = document.querySelector('[data-cb="' + k + '"][data-op="' + CSS.escape(opCode) + '"]'); return el ? (el.type === 'checkbox' ? el.checked : el.value) : undefined; };
     const o = {operation: opCode, to_emails: cleanMails(g('to_emails')), cc_emails: cleanMails(g('cc_emails')), block_days: Math.round(n(g('block_days'))), warn_days: Math.round(n(g('warn_days'))), mode: g('mode')};
     if (opCode === '*') o.send_days = [...document.querySelectorAll('[data-cbday]')].filter(x => x.checked).map(x => x.dataset.cbday).join(',');
-    else { o.officer = (g('officer') || '').trim(); o.include_over = !!g('include_over'); }
+    else { o.officer = (g('officer') || '').trim(); o.op_head = (g('op_head') || '').trim(); o.include_over = !!g('include_over'); }
     if (!okMails(o.to_emails) || !okMails(o.cc_emails)) throw new Error(opCode + ': check the e-mail address (several: separate with a comma)');
     if (!(o.block_days >= 1 && o.block_days <= 400)) throw new Error(opCode + ': block days must be 1 to 400');
     if (!(o.warn_days >= 0 && o.warn_days <= 120) || o.warn_days >= o.block_days) throw new Error(opCode + ': warn days must be less than the block days');

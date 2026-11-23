@@ -1,3 +1,4 @@
+// v6.7 (2026-11-23): Report tab opens with a daily summary by operation: Operation Head, 31-60 / 61-90 / 91-120 / 121-240 / Over 240, total outstanding (Over 30), CSV download.
 // v6.6 (2026-11-21): Compare & decide shown as charts: comparison cards, line chart (per operation lines, period shading), pie charts (age mix now / before, share by operation, Over 60 follow-up status, money in).
 // v6.5 (2026-11-21): Compare & decide tab: pick operations (one, several, all) and a period (day / week / month / since start / two dates); this vs previous for Over 120/90/60/30, customers, cash; decisions from rules; by operation table + bars.
 // v6.4 (2026-11-21): All operations dashboard redesigned (Overview / Details / Trend): Over 30/60/90/120/240 by operation (Over 240 from the invoice lines), age mix, Needs you, weekly A/B/C rings, officer table, trend, cash bars, Over 60 trend per operation.
@@ -611,12 +612,47 @@
       + '<div class="card" style="margin-top:10px"><h3>Action list (' + acts.length + ')</h3><div class="hint">P1 = promise missed / returned cheque (all) · P2 = Over 60 with no remark (top 15 per operation) · P3 = no update 7+ days and invoices turning 61+ in 7 days (top 10 each per operation)</div>' + actTable(acts, 60) + '</div>';
   }
 
+  // ---------- Daily summary by operation (v6.7): age buckets 31-60 / 61-90 / 91-120 / 121-240 / Over 240, total, Operation Head ----------
+  let SUMROWS = [];
+  async function opSummary(codes) {
+    let heads = {};
+    try { (await api('/rest/v1/os_alert_settings?select=operation,op_head,officer') || []).forEach(x => heads[x.operation] = x); } catch (e) {}
+    const ag = await ageByOp(codes);
+    SUMROWS = codes.map(c => {
+      const d = lastDay(c) || {}, g = ag[c] || {};
+      const b31 = n(d.b31), b61 = n(d.b61), b91 = n(d.b91), b120 = n(d.b120);
+      const okL = g.ok && Math.abs(n(g.b121) + n(g.b241) - b120) < 1;   // lines must tie to the day's Over 120, else show Over 120 whole in 121-240
+      const b121 = okL ? g.b121 : b120, b241 = okL ? g.b241 : null;
+      return {op: c, name: opName(c), head: (heads[c] && heads[c].op_head) || '', officer: (heads[c] && heads[c].officer) || ((targetOf(c) || {}).officer) || '', customers: n(d.customers),
+        b31, b61, b91, b121, b241, o30: b31 + b61 + b91 + b120, as_at: d.as_at || ''};
+    }).filter(r => r.o30 > 0 || r.customers > 0).sort((a, b) => b.o30 - a.o30);
+    const T = k => SUMROWS.reduce((s, r) => s + n(r[k]), 0), cell = v => '<td class="n">' + (v == null ? '-' : m0(v)) + '</td>';
+    const pct = (v, t) => t ? ' <span class="hint">' + Math.round(v / t * 100) + '%</span>' : '';
+    return '<h3 style="margin-top:4px">Summary by operation · age from the invoice date</h3>'
+      + '<div class="wrap"><table style="min-width:1050px"><thead><tr><th>Operation</th><th>Operation Head</th><th>Officer</th><th class="n">Customers</th><th class="n">31-60</th><th class="n">61-90</th><th class="n">91-120</th><th class="n">121-240</th><th class="n">Over 240</th><th class="n">Total outstanding (Over 30)</th></tr></thead><tbody>'
+      + SUMROWS.map(r => '<tr><td><b>' + esc(r.op) + '</b> ' + esc(r.name) + '</td><td>' + (r.head ? esc(r.head) : '<span class="hint">not set</span>') + '</td><td>' + esc(r.officer) + '</td><td class="n">' + r.customers + '</td>' + cell(r.b31) + cell(r.b61) + cell(r.b91) + cell(r.b121) + cell(r.b241) + '<td class="n"><b>' + m0(r.o30) + '</b></td></tr>').join('')
+      + '</tbody><tfoot><tr class="tot"><td colspan="3"><b>Total · ' + SUMROWS.length + ' operations</b></td><td class="n">' + T('customers') + '</td>'
+      + ['b31', 'b61', 'b91', 'b121', 'b241'].map(k => '<td class="n">' + m0(T(k)) + pct(T(k), T('o30')) + '</td>').join('') + '<td class="n"><b>' + m0(T('o30')) + '</b></td></tr></tfoot></table></div>'
+      + '<div class="hint" style="margin:4px 0 12px">Buckets add up to the total. 121-240 and Over 240 come from the invoice lines of the latest C40 update. Operation Head is set in Control Board.</div>';
+  }
+  function csvSummary() {
+    const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const head = ['Operation code', 'Operation', 'Operation Head', 'Officer', 'Customers', '31-60', '61-90', '91-120', '121-240', 'Over 240', 'Total outstanding (Over 30)', 'C40 as at'];
+    const T = k => SUMROWS.reduce((s, r) => s + n(r[k]), 0);
+    const lines = SUMROWS.map(r => [r.op, r.name, r.head, r.officer, r.customers, r.b31.toFixed(2), r.b61.toFixed(2), r.b91.toFixed(2), n(r.b121).toFixed(2), r.b241 == null ? '' : r.b241.toFixed(2), r.o30.toFixed(2), r.as_at]);
+    lines.push(['TOTAL', '', '', '', T('customers'), T('b31').toFixed(2), T('b61').toFixed(2), T('b91').toFixed(2), T('b121').toFixed(2), T('b241').toFixed(2), T('o30').toFixed(2), '']);
+    const txt = '﻿' + head.map(q).join(',') + '\r\n' + lines.map(l => l.map(q).join(',')).join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], {type: 'text/csv'})); a.download = 'Outstanding summary by operation ' + (asAt(op) || '') + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+  }
+
   // ---------- Report (printable) + CSV ----------
-  function report() {
+  async function report() {
     const codes = op ? [op] : myOps().map(o => o.code), act = custRows().filter(r => codes.includes(r.operation) && isActive(r)), wk = curWeek(), acts = actionList(codes);
     const S2 = (a, f) => a.reduce((s, r) => s + f(r), 0), top = act.slice().sort((a, b) => o60(b) - o60(a)).slice(0, 40);
-    $('page').innerHTML = '<div class="noprint row2"><button class="btn p" data-osact="print">Print / Save as PDF</button><button class="btn" data-osact="csv">Download Excel (CSV)</button></div>'
+    const sumHtml = await opSummary(codes);
+    $('page').innerHTML = '<div class="noprint row2"><button class="btn p" data-osact="print">Print / Save as PDF</button><button class="btn" data-osact="csvsum">Download summary by operation (CSV)</button><button class="btn" data-osact="csv">Download customers (CSV)</button></div>'
       + '<h2 class="pt">Outstanding daily report</h2><div class="hint">' + (op ? esc(op + ' - ' + opName(op)) : 'All my operations') + ' · C40 as at ' + dmy(asAt(op)) + ' · source C40 B2001 + B2011 · Iceman IMS</div>'
+      + sumHtml
       + '<table style="margin:8px 0"><tbody>' + [['Over 120 total', m2(S2(act, r => n(D(r).b120)))], ['Over 90 total', m2(S2(act, r => n(D(r).o90)))], ['Over 60 total', m2(S2(act, o60))], ['Over 30 total', m2(S2(act, o30))], ['Customers over 30', act.length], ['Cash at the last update', m2(S2(act, r => n(D(r).cash)))], ['Set off at the last update', m2(S2(act, r => n(D(r).setoff)))], ['Promise missed', act.filter(promiseMissed).length], ['Over 60 with no remark', act.filter(r => o60(r) >= 1 && !r.reason).length]].map(x => '<tr><td>' + x[0] + '</td><td class="n"><b>' + x[1] + '</b></td></tr>').join('') + '</tbody></table>'
       + (wk ? '<h3>Weekly targets (' + esc(wk) + ')</h3>' + weekTable(codes, wk) : '')
       + '<h3 style="margin-top:12px">Action list</h3>' + actTable(acts)
@@ -727,6 +763,7 @@
     else if (t.dataset.osact === 'clear') { Object.assign(OF, {band: '', rep: '', flag: '', reason: '', text: '', status: 'active'}); go(); }
     else if (t.dataset.osact === 'print') window.print();
     else if (t.dataset.osact === 'csv') csv();
+    else if (t.dataset.osact === 'csvsum') csvSummary();
     else if (t.dataset.osact === 'decision') window.osDecisionView();
     else if (t.dataset.osact === 'nrall') { NR_ALL = !NR_ALL; go(); }
     else if (t.dataset.osact === 'nrlist') { Object.assign(OF, {band: '', rep: '', flag: 'nr', reason: '', text: '', status: 'active'}); tab = 'cust'; go('items', 'receivable'); }
