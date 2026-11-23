@@ -632,13 +632,30 @@
     }).filter(r => r.o30 > 0 || r.customers > 0).sort((a, b) => b.o30 - a.o30);
     const T = k => SUMROWS.reduce((s, r) => s + n(r[k]), 0), cell = v => '<td class="n">' + (v == null ? '-' : m0(v)) + '</td>';
     const pct = (v, t) => t ? ' <span class="hint">' + Math.round(v / t * 100) + '%</span>' : '';
-    return '<h3 style="margin-top:4px">Summary by operation · age from the invoice date</h3>'
+    return '<div id="osSumBlock"><div class="sum-ptitle" style="display:none">Iceman · Outstanding summary by operation · C40 as at ' + dmy(asAt(op)) + ' · source C40 B2001 + B2011 · printed ' + esc(fmtDT(new Date())) + '</div>'
+      + '<div class="row2" style="justify-content:space-between;align-items:center"><h3 style="margin-top:4px">Summary by operation · age from the invoice date</h3><button class="btn noprint" data-osact="printsum">Print this summary (one A4 page)</button></div>'
       + '<div class="wrap"><table style="min-width:1050px"><thead><tr><th>Operation</th><th>Operation Head</th><th>Officer</th><th class="n">Customers</th><th class="n">31-60</th><th class="n">61-90</th><th class="n">91-120</th><th class="n">121-240</th><th class="n">Over 240</th><th class="n">Total outstanding (Over 30)</th></tr></thead><tbody>'
       + SUMROWS.map(r => '<tr><td><b>' + esc(r.op) + '</b> ' + esc(r.name) + '</td><td>' + (r.head ? esc(r.head) : '<span class="hint">not set</span>') + '</td><td>' + esc(r.officer) + '</td><td class="n">' + r.customers + '</td>' + cell(r.b31) + cell(r.b61) + cell(r.b91) + cell(r.b121) + cell(r.b241) + '<td class="n"><b>' + m0(r.o30) + '</b></td></tr>').join('')
       + '</tbody><tfoot><tr class="tot"><td colspan="3"><b>Total · ' + SUMROWS.length + ' operations</b></td><td class="n">' + T('customers') + '</td>'
       + ['b31', 'b61', 'b91', 'b121', 'b241'].map(k => '<td class="n">' + m0(T(k)) + pct(T(k), T('o30')) + '</td>').join('') + '<td class="n"><b>' + m0(T('o30')) + '</b></td></tr></tfoot></table></div>'
-      + '<div class="hint" style="margin:4px 0 12px">Buckets add up to the total. 121-240 and Over 240 come from the invoice lines of the latest C40 update. Operation Head is set in Control Board.</div>';
+      + '<div class="hint" style="margin:4px 0 12px">Buckets add up to the total. Over 240 = every invoice older than 240 days. Operation Head is set in Control Board.</div></div>';
   }
+  // print only the summary block on one A4 landscape page
+  function printSummary() {
+    // only the summary block (plus the common Iceman print header from ims-print.js) on one A4 landscape page
+    const st = document.createElement('style'); st.id = 'osSumPrint';
+    st.textContent = '@media print{@page{size:A4 landscape;margin:10mm}'
+      + 'body.sumOnly #page > *:not(#osSumBlock):not(#prHead){display:none!important}'
+      + 'body.sumOnly #osSumBlock button{display:none!important}'
+      + 'body.sumOnly #osSumBlock table{font-size:10.5pt!important}body.sumOnly #osSumBlock th,body.sumOnly #osSumBlock td{padding:4px 6px!important}'
+      + 'body.sumOnly #osSumBlock h3{margin:0 0 6px!important;font-size:14pt}}';
+    document.head.appendChild(st); document.body.classList.add('sumOnly');
+    const h2 = document.querySelector('#page h2.pt'), old = h2 ? h2.textContent : null; if (h2) h2.textContent = 'Outstanding summary by operation';   // headline of the print header
+    const done = () => { st.remove(); document.body.classList.remove('sumOnly'); if (h2) h2.textContent = old; window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    setTimeout(() => window.print(), 50);
+  }
+
   function csvSummary() {
     const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
     const head = ['Operation code', 'Operation', 'Operation Head', 'Officer', 'Customers', '31-60', '61-90', '91-120', '121-240', 'Over 240', 'Total outstanding (Over 30)', 'C40 as at'];
@@ -768,6 +785,7 @@
     else if (t.dataset.osact === 'print') window.print();
     else if (t.dataset.osact === 'csv') csv();
     else if (t.dataset.osact === 'csvsum') csvSummary();
+    else if (t.dataset.osact === 'printsum') printSummary();
     else if (t.dataset.osact === 'decision') window.osDecisionView();
     else if (t.dataset.osact === 'nrall') { NR_ALL = !NR_ALL; go(); }
     else if (t.dataset.osact === 'nrlist') { Object.assign(OF, {band: '', rep: '', flag: 'nr', reason: '', text: '', status: 'active'}); tab = 'cust'; go('items', 'receivable'); }
