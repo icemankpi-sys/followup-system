@@ -442,7 +442,17 @@ function paintMods(keepOpen) {
     const shut = !!grpShut[g];
     return '<div class="mg' + (shut ? ' shut' : '') + '"><button type="button" class="mgh" data-grp="' + esc(g) + '" aria-expanded="' + (shut ? 'false' : 'true') + '" title="' + esc(g) + (shut ? ': show' : ': hide') + '"><span class="mgn">' + esc(g) + '</span>'
       + (shut ? '<span class="mgc">' + ms.length + '</span>' + (tot ? '<span class="cnt">' + tot + '</span>' : '') : '') + '<span class="chev" aria-hidden="true">&#9662;</span></button><div class="mgb">' + items + '</div></div>';
-  }).join('');
+  }).join('') + mainDashMenu();
+}
+// v6.8 (2026-12-02): Main Dashboard set (live C40 dashboards, view only). Each opens in its own tab so it can go full screen on a projector.
+// Shown to Admin and to users who can see Outstanding; the page itself reads the c40_* tables under the same access rule.
+const MAIN_DASH = [['dashboard.html', 'All Operation Total', 'C40 ageing summary · Present', 'AT']];
+function mainDashMenu() {
+  if (!(me && (me.role === 'admin' || visibleMods().some(m => m.id === 'receivable')))) return '';
+  const g = 'Main Dashboard', shut = !!grpShut[g];
+  const items = MAIN_DASH.map(d => '<a class="mod" style="text-decoration:none" href="' + d[0] + '" target="_blank" rel="noopener" title="' + esc(g + ' · ' + d[1]) + ' (opens in a new tab)"><span class="ic">' + d[3] + '</span><span class="tx">' + esc(d[1]) + ' &#8599;<small>' + esc(d[2]) + '</small></span></a>').join('');
+  return '<div class="mg' + (shut ? ' shut' : '') + '"><button type="button" class="mgh" data-grp="' + g + '" aria-expanded="' + (shut ? 'false' : 'true') + '" title="' + g + (shut ? ': show' : ': hide') + '"><span class="mgn">' + g + '</span>'
+    + (shut ? '<span class="mgc">' + MAIN_DASH.length + '</span>' : '') + '<span class="chev" aria-hidden="true">&#9662;</span></button><div class="mgb">' + items + '</div></div>';
 }
 
 // ---------- navigation ----------
