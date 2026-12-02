@@ -61,6 +61,7 @@ tbody tr.hl{outline:3px solid var(--hlb);outline-offset:-2px}
 :root[data-theme="dark"] #board td.cs{background:#1e3a66!important;outline-color:#64b5f6}
 #csum{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:40;display:flex;gap:14px;align-items:center;padding:9px 16px;
   background:var(--card);color:var(--ink);border:2px solid #1565c0;border-radius:10px;box-shadow:0 6px 22px rgba(0,0,0,.25);font-size:16px;white-space:nowrap}
+#csum[hidden]{display:none}
 #csum b{font-size:20px} #csum button{font:inherit;font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);cursor:pointer}
 @media print{#csum{display:none!important}}
 tr.total td{background:var(--tot);font-weight:800;font-size:19px;border-top:3px double var(--ink)}
@@ -131,6 +132,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
 <div class="bar">
   <button onclick="side(!document.body.classList.contains('side-open'))" title="Reports list">&#9776; Reports</button>
   <b>Main Dashboard · All Operation Total</b>
+  <select id="wsel" onchange="weekChange()" title="Week: Tuesday to Monday"></select>
   <button onclick="step(1)" title="Previous date (←)">◀</button>
   <select id="dsel" onchange="load()"></select>
   <button onclick="step(-1)" title="Next date (→)">▶</button>
@@ -157,7 +159,7 @@ const URL_ = 'https://wsskyomrvhcfpsdukwaw.supabase.co';
 const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Indzc2t5b21ydmhjZnBzZHVrd2F3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM0NjczNDIsImV4cCI6MjEwOTA0MzM0Mn0.IztfmYjaxoxcNFr8JDc-e6rtidcNeicmjy5pGJBoP0Y';
 const $ = id => document.getElementById(id);
 const BANDS = [['cur', 'Current'], ['d1_30', '1-30'], ['d31_60', '31-60'], ['d61_90', '61-90'], ['d91_120', '91-120'], ['over120', 'Over 120']];
-let sess = null, dates = [], rows = [], ups = [], timer = null;
+let sess = null, dates = [], rows = [], ups = [], fulls = [], timer = null;
 const HL = new Set();   // highlighted rows (company|class); kept when the date, units or options change. The tiles show only these rows.
 const CS = new Map();   // right-click selected cells: "row key|column" -> value; their sum shows in the #csum box
 document.addEventListener('click', e => {
@@ -227,26 +229,49 @@ $('lpass').addEventListener('keydown', e => { if (e.key === 'Enter') signIn(); }
 async function start() {
   $('login').hidden = true; $('app').hidden = false;
   try {
-    const u = await api('/rest/v1/c40_uploads?report=eq.B2001&kind=eq.summary&select=report_date&order=report_date.desc');
+    // every day with a B2001 class summary, or else a B2011 export (class figures rebuilt from it): view c40_class_days
+    const u = await api('/rest/v1/c40_class_days?select=report_date&order=report_date.desc');
     dates = [...new Set(u.map(x => x.report_date))];
   } catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
-  if (!dates.length) { $('msg').textContent = 'No B2001 summary uploaded yet (run Push-C40ToIMS.ps1).'; return; }
-  $('dsel').innerHTML = dates.map(d => `<option value="${d}">${fmtD(d)}</option>`).join('');
+  if (!dates.length) { $('msg').textContent = 'No C40 data uploaded yet (run Push-C40ToIMS.ps1).'; return; }
+  const ws = [...new Set(dates.map(weekOf))];   // newest week first
+  $('wsel').innerHTML = '<option value="">All dates</option>' + ws.map(w => `<option value="${w}">${weekLabel(w)}</option>`).join('');
   const q = new URLSearchParams(location.search).get('date');
-  if (q && dates.includes(q)) $('dsel').value = q;
+  const sv = store('c40d_week');
+  $('wsel').value = q && dates.includes(q) ? weekOf(q) : (sv !== null && (sv === '' || ws.includes(sv)) ? sv : ws[0]);
+  fillDates(q && dates.includes(q) ? q : null);
   await load();
 }
+// ---------- week filter: a week runs Tuesday to Monday (Monday evening closes it) ----------
+const iso = dt => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+const day0 = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+function weekOf(s) { const dt = day0(s); dt.setDate(dt.getDate() - (dt.getDay() + 5) % 7); return iso(dt); }   // the Tuesday on or before
+function weekEnd(w) { const dt = day0(w); dt.setDate(dt.getDate() + 6); return iso(dt); }
+function weekLabel(w) {
+  const n = dates.filter(d => weekOf(d) === w).length, s = day0(w);
+  const mon = s.toLocaleString('en-US', {month: 'short'}), wk = Math.floor((s.getDate() - 1) / 7) + 1;
+  return `${mon} ${s.getFullYear()} W${wk} · Tue ${fmtD(w).slice(0, 5)} – Mon ${fmtD(weekEnd(w)).slice(0, 5)} (${n} day${n > 1 ? 's' : ''})`;
+}
+function shown() { const w = $('wsel').value; return w ? dates.filter(d => weekOf(d) === w) : dates; }
+function fillDates(pick) {
+  const l = shown();
+  $('dsel').innerHTML = l.map(d => `<option value="${d}">${fmtD(d)} ${day0(d).toLocaleString('en-US', {weekday: 'short'})}</option>`).join('');
+  $('dsel').value = pick && l.includes(pick) ? pick : l[0];   // default: the latest day of the week (the week's close)
+}
+function weekChange() { store('c40d_week', $('wsel').value); fillDates(null); load(); }
 async function load() {
   const d = $('dsel').value; $('msg').textContent = '';
   try {
-    [rows, ups] = await Promise.all([
-      api(`/rest/v1/c40_b2001_summary?report_date=eq.${d}&select=company,class,total,cur,d1_30,d31_60,d61_90,d91_120,over120`),
-      api(`/rest/v1/c40_uploads?report_date=eq.${d}&report=eq.B2001&kind=eq.summary&select=company,as_of,exported_at,check_ok,uploaded_at`)
+    [rows, ups, fulls] = await Promise.all([
+      api(`/rest/v1/c40_class_summary?report_date=eq.${d}&select=company,class,total,cur,d1_30,d31_60,d61_90,d91_120,over120,src`),
+      api(`/rest/v1/c40_class_days?report_date=eq.${d}&select=company,src,as_of,exported_at,check_ok`),
+      api(`/rest/v1/c40_uploads?report_date=eq.${d}&report=eq.B2001&kind=eq.full&select=company,file_totals`)
     ]);
+    ups.forEach(x => { if (x.src === 'b2011') x.as_of = ''; });   // B2011 carries a period, not "DATE AS OF"
   } catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
   render();
 }
-function step(k) { const i = dates.indexOf($('dsel').value) + k; if (i >= 0 && i < dates.length) { $('dsel').value = dates[i]; load(); } }
+function step(k) { const l = shown(), i = l.indexOf($('dsel').value) + k; if (i >= 0 && i < l.length) { $('dsel').value = l[i]; load(); } }
 
 // ---------- view ----------
 const fmtD = d => { const [y, m, x] = d.split('-'); return `${x}-${m}-${y}`; };
@@ -314,16 +339,23 @@ function render() {
   const mccRow = rows.find(r => /^MCC\b/i.test(r.class));
   if (mccRow && !mcc) notes.push(`MCC Colombo Rs ${Math.round(Number(mccRow.total)).toLocaleString('en-US')} not in this table`);
   if ($('units').value !== 'mn') notes.push('Rounded to whole rupees');
+  const rb = [...new Set(rows.filter(r => r.src === 'b2011').map(r => r.company))];
+  if (rb.length) {
+    // the B2001 (by customer) total of that day was net of credit notes and journals; show it so the official figure stays visible
+    const ft = rb.map(c => { const f = fulls.find(x => x.company === c); return f && f.file_totals ? `${c} Rs ${Math.round(Number(f.file_totals.t)).toLocaleString('en-US')}` : ''; }).filter(Boolean);
+    notes.push(`<b>${rb.join(' and ')}: class figures rebuilt from B2011 by the current C40 class summary rule (Invoice + Returned Cheque, credit notes and journals left out)</b>` +
+      (ft.length ? `; that day's C40 B2001 total, net of credit notes: ${ft.join(', ')}` : ''));
+  }
   if (missing.length) notes.push(`<b style="color:#c62828">${missing.join(' and ')} summary not uploaded for this date</b>`);
   if (ups.some(x => x.check_ok === false)) notes.push('<b style="color:#c62828">Upload check failed: see _upload log.csv</b>');
 
   $('board').innerHTML = `
     <div class="ttl"><div class="t0">Iceman · Main Dashboard</div><div class="t1">ALL OPERATION TOTAL · CUSTOMER AGEING SUMMARY</div>
-      <div class="t2">${esc(asOf)}</div><div class="t3">${ex.length ? 'Export Date and Time ' + ex.join(' / ') : ''}${$('units').value === 'mn' ? ' · figures in Rs Mn' : ''}</div></div>
+      <div class="t2">${esc(asOf)}</div><div class="t3">${$('wsel').value ? 'Week Tue ' + fmtD($('wsel').value) + ' to Mon ' + fmtD(weekEnd($('wsel').value)) + ' · ' : ''}${ex.length ? 'Export Date and Time ' + ex.join(' / ') : ''}${$('units').value === 'mn' ? ' · figures in Rs Mn' : ''}</div></div>
     ${tiles}
     <table><thead><tr><th>Class</th>${cols.map(b => `<th>${b[1]}</th>`).join('')}<th>Total</th></tr></thead><tbody>${body}</tbody></table>
     <div class="foot"><div class="lg"><span><i style="background:var(--ccs)"></i>CCS (Iceman Cold Chain Services)</span><span><i style="background:var(--dis)"></i>DIS (Iceman Distributors)</span>${heat ? '<span><i style="background:var(--a1)"></i>61-90</span><span><i style="background:var(--a2)"></i>91-120</span><span><i style="background:var(--a3)"></i>Over 120</span>' : ''}</div>
-      <div>${notes.join(' · ')}${notes.length ? ' · ' : ''}Source: C40 B2001 summary (CCS + DIS) · IMS</div></div>`;
+      <div>${notes.join(' · ')}${notes.length ? ' · ' : ''}Source: C40 ${rb.length === companies.length && rb.length ? 'B2011 (by class)' : rb.length ? 'B2001 summary / B2011' : 'B2001 summary'} (CCS + DIS) · IMS</div></div>`;
   // drop selected cells that no longer exist (other date / option), then refresh their values and the sum box
   const live = new Map([...$('board').querySelectorAll('td[data-cell]')].map(td => [td.dataset.cell, Number(td.dataset.v)]));
   [...CS.keys()].forEach(k => { if (live.has(k)) CS.set(k, live.get(k)); else CS.delete(k); });
