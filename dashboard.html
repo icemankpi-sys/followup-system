@@ -67,6 +67,10 @@ svg.tc{width:100%;height:auto;display:block;font-family:inherit}
 svg.tc text{fill:var(--mute);font-size:13px} svg.tc .lbl{fill:var(--ink);font-weight:700;font-size:14px}
 svg.tc .gl{stroke:var(--grid);stroke-width:1} svg.tc .ax{stroke:var(--axis);stroke-width:1}
 svg.tc .xh{stroke:var(--mute);stroke-width:1;stroke-dasharray:3 3}
+svg.trLine{margin-bottom:6px} svg.tc tspan.up{fill:#c62828} svg.tc tspan.dn{fill:#2e7d32}
+.ttab span.up{color:#c62828} .ttab span.dn{color:#2e7d32}
+:root[data-theme="dark"] svg.tc tspan.up{fill:#ff8a80} :root[data-theme="dark"] svg.tc tspan.dn{fill:#81c784}
+:root[data-theme="dark"] .ttab span.up{color:#ff8a80} :root[data-theme="dark"] .ttab span.dn{color:#81c784}
 svg.tc rect.seg:hover,svg.tc path.seg:hover{opacity:.85}
 table.ttab{margin-top:16px} table.ttab th{font-size:15px} table.ttab td{font-size:15px;padding:4px 10px}
 table.ttab td.k{text-align:left;font-weight:600} table.ttab i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
@@ -121,6 +125,11 @@ body.side-open #side{transform:none}
 #side .ri:hover{background:var(--tot)} #side .ri.on{background:var(--tot);font-weight:700;box-shadow:inset 4px 0 0 var(--accent)}
 #side .ri i{flex:none;width:28px;height:28px;border-radius:7px;background:var(--head);color:#fff;display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:700}
 #side .ri small{display:block;color:var(--mute);font-weight:400;font-size:12px}
+#side .rsub{margin:-2px 0 8px 22px;padding:4px 0 4px 10px;border-left:2px solid var(--line)}
+#side .rsh{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);padding:2px 8px 4px}
+#side .ro{display:block;width:100%;text-align:left;border:0;background:none;color:var(--ink);font:inherit;font-size:13px;padding:5px 8px;border-radius:6px;cursor:pointer}
+#side .ro.in{padding-left:20px;color:var(--mute)} #side .ro:hover{background:var(--tot);color:var(--ink)}
+#side .ro.on{background:var(--tot);color:var(--ink);font-weight:700;box-shadow:inset 3px 0 0 var(--accent)}
 #side .note{padding:10px 14px;font-size:12px;color:var(--mute);border-top:1px solid var(--line)}
 #sideTab{position:fixed;left:0;top:50%;transform:translateY(-50%);z-index:25;writing-mode:vertical-rl;padding:12px 5px;border:1px solid var(--line);border-left:0;
   border-radius:0 8px 8px 0;background:var(--card);color:var(--mute);font-size:12px;cursor:pointer;opacity:.6}
@@ -462,6 +471,7 @@ function render() {
 // Every uploaded day, class figures rebuilt from B2011 by one rule (view c40_class_b2011, or c40_class_no_cargills),
 // fetched one day at a time (one day ≈ 0.1 s; all days in one query ≈ 4 s) and kept in memory: past days do not change.
 const TC = new Map();
+let TROPS = [], TRWANT = null;   // operation list (value, label, indent) and a pick made in the Reports bar
 const trView = () => $('oNoCg').checked ? 'c40_class_no_cargills' : 'c40_class_b2011';
 async function loadTrend() {
   const view = trView(), need = dates.filter(d => !TC.has(view + '|' + d));
@@ -480,6 +490,16 @@ function tip(e, html) { const t = $('ttip'); if (!html) { t.hidden = true; retur
   if (x + w > innerWidth - 8) x = e.clientX - w - 16; if (y + h > innerHeight - 8) y = e.clientY - h - 14; t.style.left = x + 'px'; t.style.top = y + 'px'; }
 const chgTxt = (now, was) => { if (was == null) return ''; const d = now - was, c = Math.abs(d) < 0.5 ? '' : d > 0 ? 'up' : 'dn';
   return ` <span class="${c}">${d > 0.5 ? '+' : d < -0.5 ? '−' : ''}${Math.round(Math.abs(d)).toLocaleString('en-US')}${was ? ` (${d / was * 100 > 0.05 ? '+' : d / was * 100 < -0.05 ? '−' : ''}${Math.abs(d / was * 100).toFixed(1)}%)` : ''}</span>`; };
+// trend panel scale: 5 Mn grid when the range is 5 Mn to 80 Mn, else a wider step; a range under 5 Mn (small operation) gets a finer step
+function gridStep(r) {
+  r = Math.max(r, 1); const s = 5e6;
+  if (r / s > 16) return [1e7, 2e7, 2.5e7, 5e7, 1e8, 2e8, 2.5e8, 5e8].find(x => r / x <= 16) || 1e9;
+  if (r >= s) return s;
+  return [2e6, 1e6, 5e5, 2e5, 1e5, 5e4, 2e4, 1e4, 5e3, 2e3, 1e3].find(x => r / x >= 3) || 1e3;
+}
+const axTxt = (v, st) => st % 1e6 === 0 ? Math.round(v / 1e6).toLocaleString('en-US') + ' Mn' : Math.round(v / 1e3).toLocaleString('en-US') + ' K';
+const shortTxt = v => Math.abs(v) >= 1e7 ? Math.round(v / 1e6).toLocaleString('en-US') + ' Mn' : Math.round(v / 1e3).toLocaleString('en-US') + ' K';
+const chgSvg = (now, was) => chgTxt(now, was).replace(/<span class="(\w*)">/, '<tspan class="$1">').replace('</span>', '</tspan>');
 let TRD = null;   // what the charts show, for the hover handlers
 
 function renderTrend() {
@@ -490,10 +510,13 @@ function renderTrend() {
   const ks = new Map(); days.forEach(d => TC.get(view + '|' + d).forEach(r => ks.set(r.company + '|' + r.class, 1)));
   const keys = [...ks.keys()].filter(k => mcc || !/\|MCC\b/i.test(k))
     .sort((a, b) => a.slice(0, 3) === b.slice(0, 3) ? a.toUpperCase().localeCompare(b.toUpperCase()) : a.startsWith('CCS') ? -1 : 1);
-  const want = $('trOp').value || store('c40d_trOp') || 'ALL';
-  $('trOp').innerHTML = '<option value="ALL">All operations</option><option value="C:CCS">CCS · all classes</option><option value="C:DIS">DIS · all classes</option>' +
-    keys.map(k => `<option value="K:${esc(k)}">${esc(k.split('|')[1])} · ${k.split('|')[0]}</option>`).join('');
-  $('trOp').value = [...$('trOp').options].some(o => o.value === want) ? want : 'ALL';
+  const want = TRWANT || $('trOp').value || store('c40d_trOp') || 'ALL'; TRWANT = null;
+  // the same list feeds the top drop-down and the operation list under "Trend Chart" in the Reports bar
+  TROPS = [['ALL', 'All operations', 0]];
+  ['CCS', 'DIS'].forEach(c => { TROPS.push(['C:' + c, c + ' · all classes', 0]); keys.filter(k => k.startsWith(c + '|')).forEach(k => TROPS.push(['K:' + k, k.split('|')[1], 1])); });
+  $('trOp').innerHTML = TROPS.map(o => `<option value="${esc(o[0])}">${o[2] ? '&nbsp;&nbsp;' : ''}${esc(o[1])}</option>`).join('');
+  $('trOp').value = TROPS.some(o => o[0] === want) ? want : 'ALL';
+  store('c40d_trOp', $('trOp').value); listReports();
   const months = [...new Set(days.map(d => d.slice(0, 7)))].reverse();
   const wm = $('trMon').value !== undefined && $('trMon').options.length ? $('trMon').value : (store('c40d_trMon') || '');
   $('trMon').innerHTML = '<option value="">All months</option>' + months.map(m => `<option value="${m}">${day0(m + '-01').toLocaleString('en-US', {month: 'long', year: 'numeric'})}</option>`).join('');
@@ -506,24 +529,30 @@ function renderTrend() {
     o.o90 = o.d91_120 + o.over120; o.o60 = o.o90 + o.d61_90; o.o30 = o.o60 + o.d31_60; o.a = o.cur + o.d1_30; return o; };
   const all = days.map(agg), pts = all.filter(p => !mon || p.d.startsWith(mon));
 
-  // ---- line chart: daily, Total / Over 30 / Over 60 / Over 90, one axis from 0 ----
+  // ---- line charts: one small panel per measure (Total / Over 30 / Over 60 / Over 90), each zoomed to its own range ----
+  // Oshan (2026-12-02): grid every 5 Mn so day-to-day movement shows. One shared 0-based axis cannot do that (Total ~800 Mn,
+  // Over 90 ~50 Mn), so each measure gets its own panel and scale; a small operation falls back to a finer step.
   const SER = [['total', 'Total', 'var(--s1)'], ['o30', 'Over 30', 'var(--s2)'], ['o60', 'Over 60', 'var(--s3)'], ['o90', 'Over 90', 'var(--s4)']];
-  const W = 760, H = 420, L = 74, R = 118, T = 16, B = 44, pw = W - L - R, ph = H - T - B;
+  const W = 760, MH = 196, L = 78, R = 112, MT = 30, MB = 24, pw = W - L - R, mph = MH - MT - MB;
   const t0 = day0(pts[0].d).getTime(), t1 = day0(pts[pts.length - 1].d).getTime();
   const X = d => pts.length < 2 ? L + pw / 2 : L + (day0(d).getTime() - t0) / (t1 - t0) * pw;
-  const ymax = niceMax(Math.max(...pts.map(p => p.total)) * 1.05), Y = v => T + ph - v / ymax * ph;
-  let g = '';
-  for (let i = 0; i <= 5; i++) { const v = ymax / 5 * i, y = Y(v); g += `<line class="${i ? 'gl' : 'ax'}" x1="${L}" x2="${L + pw}" y1="${y}" y2="${y}"/><text x="${L - 8}" y="${y + 4}" text-anchor="end">${mn(v)}</text>`; }
+  const last = pts[pts.length - 1], first = pts[0];
   const every = Math.max(1, Math.ceil(pts.length / 9));
-  pts.forEach((p, i) => { if ((i % every === 0 && X(pts[pts.length - 1].d) - X(p.d) > 40) || i === pts.length - 1) g += `<text x="${X(p.d)}" y="${T + ph + 20}" text-anchor="middle">${fmtD(p.d).slice(0, 5)}</text>`; });
-  SER.forEach(s => { g += `<path d="${pts.map((p, i) => (i ? 'L' : 'M') + X(p.d).toFixed(1) + ' ' + Y(p[s[0]]).toFixed(1)).join(' ')}" fill="none" stroke="${s[2]}" stroke-width="2" stroke-linejoin="round"/>`;
-    pts.forEach(p => { g += `<circle cx="${X(p.d)}" cy="${Y(p[s[0]])}" r="4" fill="${s[2]}" stroke="var(--card)" stroke-width="2"/>`; }); });
-  // end labels, pushed apart so they never overlap
-  const last = pts[pts.length - 1], ends = SER.map(s => ({s, y: Y(last[s[0]])})).sort((a, b) => a.y - b.y);
-  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 34) ends[i].y = ends[i - 1].y + 34;
-  ends.forEach(e => { g += `<text class="lbl" x="${L + pw + 10}" y="${e.y - 2}">${e.s[1]}</text><text x="${L + pw + 10}" y="${e.y + 14}">${mn(last[e.s[0]])}</text>`; });
-  g += `<line id="trX" class="xh" x1="0" x2="0" y1="${T}" y2="${T + ph}" visibility="hidden"/><rect id="trHit" x="${L - 10}" y="${T}" width="${pw + 20}" height="${ph}" fill="transparent"/>`;
-  const line = `<svg class="tc" id="trLine" viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily outstanding trend">${g}</svg>`;
+  const panels = SER.map((s, si) => {
+    const vs = pts.map(p => p[s[0]]), mi = Math.min(...vs), ma = Math.max(...vs), st = gridStep(ma - mi);
+    let lo = Math.floor(mi / st) * st, hi = Math.ceil(ma / st) * st; if (hi - lo < st * 2) { lo -= st; hi += st; } if (lo < 0) lo = 0;
+    const Y = v => MT + mph - (v - lo) / (hi - lo) * mph, n = Math.round((hi - lo) / st), k = Math.max(1, Math.ceil(20 / (mph / n)));
+    let g = `<line class="ln" x1="${L}" x2="${L + 18}" y1="13" y2="13" stroke="${s[2]}" stroke-width="3"/><text class="lbl" x="${L + 26}" y="18">${s[1]}</text>` +
+      `<text x="${W}" y="18" text-anchor="end">grid ${axTxt(st, st)} · ${fmtD(first.d).slice(0, 5)} → ${fmtD(last.d).slice(0, 5)}: ${chgSvg(last[s[0]], first[s[0]])}</text>`;
+    for (let i = 0; i <= n; i++) { const v = lo + st * i, y = Y(v); g += `<line class="${i ? 'gl' : 'ax'}" x1="${L}" x2="${L + pw}" y1="${y}" y2="${y}"/>` + (i % k === 0 || i === n ? `<text x="${L - 8}" y="${y + 4}" text-anchor="end">${axTxt(v, st)}</text>` : ''); }
+    pts.forEach((p, i) => { if ((i % every === 0 && X(last.d) - X(p.d) > 40) || i === pts.length - 1) g += `<text x="${X(p.d)}" y="${MT + mph + 17}" text-anchor="middle">${fmtD(p.d).slice(0, 5)}</text>`; });
+    g += `<path d="${pts.map((p, i) => (i ? 'L' : 'M') + X(p.d).toFixed(1) + ' ' + Y(p[s[0]]).toFixed(1)).join(' ')}" fill="none" stroke="${s[2]}" stroke-width="2" stroke-linejoin="round"/>`;
+    pts.forEach(p => { g += `<circle cx="${X(p.d)}" cy="${Y(p[s[0]])}" r="4" fill="${s[2]}" stroke="var(--card)" stroke-width="2"/>`; });
+    g += `<text class="lbl" x="${L + pw + 10}" y="${Y(last[s[0]]) + 5}">${shortTxt(last[s[0]])}</text>`;
+    g += `<line class="xh trX" x1="0" x2="0" y1="${MT}" y2="${MT + mph}" visibility="hidden"/><rect class="trHit" x="${L - 10}" y="${MT}" width="${pw + 20}" height="${mph}" fill="transparent"/>`;
+    return `<svg class="tc trLine" viewBox="0 0 ${W} ${MH}" role="img" aria-label="${s[1]} by day">${g}</svg>`;
+  });
+  const line = panels.join('');
 
   // ---- weekly stacked columns by band: each week (Tue to Mon) shown at its last uploaded day ----
   const BND = [['a', all.some(p => p.cur) ? '1-30 + Current' : '1-30', 'var(--b1)'], ['d31_60', '31-60', 'var(--b2)'], ['d61_90', '61-90', 'var(--b3)'], ['d91_120', '91-120', 'var(--b4)'], ['over120', 'Over 120', 'var(--b5)']];
@@ -531,6 +560,7 @@ function renderTrend() {
   const wAll = [...wk.entries()].map(([w, p]) => ({w, p}));
   wAll.forEach((x, i) => { x.prev = wAll[i - 1] || null; });   // last week is kept for the change even when the month filter hides it
   const weeks = wAll.filter(x => !mon || x.p.d.startsWith(mon));
+  const T = 16, H = SER.length * MH - 8, ph = H - T - 44;   // as tall as the four trend panels beside it
   const CB = 52, cw = W - L - 20, wmax = niceMax(Math.max(...weeks.map(x => x.p.total)) * 1.08), CY = v => T + ph - v / wmax * ph;
   const slot = cw / weeks.length, bw = Math.min(96, slot * 0.56);
   let c = '';
@@ -558,14 +588,13 @@ function renderTrend() {
     <div class="ttl"><div class="t0">Iceman · Main Dashboard</div><div class="t1">ALL OPERATION TOTAL · TREND CHART${nc ? ' · WITHOUT CARGILLS' : ''}</div>
       <div class="t2">${esc(opName)}</div><div class="t3">${mon ? day0(mon + '-01').toLocaleString('en-US', {month: 'long', year: 'numeric'}) : 'All months'} · ${pts.length} day${pts.length > 1 ? 's' : ''} · latest ${fmtD(last.d)}</div></div>
     <div class="tr2">
-      <div class="tpanel"><h3>Monthly trend · daily outstanding</h3><div class="sub">Rs Mn · each point is one uploaded day · hover for values and day-on-day change</div>
-        <div class="tlg">${SER.map(s => `<span><i class="ln" style="background:${s[2]}"></i>${s[1]}</span>`).join('')}</div>${line}</div>
+      <div class="tpanel"><h3>Monthly trend · daily outstanding</h3><div class="sub">Each point is one uploaded day · each measure has its own scale (not from 0), grid every 5 Mn · hover for values and day-on-day change</div>${line}</div>
       <div class="tpanel"><h3>Weekly by band</h3><div class="sub">Rs Mn · week close (Tue to Mon) · older bands darker · hover a block for its value</div>
         <div class="tlg">${BND.map(b => `<span><i style="background:${b[2]}"></i>${b[1]}</span>`).join('')}</div>${cols}</div>
     </div>
     ${tab}
     <div class="foot"><div></div><div>${notes.join(' · ')} · Source: C40 B2011 (by class) · IMS</div></div>`;
-  TRD = {pts, weeks, BND, SER, X, Y, W, H, L, pw};
+  TRD = {pts, weeks, BND, SER, X, W};
   const live = new Map([...$('board').querySelectorAll('td[data-cell]')].map(td => [td.dataset.cell, Number(td.dataset.v)]));
   [...CS.keys()].forEach(k => { if (live.has(k)) CS.set(k, live.get(k)); else CS.delete(k); });
   showSum(); fit();
@@ -573,12 +602,15 @@ function renderTrend() {
 // hover: crosshair + all four values on the line chart, one block on the column chart
 document.addEventListener('mousemove', e => {
   if (!TRD || curReport !== 'trend') return;
-  const hit = e.target.closest && e.target.closest('#trHit, #trCol path.seg');
-  if (!hit) { tip(e, null); const xh = document.getElementById('trX'); if (xh) xh.setAttribute('visibility', 'hidden'); return; }
-  if (hit.id === 'trHit') {
-    const svg = $('trLine'), r = svg.getBoundingClientRect(), vx = (e.clientX - r.left) / r.width * TRD.W;
+  const hit = e.target.closest && e.target.closest('rect.trHit, #trCol path.seg');
+  const xhs = document.querySelectorAll('#board .trX');
+  if (!hit || !hit.classList.contains('trHit')) xhs.forEach(x => x.setAttribute('visibility', 'hidden'));
+  if (!hit) { tip(e, null); return; }
+  if (hit.classList.contains('trHit')) {
+    const r = hit.ownerSVGElement.getBoundingClientRect(), vx = (e.clientX - r.left) / r.width * TRD.W;
     let bi = 0; TRD.pts.forEach((p, i) => { if (Math.abs(TRD.X(p.d) - vx) < Math.abs(TRD.X(TRD.pts[bi].d) - vx)) bi = i; });
-    const p = TRD.pts[bi], q = TRD.pts[bi - 1], xh = $('trX'); xh.setAttribute('x1', TRD.X(p.d)); xh.setAttribute('x2', TRD.X(p.d)); xh.setAttribute('visibility', 'visible');
+    const p = TRD.pts[bi], q = TRD.pts[bi - 1];   // the same day is marked on all four panels
+    xhs.forEach(x => { x.setAttribute('x1', TRD.X(p.d)); x.setAttribute('x2', TRD.X(p.d)); x.setAttribute('visibility', 'visible'); });
     tip(e, `<b>${fmtD(p.d)} ${day0(p.d).toLocaleString('en-US', {weekday: 'short'})}</b>` + TRD.SER.map(s => `<div class="r"><span><i style="background:${s[2]}"></i>${s[1]}</span><span>${rs(p[s[0]])}${q ? chgTxt(p[s[0]], q[s[0]]) : ''}</span></div>`).join('') + (q ? `<div style="color:var(--mute);font-size:12px">change vs ${fmtD(q.d)}</div>` : ''));
   } else {
     const w = TRD.weeks[+hit.dataset.w], pw_ = w.prev, b = TRD.BND[+hit.dataset.b], v = w.p[b[0]];
@@ -628,11 +660,17 @@ const REPORTS = [['total', 'All Operation Total', 'C40 ageing summary by class, 
   ['trend', 'Trend Chart', 'Daily trend line + weekly columns by band, per operation', 'TR']];
 let curReport = REPORTS.some(r => r[0] === store('c40d_report')) ? store('c40d_report') : 'total';
 function listReports() {
-  $('rlist').innerHTML = REPORTS.map((r, i) => `<button class="ri${r[0] === curReport ? ' on' : ''}" data-rep="${r[0]}"><i>${r[3]}</i><span>${i + 1}. ${esc(r[1])}<small>${esc(r[2])}</small></span></button>`).join('');
+  const opNow = curReport === 'trend' ? ($('trOp').value || store('c40d_trOp') || 'ALL') : null;
+  $('rlist').innerHTML = REPORTS.map((r, i) => `<button class="ri${r[0] === curReport ? ' on' : ''}" data-rep="${r[0]}"><i>${r[3]}</i><span>${i + 1}. ${esc(r[1])}<small>${esc(r[2])}</small></span></button>` +
+    (r[0] === 'trend' ? `<div class="rsub"><div class="rsh">Operation</div>${(TROPS.length ? TROPS : [['ALL', 'All operations', 0]]).map(o =>
+      `<button class="ro${o[2] ? ' in' : ''}${o[0] === opNow ? ' on' : ''}" data-op="${esc(o[0])}">${esc(o[1])}</button>`).join('')}</div>` : '')).join('');
   $('rtitle').textContent = 'Main Dashboard · ' + REPORTS.find(r => r[0] === curReport)[1];
 }
 listReports();
-$('rlist').addEventListener('click', e => { const b = e.target.closest('[data-rep]'); if (!b) return; curReport = b.dataset.rep; store('c40d_report', curReport); listReports(); side(false); if (dates.length) load(); });
+$('rlist').addEventListener('click', e => {
+  const o = e.target.closest('[data-op]');   // an operation under "Trend Chart": open the Trend Chart for that operation
+  if (o) { TRWANT = o.dataset.op; store('c40d_trOp', TRWANT); curReport = 'trend'; store('c40d_report', curReport); side(false); if (dates.length) load(); else listReports(); return; }
+  const b = e.target.closest('[data-rep]'); if (!b) return; curReport = b.dataset.rep; store('c40d_report', curReport); listReports(); side(false); if (dates.length) load(); });
 function side(on) { document.body.classList.toggle('side-open', on); }
 // Present mode: top bar shows when the mouse is at the top edge, reports bar when it is at the left edge; both hide when it leaves
 document.addEventListener('mousemove', e => {
