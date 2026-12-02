@@ -10,9 +10,9 @@
      Uses the IMS sign-in (same browser = already signed in). Present mode: P or the button; Esc to leave; arrows = previous / next date. -->
 <style>
 :root{--bg:#eef2f7;--card:#fff;--ink:#0d1b2a;--mute:#5a6b7d;--line:#c9d3de;--head:#0b3c6f;--headink:#fff;--tot:#dfe9f5;
-  --ccs:#1565c0;--dis:#2e7d32;--a1:#fff8e1;--a2:#ffe0b2;--a3:#ffcdd2;--bar:#cfe0f3;--accent:#0b3c6f}
+  --ccs:#1565c0;--dis:#2e7d32;--a1:#fff8e1;--a2:#ffe0b2;--a3:#ffcdd2;--bar:#cfe0f3;--accent:#0b3c6f;--hl:#d9f5e6;--hlb:#2e9d68}
 :root[data-theme="dark"]{--bg:#0b1220;--card:#111a2b;--ink:#f1f5fb;--mute:#9fb0c4;--line:#2a3a52;--head:#1e4f8a;--headink:#fff;--tot:#1b2a44;
-  --ccs:#64b5f6;--dis:#81c784;--a1:#3a3418;--a2:#4a3016;--a3:#4d1f24;--bar:#1f3b5e;--accent:#90caf9}
+  --ccs:#64b5f6;--dis:#81c784;--a1:#3a3418;--a2:#4a3016;--a3:#4d1f24;--bar:#1f3b5e;--accent:#90caf9;--hl:#1d4a3a;--hlb:#5fd39b}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",Calibri,Arial,sans-serif}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
@@ -47,6 +47,11 @@ tr.gap td{border-top:3px solid var(--ink)}
 td.z{color:var(--mute)}
 td.h1{background:var(--a1)} td.h2{background:var(--a2)} td.h3{background:var(--a3)}
 td.tt{font-weight:700;background:linear-gradient(90deg,var(--bar) var(--w),transparent var(--w))}
+/* click a class row to highlight it (click again to clear); several rows can be highlighted */
+tbody tr[data-k]{cursor:pointer}
+tbody tr[data-k]:hover td{filter:brightness(.97)}
+tbody tr.hl td{background:var(--hl)!important;font-weight:700}
+tbody tr.hl{outline:3px solid var(--hlb);outline-offset:-2px}
 tr.total td{background:var(--tot);font-weight:800;font-size:19px;border-top:3px double var(--ink)}
 tr.sub td{background:var(--tot);font-weight:700;font-style:italic}
 .foot{display:flex;justify-content:space-between;gap:16px;margin-top:10px;font-size:13px;color:var(--mute)}
@@ -114,6 +119,12 @@ const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZi
 const $ = id => document.getElementById(id);
 const BANDS = [['cur', 'Current'], ['d1_30', '1-30'], ['d31_60', '31-60'], ['d61_90', '61-90'], ['d91_120', '91-120'], ['over120', 'Over 120']];
 let sess = null, dates = [], rows = [], ups = [], timer = null;
+const HL = new Set();   // highlighted rows (company|class); kept when the date, units or options change
+document.addEventListener('click', e => {
+  const tr = e.target.closest('#board tbody tr[data-k]'); if (!tr) return;
+  const k = tr.dataset.k; if (HL.has(k)) HL.delete(k); else HL.add(k);
+  tr.classList.toggle('hl', HL.has(k));
+});
 try { sess = JSON.parse(localStorage.getItem('fu_session') || 'null'); } catch (e) {}
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
 
@@ -199,7 +210,7 @@ function render() {
   const ex = [...new Set(['CCS', 'DIS'].map(c => fmtT(u(c).exported_at)).filter(Boolean))];
   const shade = (k, v) => { if (!heat || !v) return ''; return k === 'over120' ? ' h3' : k === 'd91_120' ? ' h2' : k === 'd61_90' ? ' h1' : ''; };
   const cell = (k, v) => `<td class="n${Number(v) === 0 ? ' z' : ''}${shade(k, Number(v))}">${money(Number(v))}</td>`;
-  const line = (r, cls) => `<tr class="${cls}"><td class="c">${esc(r.class)}</td>${cols.map(b => cell(b[0], r[b[0]])).join('')}` +
+  const line = (r, cls) => `<tr class="${cls}${HL.has(r.company + '|' + r.class) ? ' hl' : ''}" data-k="${esc(r.company + '|' + r.class)}" title="Click to highlight"><td class="c">${esc(r.class)}</td>${cols.map(b => cell(b[0], r[b[0]])).join('')}` +
     `<td class="n tt" style="--w:${(Number(r.total) / maxT * 100).toFixed(1)}%">${money(Number(r.total))}</td></tr>`;
   const totRow = (label, l, cls) => `<tr class="${cls}"><td>${label}</td>${cols.map(b => `<td class="n">${money(sum(l, b[0]))}</td>`).join('')}<td class="n">${money(sum(l, 'total'))}</td></tr>`;
 
