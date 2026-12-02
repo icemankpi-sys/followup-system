@@ -771,7 +771,7 @@ document.addEventListener('click', e => {
 // ---------- fit + present ----------
 function fit() {
   const b = $('board'), pres = document.body.classList.contains('present');
-  const bw = curReport === 'lw' ? 2150 : 1600;   // Last Week Compare has two columns per band
+  const bw = curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
   b.style.transform = 'none'; b.style.width = bw + 'px';
   const aw = pres ? window.innerWidth : $('stage').clientWidth - 32, ah = pres ? window.innerHeight : Infinity;
   // on a wide screen (projector 16:9) the board is made wider so it fills the screen instead of leaving side bands
