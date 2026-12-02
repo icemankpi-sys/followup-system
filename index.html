@@ -236,8 +236,6 @@ body.present .tls{font-size:13.5px}body.present .tld{font-size:13px}body.present
 <script src="ims-handover.js?v=2"></script>
 <script src="ims-expiry.js?v=9"></script>
 <script src="ims-foc.js?v=4"></script>
-<script src="ims-osupload.js?v=5"></script>
-<script src="ims-additem.js?v=1"></script>
 <script src="ims-print.js?v=4"></script>
 <script src="ims-ops.js?v=1"></script>
 <script src="ims-mention.js?v=1"></script>
@@ -245,7 +243,7 @@ body.present .tls{font-size:13.5px}body.present .tld{font-size:13px}body.present
 <script src="ims-run.js?v=5"></script>
 <script src="ims-live.js?v=5"></script>
 <script src="ims-team.js?v=8"></script>
-<script src="ims-osdash.js?v=1"></script>
+<script src="ims-c40.js?v=1"></script>
 <script src="ims-app.js?v=3"></script>
 <script>
 const URL_ = 'https://wsskyomrvhcfpsdukwaw.supabase.co';
@@ -254,7 +252,8 @@ const STATUS = {open:'Open',promised:'Promised',dispute:'Dispute',action_pending
 // v3.7: the view gives balance_now = list balance less the half-settled payments; the app shows and totals that, list_amount keeps the list's own figure
 function fixBal(r) { if (r && r.balance_now != null && r.list_amount === undefined) { r.list_amount = Number(r.amount); r.amount = Number(r.balance_now); } return r; }   // a function (not const) so ims-foc.js finds it on window
 const MODS = [
-  {id:'receivable', name:'Outstanding', sub:'Over 30 / 60 / 90 / 120 / 240', ic:'OS', ready:true, grp:'Follow-up'},
+  // v7.0 (2026-12-02): Outstanding = live C40 dashboards (ims-c40.js); the old customer follow-up section is removed, data archived
+  {id:'receivable', name:'Outstanding', sub:'Live C40 dashboards · All Operation Total', ic:'OS', ready:true, grp:'Follow-up'},
   {id:'rep', name:'Sales Reps', sub:'Rep outstanding and to-do', ic:'SR', ready:true, grp:'Sales Team'},
   {id:'team', name:'Rep Team', sub:'Reps, outlet beat plan, Rep Day map, coverage', ic:'RT', ready:true, grp:'Sales Team'},
   {id:'outlets', name:'Outlets', sub:'Outlet profiles, location, history', ic:'OL', ready:true, grp:'Sales Team'},
@@ -273,7 +272,8 @@ const MODS = [
 // v5.1: every module sits under a main category (grp). MGRP = the order of the main categories in the left menu;
 // a module with a grp that is not listed here shows after them, one without a grp under "Other". To move a module, change its grp.
 const MGRP = ['Follow-up', 'Sales Team', 'Account', 'Stocks', 'Calendar', 'KPI'];
-const PAGES = [['home','Home'],['items','Follow-up'],['dash','Dashboard'],['report','Report'],['perm','Permission'],['ctrl','Control Board']];
+// v7.0: Control Board (Outstanding block-date e-mails) removed with the old Outstanding section
+const PAGES = [['home','Home'],['items','Follow-up'],['dash','Dashboard'],['report','Report'],['perm','Permission']];
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const money = v => Number(v || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -394,11 +394,12 @@ async function fetchAll(path, page = 1000) {
 }
 // v6.0 (2026-11-21): Outstanding = one record per customer from the daily C40 update (details.level = customer, ims-os.js);
 // open customers + those cleared in the last 60 days. The October invoice lists (level invoice_v1) load only on the Old lists page.
+// v7.0 (2026-12-02): the old Outstanding records (v_receivable, ~4,000 customers, ~5 MB) are no longer read: the start is much faster.
+// Sales Reps / Rep Team therefore show no rep outstanding (Oshan's decision); outlets and reps are still read for Rep Team / Outlets.
 async function loadRows() {
-  const want = opsFor('receivable').length || opsFor('rep').length || opsFor('team').length;
-  const since = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
-  const [r, c] = await Promise.all([want ? fetchAll('/rest/v1/v_receivable?select=*&details->>level=eq.customer&or=(status.not.in.(settled,written_off),closed_at.gte.' + since + ')&order=aging_days.desc,id') : [], want ? fetchContacts() : null]);
-  rows = (r || []).map(fixBal); await loadContacts(c);
+  rows = [];
+  const want = opsFor('rep').length || opsFor('team').length || opsFor('outlets').length;
+  await loadContacts(want ? await fetchContacts() : null);
 }
 // contacts: rep phone once per rep, outlet address / contact no once per outlet; shown on every record of that rep / outlet
 let CO = {}, CR = {};
@@ -442,18 +443,9 @@ function paintMods(keepOpen) {
     const shut = !!grpShut[g];
     return '<div class="mg' + (shut ? ' shut' : '') + '"><button type="button" class="mgh" data-grp="' + esc(g) + '" aria-expanded="' + (shut ? 'false' : 'true') + '" title="' + esc(g) + (shut ? ': show' : ': hide') + '"><span class="mgn">' + esc(g) + '</span>'
       + (shut ? '<span class="mgc">' + ms.length + '</span>' + (tot ? '<span class="cnt">' + tot + '</span>' : '') : '') + '<span class="chev" aria-hidden="true">&#9662;</span></button><div class="mgb">' + items + '</div></div>';
-  }).join('') + mainDashMenu();
+  }).join('');
 }
-// v6.8 (2026-12-02): Main Dashboard set (live C40 dashboards, view only). Each opens in its own tab so it can go full screen on a projector.
-// Shown to Admin and to users who can see Outstanding; the page itself reads the c40_* tables under the same access rule.
-const MAIN_DASH = [['dashboard.html', 'All Operation Total', 'C40 ageing summary · Present', 'AT']];
-function mainDashMenu() {
-  if (!(me && (me.role === 'admin' || visibleMods().some(m => m.id === 'receivable')))) return '';
-  const g = 'Main Dashboard', shut = !!grpShut[g];
-  const items = MAIN_DASH.map(d => '<a class="mod" style="text-decoration:none" href="' + d[0] + '" target="_blank" rel="noopener" title="' + esc(g + ' · ' + d[1]) + ' (opens in a new tab)"><span class="ic">' + d[3] + '</span><span class="tx">' + esc(d[1]) + ' &#8599;<small>' + esc(d[2]) + '</small></span></a>').join('');
-  return '<div class="mg' + (shut ? ' shut' : '') + '"><button type="button" class="mgh" data-grp="' + g + '" aria-expanded="' + (shut ? 'false' : 'true') + '" title="' + g + (shut ? ': show' : ': hide') + '"><span class="mgn">' + g + '</span>'
-    + (shut ? '<span class="mgc">' + MAIN_DASH.length + '</span>' : '') + '<span class="chev" aria-hidden="true">&#9662;</span></button><div class="mgb">' + items + '</div></div>';
-}
+// v7.0: the "Main Dashboard" menu group of v6.8 is gone: the dashboards now open from Outstanding (ims-c40.js)
 
 // ---------- navigation ----------
 function go(p, m) {
@@ -461,9 +453,9 @@ function go(p, m) {
   if ((page === 'perm' || page === 'ctrl') && me.role !== 'admin') page = 'home';
   $('panel').classList.remove('open'); if (page === 'record') $('panel').innerHTML = '';
   document.querySelector('aside').classList.toggle('col', sbCol); $('sbToggle').innerHTML = sbCol ? '&rsaquo;' : '&lsaquo;'; $('sbToggle').title = sbCol ? 'Expand menu' : 'Collapse menu';
-  $('tabs').innerHTML = PAGES.filter(x => (x[0] !== 'perm' && x[0] !== 'ctrl') || me.role === 'admin').map(x => '<button data-page="' + x[0] + '" class="' + (x[0] === (page === 'record' || page === 'outlet' ? 'items' : page) ? 'on' : '') + '">' + ((mod === 'team' && ['items', 'dash', 'report'].includes(page) && {items: 'Team', dash: 'Rep Day', report: 'Coverage'}[x[0]]) || (mod === 'calendar' && ['items', 'dash', 'report'].includes(page) && {items: 'Month', dash: 'Week', report: 'Day'}[x[0]]) || (mod === 'stock' && ['items', 'dash', 'report'].includes(page) && {items: 'Daily entry', dash: 'Last 14 days', report: 'Week report'}[x[0]]) || (mod === 'collection' && ['items', 'dash', 'report'].includes(page) && {items: 'Daily entry', dash: 'Dashboard', report: 'Reports'}[x[0]]) || x[1]) +(x[0] === 'home' && window.MY_MENTIONS && MY_MENTIONS.length ? ' <span class="nbadge" title="My to-do">' + MY_MENTIONS.length + '</span>' : '') + '</button>').join('');
+  $('tabs').innerHTML = PAGES.filter(x => ((x[0] !== 'perm' && x[0] !== 'ctrl') || me.role === 'admin') && !(mod === 'receivable' && page !== 'home' && page !== 'perm' && (x[0] === 'dash' || x[0] === 'report'))).map(x => '<button data-page="' + x[0] + '" class="' + (x[0] === (page === 'record' || page === 'outlet' ? 'items' : page) ? 'on' : '') + '">' + ((mod === 'receivable' && page !== 'home' && page !== 'perm' && x[0] === 'items' && 'Dashboards') ||(mod === 'team' && ['items', 'dash', 'report'].includes(page) && {items: 'Team', dash: 'Rep Day', report: 'Coverage'}[x[0]]) || (mod === 'calendar' && ['items', 'dash', 'report'].includes(page) && {items: 'Month', dash: 'Week', report: 'Day'}[x[0]]) || (mod === 'stock' && ['items', 'dash', 'report'].includes(page) && {items: 'Daily entry', dash: 'Last 14 days', report: 'Week report'}[x[0]]) || (mod === 'collection' && ['items', 'dash', 'report'].includes(page) && {items: 'Daily entry', dash: 'Dashboard', report: 'Reports'}[x[0]]) || x[1]) +(x[0] === 'home' && window.MY_MENTIONS && MY_MENTIONS.length ? ' <span class="nbadge" title="My to-do">' + MY_MENTIONS.length + '</span>' : '') + '</button>').join('');
   paintMods(true);
-  const needOp = ['items', 'dash', 'report'].includes(page) && modOf(mod).ready;
+  const needOp = ['items', 'dash', 'report'].includes(page) && modOf(mod).ready && mod !== 'receivable';   // v7.0: Outstanding dashboards show all operations
   const my = mod === 'rep' ? opsFor('rep') : REP_SUB.includes(mod) ? repTeamOps() : opsFor(mod);
   if (needOp && my.length === 1) op = my[0].code; else if (!needOp || my.length > 1) { if (!my.some(o => o.code === op)) op = ''; }
   $('bar').innerHTML = needOp && my.length > 1 ? '<select id="opSel"><option value="">All my operations</option>' + my.map(o => '<option value="' + o.code + '"' + (o.code === op ? ' selected' : '') + '>' + esc(o.code + ' - ' + o.name) + '</option>').join('') + '</select>' : '';
@@ -476,7 +468,7 @@ function go(p, m) {
 function pgHome() {
   const act = rows.filter(isActive);
   const cards = visibleMods().map(m => {
-    if (m.ready && m.id !== 'receivable') return (window.MODULE_PAGES && MODULE_PAGES[m.id] && MODULE_PAGES[m.id].card) ? MODULE_PAGES[m.id].card(m) : '';
+    if (m.ready) return (window.MODULE_PAGES && MODULE_PAGES[m.id] && MODULE_PAGES[m.id].card) ? MODULE_PAGES[m.id].card(m) : '';
     if (!m.ready) return '<div class="card mcard" data-mod="' + m.id + '" data-go="items"><b>' + esc(m.name) + '</b> <span class="badge b-soon">Coming soon</span><div class="hint">' + esc(m.sub) + '</div></div>';
     return '<div class="card mcard" data-mod="' + m.id + '" data-go="items"><b>' + esc(m.name) + '</b> <span class="badge b-live">Live</span><div class="hint">' + esc(m.sub) + '</div>'
       + '<div style="font-size:20px;font-weight:700;margin-top:6px">' + money0(sum(act)) + '</div><div class="hint">' + act.length + ' active items · ' + act.filter(r => r.action_overdue).length + ' overdue · ' + act.filter(r => r.incomplete).length + ' incomplete</div></div>';
@@ -488,10 +480,10 @@ function pgHome() {
     + '<div class="hint">' + (me.role === 'admin' ? 'Admin: full access to everything' : 'Your access is listed below') + '</div>'
     + (window.repHomeCard ? repHomeCard() : '') + (window.mentionCard ? mentionCard() : '') + (window.runHomeCard ? runHomeCard() : '') + (window.visitHomeCard ? visitHomeCard() : '')
     + '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">' + cards + '</div>'
-    + '<div class="card"><h3>Needs attention now</h3>' + (att.length ? '<div class="wrap" style="box-shadow:none"><table><thead><tr><th>Outlet</th><th>Chain</th><th class="n">Balance</th><th class="n">Days</th><th>Why</th></tr></thead><tbody>'
+    + (!att.length ? '' : '<div class="card"><h3>Needs attention now</h3>' + (att.length ?'<div class="wrap" style="box-shadow:none"><table><thead><tr><th>Outlet</th><th>Chain</th><th class="n">Balance</th><th class="n">Days</th><th>Why</th></tr></thead><tbody>'
       + att.map(r => '<tr class="row' + ageCls(r) + '" data-open="' + r.id + '"><td>' + esc(r.outlet) + '</td><td>' + esc(r.party) + '</td><td class="n">' + money(r.amount) + '</td><td class="n">' + r.aging_days + '</td><td>'
         + (r.promise_broken ? '<span class="tag t-r">promise broken</span>' : '') + (r.action_overdue ? '<span class="tag t-r">action overdue</span>' : '') + (r.days_to_120 > 0 && r.days_to_120 <= 14 ? '<span class="tag t-a">120 days in ' + (r.days_to_120 + 1) + 'd</span>' : '') + '</td></tr>').join('') + '</tbody></table></div>'
-      : '<div class="hint">Nothing urgent. Items with no next date still need a plan: see Follow-up, filter "Incomplete".</div>') + '</div>'
+      : '<div class="hint">Nothing urgent. Items with no next date still need a plan: see Follow-up, filter "Incomplete".</div>') + '</div>')
     + (me.role === 'admin' ? '' : '<div class="card" style="margin-top:12px"><h3>My access</h3>' + (access.map(a => '<div>' + esc((modOf(a.module) || {name: 'All modules'}).name) + ' / ' + esc(a.operation === '*' ? 'all operations' : a.operation) + ' <span class="lv lv-' + a.level + '">' + a.level + '</span></div>').join('') || '<div class="hint">No access rows</div>') + '</div>');
 }
 
@@ -1007,6 +999,4 @@ window.addEventListener('hashchange', () => { if (me) route(); });
 if (sess) start();
 </script>
 <script src="ims-perm.js?v=10"></script>
-<script src="ims-os.js?v=11"></script>
-<script src="ims-control.js?v=2"></script>
 <script src="ims-mobile.js?v=3"></script></body></html>
