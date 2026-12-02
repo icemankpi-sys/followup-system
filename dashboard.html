@@ -57,6 +57,17 @@ tbody tr.hl{outline:3px solid var(--hlb);outline-offset:-2px}
 :root[data-theme="dark"]{--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--b1:#9dc8f7;--b2:#6aabf1;--b3:#338ced;--b4:#2370cd;--b5:#1757ac;--grid:#303030;--axis:#474747}
 body.trend #wsel,body.trend #dsel,body.trend .stp,body.trend #units{display:none} body:not(.trend) #trCtl{display:none}
 #trCtl{display:inline-flex;gap:6px}
+/* RTN Cheque report: operation rows open a breakdown of their cheques */
+body.rtn #units,body.rtn label:has(#oCur){display:none} body:not(.rtn) #rtCtl{display:none} #rtCtl{display:inline-flex;gap:6px}
+tbody tr[data-rk],tbody tr[data-rm]{cursor:pointer} tbody tr[data-rk]:hover td,tbody tr[data-rm]:hover td{filter:brightness(.96)}
+tr[data-rk] td.c .tw{display:inline-block;width:18px;color:var(--mute);font-size:13px}
+tr.rx td{background:var(--tot)} tr.bd>td{padding:6px 10px 12px 34px;background:var(--bg)}
+table.bdt th{font-size:14px;padding:4px 8px;background:var(--accent)} table.bdt td{font-size:14px;padding:3px 8px;background:var(--card)}
+:root[data-theme="dark"] table.bdt th{color:#0b1220}
+table.bdt tr.cu td{font-weight:700;background:var(--tot)} table.bdt td.l{text-align:left}
+.rtnh{display:flex;justify-content:space-between;align-items:center;margin:18px 0 6px} .rtnh h3{margin:0;font-size:19px}
+.rtnh button{font:inherit;font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);cursor:pointer;margin-left:6px}
+tr.mon-on td{background:var(--hl)!important;font-weight:700}
 .tr2{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:16px}
 .tpanel{border:1px solid var(--line);border-radius:8px;padding:12px 14px 6px}
 .tpanel h3{margin:0;font-size:18px;color:var(--ink)} .tpanel .sub{font-size:13px;color:var(--mute);margin:2px 0 6px}
@@ -178,6 +189,9 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <button class="stp" onclick="step(-1)" title="Next date (→)">▶</button>
   <span id="trCtl"><select id="trOp" onchange="store('c40d_trOp', this.value); render()" title="Operation"></select>
     <select id="trMon" onchange="store('c40d_trMon', this.value); render()" title="Month for the trend line"></select></span>
+  <span id="rtCtl"><select id="rtYear" onchange="store('c40d_rtYear', this.value); $('rtMon').value = ''; store('c40d_rtMon', ''); render()" title="Year the cheque was returned"></select>
+    <select id="rtMon" onchange="store('c40d_rtMon', this.value); render()" title="Month the cheque was returned"></select>
+    <select id="rtOp" onchange="store('c40d_rtOp', this.value); render()" title="Operation"></select></span>
   <select id="units" onchange="render()"><option value="rs">Rs (as C40)</option><option value="mn">Rs Mn</option></select>
   <label><input type="checkbox" id="oCur" onchange="render()">Current column</label>
   <label><input type="checkbox" id="oMcc" onchange="render()">MCC Colombo</label>
@@ -223,7 +237,7 @@ function showSum() {
   const b = $('csum'); if (!CS.size) { b.hidden = true; return; }
   const t = [...CS.values()].reduce((a, v) => a + v, 0);
   b.hidden = false;
-  b.innerHTML = `<span>${CS.size} cell${CS.size > 1 ? 's' : ''} selected</span><b>Sum Rs ${money(t)}${$('units').value === 'mn' && curReport !== 'trend' ? ' Mn' : ''}</b><button onclick="clearCells()" title="Clear the selected cells">Clear</button>`;
+  b.innerHTML = `<span>${CS.size} cell${CS.size > 1 ? 's' : ''} selected</span><b>Sum Rs ${money(t)}${$('units').value === 'mn' && curReport !== 'trend' && curReport !== 'rtn' ? ' Mn' : ''}</b><button onclick="clearCells()" title="Clear the selected cells">Clear</button>`;
 }
 try { sess = JSON.parse(localStorage.getItem('fu_session') || 'null'); } catch (e) {}
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
@@ -305,6 +319,7 @@ function fillDates(pick) {
 function weekChange() { store('c40d_week', $('wsel').value); fillDates(null); load(); }
 async function load() {
   if (curReport === 'trend') return loadTrend();
+  if (curReport === 'rtn') return loadRtn();
   const d = $('dsel').value; $('msg').textContent = '';
   // Without Cargills: every class rebuilt from that day's B2011 with the Cargills customers left out (view c40_class_no_cargills)
   // Last Week Compare: both dates from B2011 by one rule (c40_class_b2011), because the 30-11 C40 class summary was
@@ -337,14 +352,16 @@ const fmtT = t => { if (!t) return ''; const d = new Date(t.replace(' ', 'T')); 
   const p = n => String(n).padStart(2, '0'); return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()} ${p(h)}:${p(d.getMinutes())}:${p(d.getSeconds())} ${ap}`; };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 function money(v) {
-  if ($('units').value === 'mn' && curReport !== 'trend') return (v / 1e6).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  if ($('units').value === 'mn' && curReport !== 'trend' && curReport !== 'rtn') return (v / 1e6).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   return Math.round(v).toLocaleString('en-US', {maximumFractionDigits: 0});   // whole rupees, no decimals (Oshan, 2026-12-02)
 }
 const sum = (list, k) => Math.round(list.reduce((a, r) => a + Number(r[k] || 0), 0) * 100) / 100;
 
 function render() {
   document.body.classList.toggle('trend', curReport === 'trend');
+  document.body.classList.toggle('rtn', curReport === 'rtn');
   if (curReport === 'trend') return renderTrend();
+  if (curReport === 'rtn') return renderRtn();
   const showCur = $('oCur').checked, mcc = $('oMcc').checked, subs = $('oSub').checked, heat = $('oHeat').checked;
   const cols = BANDS.filter(b => showCur || b[0] !== 'cur');
   const key = s => s.toUpperCase();
@@ -620,6 +637,137 @@ document.addEventListener('mousemove', e => {
   }
 });
 
+// ---------- All Operation RTN Cheque report ----------
+// Open returned cheques as at the selected export date: the "Returned Cheque" lines of that day's B2011 (Open Invoice) export,
+// one line per cheque with Amount, Payment/Credit and Remaining. Days = days since the cheque was returned.
+// Filters: year and month the cheque was returned (Txn Date), operation (company or class). Click an operation row for its cheques.
+const RC = new Map(), RX = new Set();   // cache per date; expanded operation rows
+const CGRX = /^(z\s+)?([a-z]{2,3}\s*-\s*)?cargills/i;
+const RAGE = [['a30', '0-30', 0, 30], ['a60', '31-60', 31, 60], ['a90', '61-90', 61, 90], ['a180', '91-180', 91, 180], ['a365', '181-365', 181, 365], ['aov', 'Over 365', 366, 1e9]];
+const MONS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+async function loadRtn() {
+  const d = $('dsel').value; if (!d) return;
+  if (!RC.has(d)) {
+    $('msg').textContent = 'Loading returned cheques…';
+    try { RC.set(d, await api(`/rest/v1/c40_b2011?report_date=eq.${d}&txn_type=eq.Returned%20Cheque&select=company,class,customer,ref_no,txn_date,days,amount,payment,credit,remaining&order=txn_date`)); }
+    catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
+  }
+  $('msg').textContent = ''; render();
+}
+function rtnAgg(l) {
+  const o = {n: l.length, cust: new Set(l.map(r => r.customer)).size, amt: 0, rec: 0, rem: 0, old: 0};
+  RAGE.forEach(a => o[a[0]] = 0);
+  l.forEach(r => { const rem = Number(r.remaining), amt = Number(r.amount), dd = Number(r.days || 0);
+    o.amt += amt; o.rem += rem; o.rec += amt - rem; o.old = Math.max(o.old, dd);
+    const a = RAGE.find(x => dd >= x[2] && dd <= x[3]) || RAGE[0]; o[a[0]] += rem; });
+  o.o90 = o.a180 + o.a365 + o.aov; return o;
+}
+function renderRtn() {
+  const d = $('dsel').value, all0 = RC.get(d);
+  if (!all0) { $('board').innerHTML = '<div class="ttl"><div class="t1">ALL OPERATION RTN CHEQUE</div><div class="t3">Loading…</div></div>'; fit(); return; }
+  const mcc = $('oMcc').checked, nc = $('oNoCg').checked, heat = $('oHeat').checked;
+  const base = all0.filter(r => (mcc || !/^MCC\b/i.test(r.class || '')) && (!nc || !CGRX.test(r.customer || '')));
+  // filters: year -> month (from the return date), operation
+  const years = [...new Set(base.map(r => String(r.txn_date).slice(0, 4)))].sort().reverse();
+  const yw = $('rtYear').options.length ? $('rtYear').value : (store('c40d_rtYear') || '');
+  $('rtYear').innerHTML = '<option value="">All years</option>' + years.map(y => `<option>${y}</option>`).join('');
+  $('rtYear').value = years.includes(yw) ? yw : '';
+  const yr = $('rtYear').value;
+  const mons = [...new Set(base.filter(r => !yr || String(r.txn_date).startsWith(yr)).map(r => String(r.txn_date).slice(0, 7)))].sort().reverse();
+  const mw = $('rtMon').options.length ? $('rtMon').value : (store('c40d_rtMon') || '');
+  $('rtMon').innerHTML = '<option value="">All months</option>' + mons.map(m => `<option value="${m}">${MONS[+m.slice(5) - 1]} ${m.slice(0, 4)}</option>`).join('');
+  $('rtMon').value = mons.includes(mw) ? mw : '';
+  const mon = $('rtMon').value;
+  const keys = [...new Set(base.map(r => r.company + '|' + r.class))]
+    .sort((a, b) => a.slice(0, 3) === b.slice(0, 3) ? a.toUpperCase().localeCompare(b.toUpperCase()) : a.startsWith('CCS') ? -1 : 1);
+  const ow = $('rtOp').options.length ? $('rtOp').value : (store('c40d_rtOp') || 'ALL');
+  const OPS = [['ALL', 'All operations']]; ['CCS', 'DIS'].forEach(c => { OPS.push(['C:' + c, c + ' · all classes']); keys.filter(k => k.startsWith(c + '|')).forEach(k => OPS.push(['K:' + k, '  ' + k.split('|')[1]])); });
+  $('rtOp').innerHTML = OPS.map(o => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join('');
+  $('rtOp').value = OPS.some(o => o[0] === ow) ? ow : 'ALL';
+  const op = $('rtOp').value;
+  const opOk = r => op === 'ALL' || (op.startsWith('C:') ? r.company === op.slice(2) : 'K:' + r.company + '|' + r.class === op);
+  const inYr = r => !yr || String(r.txn_date).startsWith(yr), inMon = r => !mon || String(r.txn_date).startsWith(mon);
+  const list = base.filter(r => opOk(r) && inYr(r) && inMon(r));
+  const T = rtnAgg(list);
+  const opName = op === 'ALL' ? 'All operations' : op.startsWith('C:') ? op.slice(2) + ' · all classes' : op.slice(2).split('|')[1] + ' · ' + op.slice(2, 5);
+  const perName = mon ? MONS[+mon.slice(5) - 1] + ' ' + mon.slice(0, 4) : yr ? 'Year ' + yr : 'All years';
+
+  // tiles
+  const tiles = !$('oTiles').checked ? '' : `<div class="tiles">
+    <div class="tile"><div class="k">RTN cheques outstanding</div><div class="v">Rs ${money(T.rem)}</div><div class="p">${T.n} cheque${T.n === 1 ? '' : 's'} · ${T.cust} customer${T.cust === 1 ? '' : 's'}</div></div>
+    <div class="tile" style="--c:#6a4ce2"><div class="k">Cheques returned (face value)</div><div class="v">Rs ${money(T.amt)}</div><div class="p">value of these cheques when returned</div></div>
+    <div class="tile" style="--c:#2e7d32"><div class="k">Recovered so far</div><div class="v">Rs ${money(T.rec)}</div><div class="p">${T.amt ? (T.rec / T.amt * 100).toFixed(1) : '0.0'}% of face value (payments + credits)</div></div>
+    <div class="tile" style="--c:#c62828"><div class="k">Over 90 days</div><div class="v">Rs ${money(T.o90)}</div><div class="p">${T.rem ? (T.o90 / T.rem * 100).toFixed(1) : '0.0'}% of outstanding</div></div>
+    <div class="tile" style="--c:#b26a00"><div class="k">Oldest open cheque</div><div class="v">${T.n ? T.old + ' days' : '-'}</div><div class="p">since the cheque was returned</div></div></div>`;
+
+  // operation table; a click opens the cheques of that operation (grouped by customer)
+  const hs = (k, v) => heat && v > 0.5 ? (k === 'a180' ? ' h1' : k === 'a365' ? ' h2' : k === 'aov' ? ' h3' : '') : '';
+  const cell = (key, k, v) => `<td class="n${v ? '' : ' z'}${hs(k, v)}${CS.has('#rc|' + key + '|' + k) ? ' cs' : ''}" data-cell="#rc|${key}|${k}" data-v="${v}">${money(v)}</td>`;
+  const COLS = [['n', 'Cheques'], ['cust', 'Customers'], ['amt', 'Returned (face value)'], ['rec', 'Recovered'], ['rem', 'Outstanding'], ...RAGE.map(a => [a[0], a[1]]), ['old', 'Oldest (days)']];
+  const numCell = (key, k, v) => k === 'n' || k === 'cust' || k === 'old' ? `<td class="n${v ? '' : ' z'}">${v.toLocaleString('en-US')}</td>` : k === 'rem' ? cell(key, k, v).replace('class="n', 'class="n tt').replace('data-cell', `style="--w:${T.rem ? Math.round(v / T.rem * 100) : 0}%" data-cell`) : cell(key, k, v);
+  const shown = keys.filter(k => list.some(r => r.company + '|' + r.class === k));
+  let body = '', prevCo = null;
+  const subRow = co => { const a = rtnAgg(list.filter(r => r.company === co)); return `<tr class="sub"><td class="c">${co} total</td>${COLS.map(c => numCell('sub' + co, c[0], a[c[0]])).join('')}</tr>`; };
+  shown.forEach(k => {
+    const [co, cl] = k.split('|'), l = list.filter(r => r.company + '|' + r.class === k), a = rtnAgg(l), open = RX.has(k);
+    if ($('oSub').checked && prevCo && prevCo !== co) body += subRow(prevCo);
+    body += `<tr class="${co.toLowerCase()}${open ? ' rx' : ''}${prevCo && prevCo !== co ? ' gap' : ''}" data-rk="${esc(k)}"><td class="c"><span class="tw">${open ? '▼' : '▶'}</span>${esc(cl)} <small style="color:var(--mute)">${co}</small></td>${COLS.map(c => numCell(k, c[0], a[c[0]])).join('')}</tr>`;
+    if (open) {
+      const byC = new Map(); l.slice().sort((x, y) => x.customer.localeCompare(y.customer) || String(x.txn_date).localeCompare(String(y.txn_date))).forEach(r => { if (!byC.has(r.customer)) byC.set(r.customer, []); byC.get(r.customer).push(r); });
+      const cs = [...byC.entries()].sort((x, y) => rtnAgg(y[1]).rem - rtnAgg(x[1]).rem);
+      body += `<tr class="bd"><td colspan="${COLS.length + 1}"><table class="bdt"><thead><tr><th>Customer</th><th>Ref No</th><th>Returned on</th><th>Days</th><th>Returned (face value)</th><th>Recovered</th><th>Outstanding</th></tr></thead><tbody>` +
+        cs.map(([cu, rs_]) => { const s = rtnAgg(rs_);
+          return (rs_.length > 1 ? `<tr class="cu"><td class="l">${esc(cu)}</td><td>${rs_.length} cheques</td><td></td><td class="n">${s.old}</td><td class="n">${money(s.amt)}</td><td class="n">${money(s.rec)}</td><td class="n${CS.has('#rc|' + k + '|cu|' + cu) ? ' cs' : ''}" data-cell="#rc|${esc(k)}|cu|${esc(cu)}" data-v="${s.rem}">${money(s.rem)}</td></tr>` : '') +
+            rs_.map(r => { const rem = Number(r.remaining), amt = Number(r.amount), ck = '#rc|' + k + '|chq|' + r.customer + '|' + r.ref_no;
+              return `<tr><td class="l">${rs_.length > 1 ? '' : esc(cu)}</td><td>${esc(r.ref_no)}</td><td>${fmtD(String(r.txn_date))}</td><td class="n${hs(Number(r.days) > 365 ? 'aov' : Number(r.days) > 180 ? 'a365' : Number(r.days) > 90 ? 'a180' : '', 1)}">${Number(r.days || 0)}</td><td class="n">${money(amt)}</td><td class="n${amt - rem > 0.5 ? '' : ' z'}">${money(amt - rem)}</td><td class="n${CS.has(ck) ? ' cs' : ''}" data-cell="${esc(ck)}" data-v="${rem}">${money(rem)}</td></tr>`; }).join(''); }).join('') +
+        '</tbody></table></td></tr>';
+    }
+    prevCo = co;
+  });
+  if ($('oSub').checked && prevCo) body += subRow(prevCo);
+  const table = shown.length ? `<table><thead><tr><th style="text-align:left">Operation (class)</th>${COLS.map(c => `<th>${c[1]}</th>`).join('')}</tr></thead><tbody>${body}
+    <tr class="total"><td>Total</td>${COLS.map(c => numCell('tot', c[0], T[c[0]])).join('')}</tr></tbody></table>`
+    : `<div style="text-align:center;padding:30px;color:var(--mute);font-size:18px">No open returned cheques for this selection.</div>`;
+
+  // by return month (year + operation filters apply, not the month filter); click a month to filter to it
+  const ml = base.filter(r => opOk(r) && inYr(r)), mm = [...new Set(ml.map(r => String(r.txn_date).slice(0, 7)))].sort().reverse();
+  const MT = rtnAgg(ml);
+  const mtab = `<table class="ttab"><thead><tr><th style="text-align:left">Returned in</th><th>Cheques</th><th>Customers</th><th>Returned (face value)</th><th>Recovered</th><th>Outstanding</th><th>% of outstanding</th></tr></thead><tbody>` +
+    mm.map(m => { const a = rtnAgg(ml.filter(r => String(r.txn_date).startsWith(m)));
+      return `<tr data-rm="${m}"${m === mon ? ' class="mon-on"' : ''}><td class="k">${MONS[+m.slice(5) - 1]} ${m.slice(0, 4)}</td><td class="n">${a.n}</td><td class="n">${a.cust}</td><td class="n">${money(a.amt)}</td><td class="n">${money(a.rec)}</td><td class="n${CS.has('#rc|mon|' + m) ? ' cs' : ''}" data-cell="#rc|mon|${m}" data-v="${a.rem}">${money(a.rem)}</td><td class="n">${MT.rem ? (a.rem / MT.rem * 100).toFixed(1) : '0.0'}%</td></tr>`; }).join('') +
+    `<tr class="total"><td class="k">Total</td><td class="n">${MT.n}</td><td class="n">${MT.cust}</td><td class="n">${money(MT.amt)}</td><td class="n">${money(MT.rec)}</td><td class="n">${money(MT.rem)}</td><td class="n">100.0%</td></tr></tbody></table>`;
+
+  const up = ups.filter(u => u.report_date === d);
+  const notes = ['Open returned cheques = "Returned Cheque" lines of the C40 B2011 (Open Invoice) export of that date; cheques fully settled before it are not listed',
+    'Days = days since the cheque was returned', 'Recovered = face value − outstanding (payments + credits set against the cheque)'];
+  if (nc) notes.unshift('<b>Without Cargills</b>'); if (!mcc) notes.push('MCC Colombo not included');
+  $('board').innerHTML = `
+    <div class="ttl"><div class="t0">Iceman · Main Dashboard</div><div class="t1">ALL OPERATION RTN CHEQUE${nc ? ' · WITHOUT CARGILLS' : ''}</div>
+      <div class="t2">Open returned cheques as at ${fmtD(d)} ${day0(d).toLocaleString('en-US', {weekday: 'short'})}</div>
+      <div class="t3">${esc(opName)} · returned in: ${perName}${up.length ? ' · exported ' + [...new Set(up.map(u => String(u.exported_at || '').replace('T', ' ').slice(0, 16)).filter(Boolean))].join(', ') : ''}</div></div>
+    ${tiles}
+    <div class="rtnh"><h3>By operation <small style="font-weight:400;color:var(--mute);font-size:14px">· click a row to see its cheques</small></h3>
+      <div>${shown.length ? '<button onclick="rtnAll(true)">Open all</button><button onclick="rtnAll(false)">Close all</button>' : ''}</div></div>
+    ${table}
+    <div class="rtnh"><h3>By month returned <small style="font-weight:400;color:var(--mute);font-size:14px">· ${esc(opName)} · ${yr ? 'year ' + yr : 'all years'} · click a month to filter to it (click again for all months)</small></h3><div></div></div>
+    ${mm.length ? mtab : ''}
+    <div class="foot"><div></div><div>${notes.join(' · ')} · Source: C40 B2011 · IMS</div></div>`;
+  RTK = shown;
+  const live = new Map([...$('board').querySelectorAll('td[data-cell]')].map(td => [td.dataset.cell, Number(td.dataset.v)]));
+  [...CS.keys()].forEach(k => { if (live.has(k)) CS.set(k, live.get(k)); else CS.delete(k); });
+  showSum(); fit();
+}
+let RTK = [];
+function rtnAll(on) { RX.clear(); if (on) RTK.forEach(k => RX.add(k)); render(); }
+document.addEventListener('click', e => {
+  if (curReport !== 'rtn') return;
+  const r = e.target.closest('#board tr[data-rk]');
+  if (r) { const k = r.dataset.rk; if (RX.has(k)) RX.delete(k); else RX.add(k); render(); return; }
+  const m = e.target.closest('#board tr[data-rm]');
+  if (m) { const v = $('rtMon').value === m.dataset.rm ? '' : m.dataset.rm;   // the month table only lists months of the chosen year
+    $('rtMon').value = v; store('c40d_rtMon', v); render(); }
+});
+
 // ---------- fit + present ----------
 function fit() {
   const b = $('board'), pres = document.body.classList.contains('present');
@@ -657,7 +805,8 @@ window.addEventListener('afterprint', fit);
 // One line per report of the Main Dashboard set; add the next ones here (id, name, short text, icon letters).
 const REPORTS = [['total', 'All Operation Total', 'C40 ageing summary by class, CCS + DIS', 'AT'],
   ['lw', 'Last Week Compare', 'This date vs the same day last week: change by band, Rs and %', 'LW'],
-  ['trend', 'Trend Chart', 'Daily trend line + weekly columns by band, per operation', 'TR']];
+  ['trend', 'Trend Chart', 'Daily trend line + weekly columns by band, per operation', 'TR'],
+  ['rtn', 'All Operation RTN Cheque', 'Open returned cheques by operation; click a row for its cheques', 'RC']];
 let curReport = REPORTS.some(r => r[0] === store('c40d_report')) ? store('c40d_report') : 'total';
 function listReports() {
   const opNow = curReport === 'trend' ? ($('trOp').value || store('c40d_trOp') || 'ALL') : null;
