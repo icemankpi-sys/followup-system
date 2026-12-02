@@ -194,7 +194,8 @@ function render() {
   const companies = ['CCS', 'DIS'].filter(c => list.some(r => r.company === c));
   const missing = ['CCS', 'DIS'].filter(c => !rows.some(r => r.company === c));
   const u = c => ups.find(x => x.company === c) || {};
-  const asOf = (u('CCS').as_of || u('DIS').as_of || '').replace(/\s+/g, ' ').trim() || 'DATE AS OF : ' + fmtD($('dsel').value);
+  let asOf = (u('CCS').as_of || u('DIS').as_of || '').replace(/\s+/g, ' ').trim() || fmtD($('dsel').value);
+  if (!/AS OF/i.test(asOf)) asOf = 'DATE AS OF : ' + asOf;
   const ex = [...new Set(['CCS', 'DIS'].map(c => fmtT(u(c).exported_at)).filter(Boolean))];
   const shade = (k, v) => { if (!heat || !v) return ''; return k === 'over120' ? ' h3' : k === 'd91_120' ? ' h2' : k === 'd61_90' ? ' h1' : ''; };
   const cell = (k, v) => `<td class="n${Number(v) === 0 ? ' z' : ''}${shade(k, Number(v))}">${money(Number(v))}</td>`;
