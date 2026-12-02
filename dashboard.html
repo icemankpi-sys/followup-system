@@ -52,6 +52,17 @@ tbody tr[data-k]{cursor:pointer}
 tbody tr[data-k]:hover td{filter:brightness(.97)}
 tbody tr.hl td{background:var(--hl)!important;font-weight:700}
 tbody tr.hl{outline:3px solid var(--hlb);outline-offset:-2px}
+/* tiles follow the selected rows */
+.selb{margin:14px 0 -8px;font-size:14px;color:var(--hlb);font-weight:600;text-align:center}
+.tiles.picked .tile{background:var(--hl)}
+.tile .p a{color:var(--accent)}
+/* right-click a number cell to add it to the sum box */
+#board td.cs{background:#cfe3ff!important;outline:2px solid #1565c0;outline-offset:-2px;font-weight:700}
+:root[data-theme="dark"] #board td.cs{background:#1e3a66!important;outline-color:#64b5f6}
+#csum{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:40;display:flex;gap:14px;align-items:center;padding:9px 16px;
+  background:var(--card);color:var(--ink);border:2px solid #1565c0;border-radius:10px;box-shadow:0 6px 22px rgba(0,0,0,.25);font-size:16px;white-space:nowrap}
+#csum b{font-size:20px} #csum button{font:inherit;font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);cursor:pointer}
+@media print{#csum{display:none!important}}
 tr.total td{background:var(--tot);font-weight:800;font-size:19px;border-top:3px double var(--ink)}
 tr.sub td{background:var(--tot);font-weight:700;font-style:italic}
 .foot{display:flex;justify-content:space-between;gap:16px;margin-top:10px;font-size:13px;color:var(--mute)}
@@ -137,6 +148,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
 </div>
 <div id="msg"></div>
 <div id="stage"><div id="board"></div></div>
+<div id="csum" hidden></div>
 <button id="pbtn" onclick="present(false)">Exit (Esc)</button>
 </div>
 
@@ -146,12 +158,27 @@ const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZi
 const $ = id => document.getElementById(id);
 const BANDS = [['cur', 'Current'], ['d1_30', '1-30'], ['d31_60', '31-60'], ['d61_90', '61-90'], ['d91_120', '91-120'], ['over120', 'Over 120']];
 let sess = null, dates = [], rows = [], ups = [], timer = null;
-const HL = new Set();   // highlighted rows (company|class); kept when the date, units or options change
+const HL = new Set();   // highlighted rows (company|class); kept when the date, units or options change. The tiles show only these rows.
+const CS = new Map();   // right-click selected cells: "row key|column" -> value; their sum shows in the #csum box
 document.addEventListener('click', e => {
   const tr = e.target.closest('#board tbody tr[data-k]'); if (!tr) return;
   const k = tr.dataset.k; if (HL.has(k)) HL.delete(k); else HL.add(k);
-  tr.classList.toggle('hl', HL.has(k));
+  render();
 });
+document.addEventListener('contextmenu', e => {
+  const td = e.target.closest('#board tbody td[data-cell]'); if (!td) return;
+  e.preventDefault();
+  const k = td.dataset.cell; if (CS.has(k)) CS.delete(k); else CS.set(k, Number(td.dataset.v));
+  td.classList.toggle('cs', CS.has(k)); showSum();
+});
+function clearRows() { HL.clear(); render(); }
+function clearCells() { CS.clear(); document.querySelectorAll('#board td.cs').forEach(td => td.classList.remove('cs')); showSum(); }
+function showSum() {
+  const b = $('csum'); if (!CS.size) { b.hidden = true; return; }
+  const t = [...CS.values()].reduce((a, v) => a + v, 0);
+  b.hidden = false;
+  b.innerHTML = `<span>${CS.size} cell${CS.size > 1 ? 's' : ''} selected</span><b>Sum Rs ${money(t)}${$('units').value === 'mn' ? ' Mn' : ''}</b><button onclick="clearCells()" title="Clear the selected cells">Clear</button>`;
+}
 try { sess = JSON.parse(localStorage.getItem('fu_session') || 'null'); } catch (e) {}
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
 
@@ -228,7 +255,7 @@ const fmtT = t => { if (!t) return ''; const d = new Date(t.replace(' ', 'T')); 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 function money(v) {
   if ($('units').value === 'mn') return (v / 1e6).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-  return v.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  return Math.round(v).toLocaleString('en-US', {maximumFractionDigits: 0});   // whole rupees, no decimals (Oshan, 2026-12-02)
 }
 const sum = (list, k) => Math.round(list.reduce((a, r) => a + Number(r[k] || 0), 0) * 100) / 100;
 
@@ -246,10 +273,15 @@ function render() {
   if (!/AS OF/i.test(asOf)) asOf = 'DATE AS OF : ' + asOf;
   const ex = [...new Set(['CCS', 'DIS'].map(c => fmtT(u(c).exported_at)).filter(Boolean))];
   const shade = (k, v) => { if (!heat || !v) return ''; return k === 'over120' ? ' h3' : k === 'd91_120' ? ' h2' : k === 'd61_90' ? ' h1' : ''; };
-  const cell = (k, v) => `<td class="n${Number(v) === 0 ? ' z' : ''}${shade(k, Number(v))}">${money(Number(v))}</td>`;
-  const line = (r, cls) => `<tr class="${cls}${HL.has(r.company + '|' + r.class) ? ' hl' : ''}" data-k="${esc(r.company + '|' + r.class)}" title="Click to highlight"><td class="c">${esc(r.class)}</td>${cols.map(b => cell(b[0], r[b[0]])).join('')}` +
-    `<td class="n tt" style="--w:${(Number(r.total) / maxT * 100).toFixed(1)}%">${money(Number(r.total))}</td></tr>`;
-  const totRow = (label, l, cls) => `<tr class="${cls}"><td>${label}</td>${cols.map(b => `<td class="n">${money(sum(l, b[0]))}</td>`).join('')}<td class="n">${money(sum(l, 'total'))}</td></tr>`;
+  // every number cell carries data-cell (row|column) and data-v (exact value) for the right-click cell sum
+  const cd = (rk, k, v) => { const id = rk + '|' + k; return ` data-cell="${esc(id)}" data-v="${Number(v)}"`; };
+  const csc = (rk, k) => CS.has(rk + '|' + k) ? ' cs' : '';
+  const cell = (rk, k, v) => `<td class="n${Number(v) === 0 ? ' z' : ''}${shade(k, Number(v))}${csc(rk, k)}"${cd(rk, k, v)}>${money(Number(v))}</td>`;
+  const line = (r, cls) => { const rk = r.company + '|' + r.class;
+    return `<tr class="${cls}${HL.has(rk) ? ' hl' : ''}" data-k="${esc(rk)}" title="Click: select this operation for the tiles · Right-click a cell: add it to the sum"><td class="c">${esc(r.class)}</td>${cols.map(b => cell(rk, b[0], r[b[0]])).join('')}` +
+    `<td class="n tt${csc(rk, 'total')}" style="--w:${(Number(r.total) / maxT * 100).toFixed(1)}%"${cd(rk, 'total', r.total)}>${money(Number(r.total))}</td></tr>`; };
+  const totRow = (label, l, cls) => { const rk = '#' + label;
+    return `<tr class="${cls}"><td>${label}</td>${cols.map(b => `<td class="n${csc(rk, b[0])}"${cd(rk, b[0], sum(l, b[0]))}>${money(sum(l, b[0]))}</td>`).join('')}<td class="n${csc(rk, 'total')}"${cd(rk, 'total', sum(l, 'total'))}>${money(sum(l, 'total'))}</td></tr>`; };
 
   let body = '';
   companies.forEach((c, i) => {
@@ -260,20 +292,28 @@ function render() {
   body += totRow('Total', list, 'total');
 
   const o = k => sum(list, k);
-  const o30 = o('d31_60') + o('d61_90') + o('d91_120') + o('over120'), o60 = o30 - o('d31_60'), o90 = o60 - o('d61_90'), o120 = o('over120');
-  const pct = v => grand ? (v / grand * 100).toFixed(1) + '% of total' : '';
+  // tiles: the selected (clicked) operations only; all rows when nothing is selected
+  const sel = list.filter(r => HL.has(r.company + '|' + r.class)), picked = sel.length > 0, tl = picked ? sel : list;
+  const t = k => sum(tl, k), tg = t('total');
+  const o30 = t('d31_60') + t('d61_90') + t('d91_120') + t('over120'), o60 = o30 - t('d31_60'), o90 = o60 - t('d61_90'), o120 = t('over120');
+  const pct = v => tg ? (v / tg * 100).toFixed(1) + (picked ? '% of selected' : '% of total') : '';
   const tile = (k, v, c, p) => `<div class="tile" style="--c:${c}"><div class="k">${k}</div><div class="v">${$('units').value === 'mn' ? 'Rs ' + money(v) + ' Mn' : 'Rs ' + money(v)}</div><div class="p">${p}</div></div>`;
-  const tiles = !$('oTiles').checked ? '' : `<div class="tiles">
-    ${tile('Grand Total', grand, 'var(--head)', list.length + ' classes · CCS ' + money(sum(list.filter(r => r.company === 'CCS'), 'total')) + ' · DIS ' + money(sum(list.filter(r => r.company === 'DIS'), 'total')))}
+  const gSub = picked
+    ? `${sel.length} of ${list.length} classes selected · ${grand ? (tg / grand * 100).toFixed(1) : 0}% of all · <a href="#" onclick="clearRows();return false">Show all</a>`
+    : list.length + ' classes · CCS ' + money(sum(list.filter(r => r.company === 'CCS'), 'total')) + ' · DIS ' + money(sum(list.filter(r => r.company === 'DIS'), 'total'));
+  const selNames = picked ? `<div class="selb">Tiles show the selected operation${sel.length > 1 ? 's' : ''}: ${sel.map(r => esc(r.class)).join(', ')}</div>` : '';
+  const tiles = !$('oTiles').checked ? '' : `${selNames}<div class="tiles${picked ? ' picked' : ''}">
+    ${tile(picked ? 'Selected Total' : 'Grand Total', tg, 'var(--head)', gSub)}
     ${tile('Over 30 days', o30, '#f9a825', pct(o30))}
     ${tile('Over 60 days', o60, '#ef6c00', pct(o60))}
     ${tile('Over 90 days', o90, '#d84315', pct(o90))}
     ${tile('Over 120 days', o120, '#c62828', pct(o120))}</div>`;
 
   const notes = [];
-  if (!showCur && o('cur')) notes.push(`Total includes Current Rs ${o('cur').toLocaleString('en-US', {minimumFractionDigits: 2})} (column hidden, as in C40 sheet)`);
+  if (!showCur && o('cur')) notes.push(`Total includes Current Rs ${Math.round(o('cur')).toLocaleString('en-US')} (column hidden, as in C40 sheet)`);
   const mccRow = rows.find(r => /^MCC\b/i.test(r.class));
-  if (mccRow && !mcc) notes.push(`MCC Colombo Rs ${Number(mccRow.total).toLocaleString('en-US', {minimumFractionDigits: 2})} not in this table`);
+  if (mccRow && !mcc) notes.push(`MCC Colombo Rs ${Math.round(Number(mccRow.total)).toLocaleString('en-US')} not in this table`);
+  if ($('units').value !== 'mn') notes.push('Rounded to whole rupees');
   if (missing.length) notes.push(`<b style="color:#c62828">${missing.join(' and ')} summary not uploaded for this date</b>`);
   if (ups.some(x => x.check_ok === false)) notes.push('<b style="color:#c62828">Upload check failed: see _upload log.csv</b>');
 
@@ -284,6 +324,10 @@ function render() {
     <table><thead><tr><th>Class</th>${cols.map(b => `<th>${b[1]}</th>`).join('')}<th>Total</th></tr></thead><tbody>${body}</tbody></table>
     <div class="foot"><div class="lg"><span><i style="background:var(--ccs)"></i>CCS (Iceman Cold Chain Services)</span><span><i style="background:var(--dis)"></i>DIS (Iceman Distributors)</span>${heat ? '<span><i style="background:var(--a1)"></i>61-90</span><span><i style="background:var(--a2)"></i>91-120</span><span><i style="background:var(--a3)"></i>Over 120</span>' : ''}</div>
       <div>${notes.join(' · ')}${notes.length ? ' · ' : ''}Source: C40 B2001 summary (CCS + DIS) · IMS</div></div>`;
+  // drop selected cells that no longer exist (other date / option), then refresh their values and the sum box
+  const live = new Map([...$('board').querySelectorAll('td[data-cell]')].map(td => [td.dataset.cell, Number(td.dataset.v)]));
+  [...CS.keys()].forEach(k => { if (live.has(k)) CS.set(k, live.get(k)); else CS.delete(k); });
+  showSum();
   fit();
 }
 
@@ -311,7 +355,7 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 document.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.key === 'p' || e.key === 'P' || e.key === 'F5') { e.preventDefault(); present(!document.body.classList.contains('present')); }
-  else if (e.key === 'Escape') { if (document.body.classList.contains('side-open')) side(false); else present(false); }
+  else if (e.key === 'Escape') { if (document.body.classList.contains('side-open')) side(false); else if (CS.size) clearCells(); else present(false); }
   else if (e.key === 'r' || e.key === 'R') side(!document.body.classList.contains('side-open'));
   else if (e.key === 'ArrowLeft') step(1);
   else if (e.key === 'ArrowRight') step(-1);
