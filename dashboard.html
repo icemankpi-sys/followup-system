@@ -52,6 +52,29 @@ tbody tr[data-k]{cursor:pointer}
 tbody tr[data-k]:hover td{filter:brightness(.97)}
 tbody tr.hl td{background:var(--hl)!important;font-weight:700}
 tbody tr.hl{outline:3px solid var(--hlb);outline-offset:-2px}
+/* Trend Chart report: line chart (4 categorical slots) + weekly stacked columns (ordinal blue ramp, older = darker) */
+:root{--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--b1:#84b9f3;--b2:#338ced;--b3:#2370cd;--b4:#1757ac;--b5:#0e3d7e;--grid:#e7e7e7;--axis:#c2c2c2}
+:root[data-theme="dark"]{--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--b1:#9dc8f7;--b2:#6aabf1;--b3:#338ced;--b4:#2370cd;--b5:#1757ac;--grid:#303030;--axis:#474747}
+body.trend #wsel,body.trend #dsel,body.trend .stp,body.trend #units{display:none} body:not(.trend) #trCtl{display:none}
+#trCtl{display:inline-flex;gap:6px}
+.tr2{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:16px}
+.tpanel{border:1px solid var(--line);border-radius:8px;padding:12px 14px 6px}
+.tpanel h3{margin:0;font-size:18px;color:var(--ink)} .tpanel .sub{font-size:13px;color:var(--mute);margin:2px 0 6px}
+.tlg{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute);margin:4px 0}
+.tlg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.tlg i.ln{height:3px;border-radius:2px;vertical-align:3px;width:16px}
+svg.tc{width:100%;height:auto;display:block;font-family:inherit}
+svg.tc text{fill:var(--mute);font-size:13px} svg.tc .lbl{fill:var(--ink);font-weight:700;font-size:14px}
+svg.tc .gl{stroke:var(--grid);stroke-width:1} svg.tc .ax{stroke:var(--axis);stroke-width:1}
+svg.tc .xh{stroke:var(--mute);stroke-width:1;stroke-dasharray:3 3}
+svg.tc rect.seg:hover,svg.tc path.seg:hover{opacity:.85}
+table.ttab{margin-top:16px} table.ttab th{font-size:15px} table.ttab td{font-size:15px;padding:4px 10px}
+table.ttab td.k{text-align:left;font-weight:600} table.ttab i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+#ttip{position:fixed;z-index:50;pointer-events:none;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px;
+  box-shadow:0 6px 20px rgba(0,0,0,.2);padding:8px 10px;font-size:13px;line-height:1.45;white-space:nowrap}
+#ttip[hidden]{display:none} #ttip b{font-size:14px} #ttip i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+#ttip .r{display:flex;justify-content:space-between;gap:16px} #ttip .up{color:#c62828} #ttip .dn{color:#2e7d32}
+@media print{#ttip{display:none!important}}
 /* Last Week Compare: change cells (value + %), red = outstanding up, green = down */
 table.lw th.s{font-size:13px;font-weight:600;padding:3px 6px;background:var(--head)}
 table.lw td.chg{font-size:15px;line-height:1.15;border-left:0}
@@ -141,9 +164,11 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <button onclick="side(!document.body.classList.contains('side-open'))" title="Reports list">&#9776; Reports</button>
   <b id="rtitle">Main Dashboard · All Operation Total</b>
   <select id="wsel" onchange="weekChange()" title="Week: Tuesday to Monday"></select>
-  <button onclick="step(1)" title="Previous date (←)">◀</button>
+  <button class="stp" onclick="step(1)" title="Previous date (←)">◀</button>
   <select id="dsel" onchange="load()"></select>
-  <button onclick="step(-1)" title="Next date (→)">▶</button>
+  <button class="stp" onclick="step(-1)" title="Next date (→)">▶</button>
+  <span id="trCtl"><select id="trOp" onchange="store('c40d_trOp', this.value); render()" title="Operation"></select>
+    <select id="trMon" onchange="store('c40d_trMon', this.value); render()" title="Month for the trend line"></select></span>
   <select id="units" onchange="render()"><option value="rs">Rs (as C40)</option><option value="mn">Rs Mn</option></select>
   <label><input type="checkbox" id="oCur" onchange="render()">Current column</label>
   <label><input type="checkbox" id="oMcc" onchange="render()">MCC Colombo</label>
@@ -160,6 +185,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
 <div id="msg"></div>
 <div id="stage"><div id="board"></div></div>
 <div id="csum" hidden></div>
+<div id="ttip" hidden></div>
 <button id="pbtn" onclick="present(false)">Exit (Esc)</button>
 </div>
 
@@ -188,7 +214,7 @@ function showSum() {
   const b = $('csum'); if (!CS.size) { b.hidden = true; return; }
   const t = [...CS.values()].reduce((a, v) => a + v, 0);
   b.hidden = false;
-  b.innerHTML = `<span>${CS.size} cell${CS.size > 1 ? 's' : ''} selected</span><b>Sum Rs ${money(t)}${$('units').value === 'mn' ? ' Mn' : ''}</b><button onclick="clearCells()" title="Clear the selected cells">Clear</button>`;
+  b.innerHTML = `<span>${CS.size} cell${CS.size > 1 ? 's' : ''} selected</span><b>Sum Rs ${money(t)}${$('units').value === 'mn' && curReport !== 'trend' ? ' Mn' : ''}</b><button onclick="clearCells()" title="Clear the selected cells">Clear</button>`;
 }
 try { sess = JSON.parse(localStorage.getItem('fu_session') || 'null'); } catch (e) {}
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
@@ -269,6 +295,7 @@ function fillDates(pick) {
 }
 function weekChange() { store('c40d_week', $('wsel').value); fillDates(null); load(); }
 async function load() {
+  if (curReport === 'trend') return loadTrend();
   const d = $('dsel').value; $('msg').textContent = '';
   // Without Cargills: every class rebuilt from that day's B2011 with the Cargills customers left out (view c40_class_no_cargills)
   // Last Week Compare: both dates from B2011 by one rule (c40_class_b2011), because the 30-11 C40 class summary was
@@ -301,12 +328,14 @@ const fmtT = t => { if (!t) return ''; const d = new Date(t.replace(' ', 'T')); 
   const p = n => String(n).padStart(2, '0'); return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()} ${p(h)}:${p(d.getMinutes())}:${p(d.getSeconds())} ${ap}`; };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 function money(v) {
-  if ($('units').value === 'mn') return (v / 1e6).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  if ($('units').value === 'mn' && curReport !== 'trend') return (v / 1e6).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   return Math.round(v).toLocaleString('en-US', {maximumFractionDigits: 0});   // whole rupees, no decimals (Oshan, 2026-12-02)
 }
 const sum = (list, k) => Math.round(list.reduce((a, r) => a + Number(r[k] || 0), 0) * 100) / 100;
 
 function render() {
+  document.body.classList.toggle('trend', curReport === 'trend');
+  if (curReport === 'trend') return renderTrend();
   const showCur = $('oCur').checked, mcc = $('oMcc').checked, subs = $('oSub').checked, heat = $('oHeat').checked;
   const cols = BANDS.filter(b => showCur || b[0] !== 'cur');
   const key = s => s.toUpperCase();
@@ -429,6 +458,136 @@ function render() {
   fit();
 }
 
+// ---------- Trend Chart report ----------
+// Every uploaded day, class figures rebuilt from B2011 by one rule (view c40_class_b2011, or c40_class_no_cargills),
+// fetched one day at a time (one day ≈ 0.1 s; all days in one query ≈ 4 s) and kept in memory: past days do not change.
+const TC = new Map();
+const trView = () => $('oNoCg').checked ? 'c40_class_no_cargills' : 'c40_class_b2011';
+async function loadTrend() {
+  const view = trView(), need = dates.filter(d => !TC.has(view + '|' + d));
+  if (need.length) $('msg').textContent = `Loading ${need.length} day${need.length > 1 ? 's' : ''} for the trend…`;
+  try {
+    for (let i = 0; i < need.length; i += 6)
+      await Promise.all(need.slice(i, i + 6).map(d => api(`/rest/v1/${view}?report_date=eq.${d}&select=company,class,total,cur,d1_30,d31_60,d61_90,d91_120,over120`).then(r => TC.set(view + '|' + d, r))));
+  } catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
+  $('msg').textContent = ''; render();
+}
+const mn = v => Math.round(v / 1e6).toLocaleString('en-US') + ' Mn';
+const rs = v => 'Rs ' + Math.round(v).toLocaleString('en-US');
+function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))), f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; }
+function tip(e, html) { const t = $('ttip'); if (!html) { t.hidden = true; return; } t.innerHTML = html; t.hidden = false;
+  const w = t.offsetWidth, h = t.offsetHeight; let x = e.clientX + 16, y = e.clientY + 14;
+  if (x + w > innerWidth - 8) x = e.clientX - w - 16; if (y + h > innerHeight - 8) y = e.clientY - h - 14; t.style.left = x + 'px'; t.style.top = y + 'px'; }
+const chgTxt = (now, was) => { if (was == null) return ''; const d = now - was, c = Math.abs(d) < 0.5 ? '' : d > 0 ? 'up' : 'dn';
+  return ` <span class="${c}">${d > 0.5 ? '+' : d < -0.5 ? '−' : ''}${Math.round(Math.abs(d)).toLocaleString('en-US')}${was ? ` (${d / was * 100 > 0.05 ? '+' : d / was * 100 < -0.05 ? '−' : ''}${Math.abs(d / was * 100).toFixed(1)}%)` : ''}</span>`; };
+let TRD = null;   // what the charts show, for the hover handlers
+
+function renderTrend() {
+  const view = trView(), mcc = $('oMcc').checked, nc = $('oNoCg').checked;
+  const days = dates.filter(d => TC.has(view + '|' + d)).slice().sort();
+  if (!days.length) { $('board').innerHTML = '<div class="ttl"><div class="t1">TREND CHART</div><div class="t3">Loading…</div></div>'; fit(); return; }
+  // operation filter: all, one company, or one class
+  const ks = new Map(); days.forEach(d => TC.get(view + '|' + d).forEach(r => ks.set(r.company + '|' + r.class, 1)));
+  const keys = [...ks.keys()].filter(k => mcc || !/\|MCC\b/i.test(k))
+    .sort((a, b) => a.slice(0, 3) === b.slice(0, 3) ? a.toUpperCase().localeCompare(b.toUpperCase()) : a.startsWith('CCS') ? -1 : 1);
+  const want = $('trOp').value || store('c40d_trOp') || 'ALL';
+  $('trOp').innerHTML = '<option value="ALL">All operations</option><option value="C:CCS">CCS · all classes</option><option value="C:DIS">DIS · all classes</option>' +
+    keys.map(k => `<option value="K:${esc(k)}">${esc(k.split('|')[1])} · ${k.split('|')[0]}</option>`).join('');
+  $('trOp').value = [...$('trOp').options].some(o => o.value === want) ? want : 'ALL';
+  const months = [...new Set(days.map(d => d.slice(0, 7)))].reverse();
+  const wm = $('trMon').value !== undefined && $('trMon').options.length ? $('trMon').value : (store('c40d_trMon') || '');
+  $('trMon').innerHTML = '<option value="">All months</option>' + months.map(m => `<option value="${m}">${day0(m + '-01').toLocaleString('en-US', {month: 'long', year: 'numeric'})}</option>`).join('');
+  $('trMon').value = wm === '' || months.includes(wm) ? wm : '';
+  const op = $('trOp').value, mon = $('trMon').value;
+  const opName = op === 'ALL' ? 'All operations' : op.startsWith('C:') ? op.slice(2) + ' · all classes' : op.slice(2).split('|')[1] + ' · ' + op.slice(2, 5);
+  const pick = r => (mcc || !/^MCC\b/i.test(r.class)) && (op === 'ALL' || (op.startsWith('C:') ? r.company === op.slice(2) : 'K:' + r.company + '|' + r.class === op));
+  const agg = d => { const l = TC.get(view + '|' + d).filter(pick), s = k => l.reduce((a, r) => a + Number(r[k] || 0), 0);
+    const o = {d, total: s('total'), cur: s('cur'), d1_30: s('d1_30'), d31_60: s('d31_60'), d61_90: s('d61_90'), d91_120: s('d91_120'), over120: s('over120')};
+    o.o90 = o.d91_120 + o.over120; o.o60 = o.o90 + o.d61_90; o.o30 = o.o60 + o.d31_60; o.a = o.cur + o.d1_30; return o; };
+  const all = days.map(agg), pts = all.filter(p => !mon || p.d.startsWith(mon));
+
+  // ---- line chart: daily, Total / Over 30 / Over 60 / Over 90, one axis from 0 ----
+  const SER = [['total', 'Total', 'var(--s1)'], ['o30', 'Over 30', 'var(--s2)'], ['o60', 'Over 60', 'var(--s3)'], ['o90', 'Over 90', 'var(--s4)']];
+  const W = 760, H = 420, L = 74, R = 118, T = 16, B = 44, pw = W - L - R, ph = H - T - B;
+  const t0 = day0(pts[0].d).getTime(), t1 = day0(pts[pts.length - 1].d).getTime();
+  const X = d => pts.length < 2 ? L + pw / 2 : L + (day0(d).getTime() - t0) / (t1 - t0) * pw;
+  const ymax = niceMax(Math.max(...pts.map(p => p.total)) * 1.05), Y = v => T + ph - v / ymax * ph;
+  let g = '';
+  for (let i = 0; i <= 5; i++) { const v = ymax / 5 * i, y = Y(v); g += `<line class="${i ? 'gl' : 'ax'}" x1="${L}" x2="${L + pw}" y1="${y}" y2="${y}"/><text x="${L - 8}" y="${y + 4}" text-anchor="end">${mn(v)}</text>`; }
+  const every = Math.max(1, Math.ceil(pts.length / 9));
+  pts.forEach((p, i) => { if ((i % every === 0 && X(pts[pts.length - 1].d) - X(p.d) > 40) || i === pts.length - 1) g += `<text x="${X(p.d)}" y="${T + ph + 20}" text-anchor="middle">${fmtD(p.d).slice(0, 5)}</text>`; });
+  SER.forEach(s => { g += `<path d="${pts.map((p, i) => (i ? 'L' : 'M') + X(p.d).toFixed(1) + ' ' + Y(p[s[0]]).toFixed(1)).join(' ')}" fill="none" stroke="${s[2]}" stroke-width="2" stroke-linejoin="round"/>`;
+    pts.forEach(p => { g += `<circle cx="${X(p.d)}" cy="${Y(p[s[0]])}" r="4" fill="${s[2]}" stroke="var(--card)" stroke-width="2"/>`; }); });
+  // end labels, pushed apart so they never overlap
+  const last = pts[pts.length - 1], ends = SER.map(s => ({s, y: Y(last[s[0]])})).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 34) ends[i].y = ends[i - 1].y + 34;
+  ends.forEach(e => { g += `<text class="lbl" x="${L + pw + 10}" y="${e.y - 2}">${e.s[1]}</text><text x="${L + pw + 10}" y="${e.y + 14}">${mn(last[e.s[0]])}</text>`; });
+  g += `<line id="trX" class="xh" x1="0" x2="0" y1="${T}" y2="${T + ph}" visibility="hidden"/><rect id="trHit" x="${L - 10}" y="${T}" width="${pw + 20}" height="${ph}" fill="transparent"/>`;
+  const line = `<svg class="tc" id="trLine" viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily outstanding trend">${g}</svg>`;
+
+  // ---- weekly stacked columns by band: each week (Tue to Mon) shown at its last uploaded day ----
+  const BND = [['a', all.some(p => p.cur) ? '1-30 + Current' : '1-30', 'var(--b1)'], ['d31_60', '31-60', 'var(--b2)'], ['d61_90', '61-90', 'var(--b3)'], ['d91_120', '91-120', 'var(--b4)'], ['over120', 'Over 120', 'var(--b5)']];
+  const wk = new Map(); all.forEach(p => wk.set(weekOf(p.d), p));   // days ascending, so the last one wins
+  const wAll = [...wk.entries()].map(([w, p]) => ({w, p}));
+  wAll.forEach((x, i) => { x.prev = wAll[i - 1] || null; });   // last week is kept for the change even when the month filter hides it
+  const weeks = wAll.filter(x => !mon || x.p.d.startsWith(mon));
+  const CB = 52, cw = W - L - 20, wmax = niceMax(Math.max(...weeks.map(x => x.p.total)) * 1.08), CY = v => T + ph - v / wmax * ph;
+  const slot = cw / weeks.length, bw = Math.min(96, slot * 0.56);
+  let c = '';
+  for (let i = 0; i <= 5; i++) { const v = wmax / 5 * i, y = CY(v); c += `<line class="${i ? 'gl' : 'ax'}" x1="${L}" x2="${L + cw}" y1="${y}" y2="${y}"/><text x="${L - 8}" y="${y + 4}" text-anchor="end">${mn(v)}</text>`; }
+  weeks.forEach((x, i) => { const cx = L + slot * i + slot / 2, x0 = cx - bw / 2; let acc = 0;
+    BND.forEach((b, j) => { const v = Math.max(0, x.p[b[0]]); if (!v) return; const y1 = CY(acc), y2 = CY(acc + v), h = Math.max(0, y1 - y2 - (acc ? 2 : 0)); acc += v;
+      const top = BND.slice(j + 1).every(n => !Math.max(0, x.p[n[0]]));
+      const d = top ? `M${x0} ${y2 + h}V${y2 + 4}Q${x0} ${y2} ${x0 + 4} ${y2}H${x0 + bw - 4}Q${x0 + bw} ${y2} ${x0 + bw} ${y2 + 4}V${y2 + h}Z` : `M${x0} ${y2 + h}V${y2}H${x0 + bw}V${y2 + h}Z`;
+      c += `<path class="seg" d="${d}" fill="${b[2]}" data-w="${i}" data-b="${j}"/>`; });
+    c += `<text class="lbl" x="${cx}" y="${CY(x.p.total) - 8}" text-anchor="middle">${mn(x.p.total)}</text>`;
+    const s = day0(x.w), e = day0(weekEnd(x.w));
+    c += `<text x="${cx}" y="${T + ph + 18}" text-anchor="middle" style="font-weight:700;fill:var(--ink)">${s.toLocaleString('en-US', {month: 'short'})} W${Math.floor((s.getDate() - 1) / 7) + 1}</text>` +
+      `<text x="${cx}" y="${T + ph + 34}" text-anchor="middle">${fmtD(x.w).slice(0, 5)} – ${fmtD(weekEnd(x.w)).slice(0, 5)} · ${fmtD(x.p.d).slice(0, 5)}</text>`; });
+  const cols = `<svg class="tc" id="trCol" viewBox="0 0 ${W} ${H + CB - 44}" role="img" aria-label="Weekly outstanding by band">${c}</svg>`;
+
+  // ---- table: week close values by band (right-click a cell to add it to the sum) ----
+  const RW = [...BND.map(b => [b[0], b[1], b[2]]), ['o30', 'Over 30', ''], ['total', 'Total', '']];
+  const tab = `<table class="ttab"><thead><tr><th>Band</th>${weeks.map(x => `<th>${day0(x.w).toLocaleString('en-US', {month: 'short'})} W${Math.floor((day0(x.w).getDate() - 1) / 7) + 1} · ${fmtD(x.p.d).slice(0, 5)}</th>`).join('')}</tr></thead><tbody>` +
+    RW.map(r => `<tr${r[0] === 'total' ? ' class="total"' : ''}><td class="k">${r[2] ? `<i style="background:${r[2]}"></i>` : ''}${r[1]}</td>${weeks.map((x, i) => `<td class="n${CS.has('#tr|' + r[0] + '|' + i) ? ' cs' : ''}" data-cell="#tr|${r[0]}|${i}" data-v="${x.p[r[0]]}">${money(x.p[r[0]])}${x.prev ? `<div style="font-size:12px">${chgTxt(x.p[r[0]], x.prev.p[r[0]])}</div>` : ''}</td>`).join('')}</tr>`).join('') + '</tbody></table>';
+
+  const notes = [`Both charts: class figures rebuilt from B2011 by one rule (Invoice + Returned Cheque, credit notes and journals left out), so days compare like for like`,
+    'A week runs Tuesday to Monday; each column is the last uploaded day of that week', `Data from ${fmtD(days[0])}`];
+  if (nc) notes.unshift('<b>Without Cargills</b>'); if (!mcc && op === 'ALL') notes.push('MCC Colombo not included');
+  $('board').innerHTML = `
+    <div class="ttl"><div class="t0">Iceman · Main Dashboard</div><div class="t1">ALL OPERATION TOTAL · TREND CHART${nc ? ' · WITHOUT CARGILLS' : ''}</div>
+      <div class="t2">${esc(opName)}</div><div class="t3">${mon ? day0(mon + '-01').toLocaleString('en-US', {month: 'long', year: 'numeric'}) : 'All months'} · ${pts.length} day${pts.length > 1 ? 's' : ''} · latest ${fmtD(last.d)}</div></div>
+    <div class="tr2">
+      <div class="tpanel"><h3>Monthly trend · daily outstanding</h3><div class="sub">Rs Mn · each point is one uploaded day · hover for values and day-on-day change</div>
+        <div class="tlg">${SER.map(s => `<span><i class="ln" style="background:${s[2]}"></i>${s[1]}</span>`).join('')}</div>${line}</div>
+      <div class="tpanel"><h3>Weekly by band</h3><div class="sub">Rs Mn · week close (Tue to Mon) · older bands darker · hover a block for its value</div>
+        <div class="tlg">${BND.map(b => `<span><i style="background:${b[2]}"></i>${b[1]}</span>`).join('')}</div>${cols}</div>
+    </div>
+    ${tab}
+    <div class="foot"><div></div><div>${notes.join(' · ')} · Source: C40 B2011 (by class) · IMS</div></div>`;
+  TRD = {pts, weeks, BND, SER, X, Y, W, H, L, pw};
+  const live = new Map([...$('board').querySelectorAll('td[data-cell]')].map(td => [td.dataset.cell, Number(td.dataset.v)]));
+  [...CS.keys()].forEach(k => { if (live.has(k)) CS.set(k, live.get(k)); else CS.delete(k); });
+  showSum(); fit();
+}
+// hover: crosshair + all four values on the line chart, one block on the column chart
+document.addEventListener('mousemove', e => {
+  if (!TRD || curReport !== 'trend') return;
+  const hit = e.target.closest && e.target.closest('#trHit, #trCol path.seg');
+  if (!hit) { tip(e, null); const xh = document.getElementById('trX'); if (xh) xh.setAttribute('visibility', 'hidden'); return; }
+  if (hit.id === 'trHit') {
+    const svg = $('trLine'), r = svg.getBoundingClientRect(), vx = (e.clientX - r.left) / r.width * TRD.W;
+    let bi = 0; TRD.pts.forEach((p, i) => { if (Math.abs(TRD.X(p.d) - vx) < Math.abs(TRD.X(TRD.pts[bi].d) - vx)) bi = i; });
+    const p = TRD.pts[bi], q = TRD.pts[bi - 1], xh = $('trX'); xh.setAttribute('x1', TRD.X(p.d)); xh.setAttribute('x2', TRD.X(p.d)); xh.setAttribute('visibility', 'visible');
+    tip(e, `<b>${fmtD(p.d)} ${day0(p.d).toLocaleString('en-US', {weekday: 'short'})}</b>` + TRD.SER.map(s => `<div class="r"><span><i style="background:${s[2]}"></i>${s[1]}</span><span>${rs(p[s[0]])}${q ? chgTxt(p[s[0]], q[s[0]]) : ''}</span></div>`).join('') + (q ? `<div style="color:var(--mute);font-size:12px">change vs ${fmtD(q.d)}</div>` : ''));
+  } else {
+    const w = TRD.weeks[+hit.dataset.w], pw_ = w.prev, b = TRD.BND[+hit.dataset.b], v = w.p[b[0]];
+    tip(e, `<b>Week ${fmtD(w.w).slice(0, 5)} – ${fmtD(weekEnd(w.w)).slice(0, 5)}</b> <span style="color:var(--mute)">(close ${fmtD(w.p.d)})</span>` +
+      `<div class="r"><span><i style="background:${b[2]}"></i>${b[1]}</span><span>${rs(v)}</span></div><div class="r"><span>Share of total</span><span>${w.p.total ? (v / w.p.total * 100).toFixed(1) : 0}%</span></div>` +
+      (pw_ ? `<div class="r"><span>vs last week</span><span>${chgTxt(v, pw_.p[b[0]])}</span></div>` : ''));
+  }
+});
+
 // ---------- fit + present ----------
 function fit() {
   const b = $('board'), pres = document.body.classList.contains('present');
@@ -465,7 +624,8 @@ window.addEventListener('afterprint', fit);
 // ---------- Reports list (left bar) ----------
 // One line per report of the Main Dashboard set; add the next ones here (id, name, short text, icon letters).
 const REPORTS = [['total', 'All Operation Total', 'C40 ageing summary by class, CCS + DIS', 'AT'],
-  ['lw', 'Last Week Compare', 'This date vs the same day last week: change by band, Rs and %', 'LW']];
+  ['lw', 'Last Week Compare', 'This date vs the same day last week: change by band, Rs and %', 'LW'],
+  ['trend', 'Trend Chart', 'Daily trend line + weekly columns by band, per operation', 'TR']];
 let curReport = REPORTS.some(r => r[0] === store('c40d_report')) ? store('c40d_report') : 'total';
 function listReports() {
   $('rlist').innerHTML = REPORTS.map((r, i) => `<button class="ri${r[0] === curReport ? ' on' : ''}" data-rep="${r[0]}"><i>${r[3]}</i><span>${i + 1}. ${esc(r[1])}<small>${esc(r[2])}</small></span></button>`).join('');
