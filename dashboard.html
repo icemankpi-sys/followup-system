@@ -129,12 +129,22 @@ try { sess = JSON.parse(localStorage.getItem('fu_session') || 'null'); } catch (
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
 
 // ---------- API (same sign-in as the IMS app) ----------
+// the IMS app (and this page inside it) share one login in localStorage: always take the newest copy first, so the two
+// never renew the same token separately (a refresh token used twice makes Supabase end the login)
+function latest() {
+  let st = null; try { st = JSON.parse(localStorage.getItem('fu_session') || 'null'); } catch (e) {}
+  if (st && st.access_token && (!sess || (st.expires_at || 0) > (sess.expires_at || 0))) sess = st;
+  return sess;
+}
 async function raw(path) {
+  latest();
   const h = {apikey: KEY};
   if (sess) h.Authorization = 'Bearer ' + sess.access_token;
   return fetch(URL_ + path, {headers: h});
 }
 async function refresh() {
+  const was = sess && sess.access_token; latest();
+  if (sess && sess.access_token !== was && (sess.expires_at || 0) * 1000 > Date.now() + 30000) return true;   // the app already renewed it
   if (!sess || !sess.refresh_token) return false;
   const r = await fetch(URL_ + '/auth/v1/token?grant_type=refresh_token', {method: 'POST', headers: {apikey: KEY, 'Content-Type': 'application/json'}, body: JSON.stringify({refresh_token: sess.refresh_token})});
   if (!r.ok) return false;

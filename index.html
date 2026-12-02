@@ -299,8 +299,15 @@ let page = 'home', mod = 'receivable', op = '', F = {chain: '', outlet: '', rep:
 try { sess = JSON.parse(localStorage.getItem('fu_session') || 'null'); } catch (e) {}
 
 // ---------- API ----------
+// v7.0.1: the Outstanding dashboard (dashboard.html, inside the app or in its own tab) shares this login in localStorage.
+// Take the newest stored copy before each call and before renewing, so the same refresh token is never used twice
+// (Supabase ends the whole login when that happens: the user was sent back to the sign-in page).
+function latestSess() {
+  let st = null; try { st = JSON.parse(localStorage.getItem('fu_session') || 'null'); } catch (e) {}
+  if (st && st.access_token && sess && (st.expires_at || 0) > (sess.expires_at || 0)) sess = st;
+}
 async function raw(path, opt) {
-  opt = opt || {};
+  opt = opt || {}; latestSess();
   const h = Object.assign({apikey: KEY, 'Content-Type': 'application/json'}, opt.headers || {});
   if (sess) h.Authorization = 'Bearer ' + sess.access_token;
   return fetch(URL_ + path, {method: opt.method || 'GET', headers: h, body: opt.body ? JSON.stringify(opt.body) : undefined});
@@ -311,6 +318,8 @@ function refresh() {
   return refresh.p;
 }
 async function refresh1() {
+  const was = sess && sess.access_token; latestSess();
+  if (sess && sess.access_token !== was && (sess.expires_at || 0) * 1000 > Date.now() + 30000) return true;   // the dashboard already renewed it
   if (!sess || !sess.refresh_token) return false;
   const r = await fetch(URL_ + '/auth/v1/token?grant_type=refresh_token', {method: 'POST', headers: {apikey: KEY, 'Content-Type': 'application/json'}, body: JSON.stringify({refresh_token: sess.refresh_token})});
   if (!r.ok) return false;
