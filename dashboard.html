@@ -435,7 +435,7 @@ function render() {
   // after "This week": Last week | Difference (+ / −) | %
   const chg = (rk, k, now, was, hasPrev) => {
     if (!hasPrev) return `<td class="n lwp z">–</td><td class="n chg z">–</td><td class="n chg pc z">–</td>`;
-    const d = now - was, p = was ? d / Math.abs(was) * 100 : null, c = Math.abs(d) < 0.5 ? ' z' : d > 0 ? ' up' : ' dn';
+    const d = now - was, p = Math.abs(was) >= 0.5 ? d / Math.abs(was) * 100 : null, c = Math.abs(d) < 0.5 ? ' z' : d > 0 ? ' up' : ' dn';   // last week ≈ 0 (cents): no %
     return `<td class="n lwp${Math.abs(was) < 0.5 ? ' z' : ''}${csc(rk, k + '^')}"${cd(rk, k + '^', was)}>${money(was)}</td>` +
       `<td class="n chg${c}${csc(rk, k + '~')}"${cd(rk, k + '~', d)}>${sg(d)}${money(Math.abs(d))}</td>` +
       `<td class="n chg pc${c}">${p === null ? (now ? 'new' : '') : sp(p) + Math.abs(p).toFixed(1) + '%'}</td>`;
