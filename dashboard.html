@@ -224,6 +224,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <button onclick="toggleTheme()">Light / Dark</button>
   <button onclick="load()">Refresh</button>
   <button onclick="window.print()">Print / PDF</button>
+  <button onclick="downloadCsv()" title="Download the report's tables as a CSV file (opens in Excel)">⬇ CSV</button>
   <button class="pri" onclick="present(true)">▶ Present</button>
 </div>
 <div id="msg"></div>
@@ -393,6 +394,7 @@ function render() {
   document.body.classList.toggle('tva', curReport === 'tva');
   document.body.classList.toggle('ws', curReport === 'ws');
   if (curReport !== 'ws' && curReport !== 'trend') $('ttip').hidden = true;
+  CSVX = null;   // extra CSV sections a report adds (e.g. the trend's daily figures, which are only drawn as charts)
   if (curReport === 'trend') return renderTrend();
   if (curReport === 'rtn') return renderRtn();
   if (curReport === 'tva') return renderTva();
@@ -580,6 +582,8 @@ function renderTrend() {
     const o = {d, total: s('total'), cur: s('cur'), d1_30: s('d1_30'), d31_60: s('d31_60'), d61_90: s('d61_90'), d91_120: s('d91_120'), over120: s('over120')};
     o.o90 = o.d91_120 + o.over120; o.o60 = o.o90 + o.d61_90; o.o30 = o.o60 + o.d31_60; o.a = o.cur + o.d1_30; return o; };
   const all = days.map(agg), pts = all.filter(p => !mon || p.d.startsWith(mon));
+  CSVX = [{title: 'Daily figures · ' + opName, head: ['Date', 'Total', 'Current', '1-30', '31-60', '61-90', '91-120', 'Over 120', 'Over 30', 'Over 60', 'Over 90'],
+    rows: pts.map(p => [p.d, p.total, p.cur, p.d1_30, p.d31_60, p.d61_90, p.d91_120, p.over120, p.o30, p.o60, p.o90].map((v, i) => i ? Math.round(v * 100) / 100 : v))}];
 
   // ---- line charts: one small panel per measure (Total / Over 30 / Over 60 / Over 90), each zoomed to its own range ----
   // Oshan (2026-12-02): grid every 5 Mn so day-to-day movement shows. One shared 0-based axis cannot do that (Total ~800 Mn,
@@ -1080,6 +1084,48 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'ArrowRight') step(-1);
 });
 window.addEventListener('resize', fit);
+
+// ---------- CSV download: every table on the board (as shown, with the same filters), plus extra sections a report adds ----------
+let CSVX = null;
+function csvCell(v) {
+  let s = v == null ? '' : String(v).replace(/\s+/g, ' ').trim();
+  // "1,234.50" -> 1234.50 and "(1,234)" -> -1234 so Excel reads numbers; % and text stay as shown
+  if (/^\(?-?[\d,]+(\.\d+)?\)?$/.test(s) && /\d/.test(s)) { const neg = /^\(.*\)$/.test(s); s = s.replace(/[(),]/g, ''); if (neg) s = '-' + s; }
+  return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function tableGrid(t) {   // expands colspan / rowspan so every row has one value per column
+  const grid = [];
+  [...t.rows].filter(r => r.offsetParent !== null || !r.closest('#board')).forEach((r, ri) => {
+    grid[ri] = grid[ri] || []; let c = 0;
+    [...r.cells].forEach(cell => {
+      while (grid[ri][c] !== undefined) c++;
+      const txt = cell.innerText, cs = cell.colSpan || 1, rs = cell.rowSpan || 1;
+      for (let i = 0; i < rs; i++) { grid[ri + i] = grid[ri + i] || []; for (let j = 0; j < cs; j++) grid[ri + i][c + j] = i || j ? (i ? '' : txt) : txt; }
+      c += cs;
+    });
+  });
+  return grid.map(r => [...r].map(v => v === undefined ? '' : v));
+}
+function downloadCsv() {
+  const b = $('board'), L = [], q = s => b.querySelector(s);
+  ['.ttl .t0', '.ttl .t1', '.ttl .t2', '.ttl .t3'].forEach(s => { const e = q(s); if (e && e.innerText.trim()) L.push(csvCell(e.innerText)); });
+  L.push(csvCell('Downloaded ' + new Date().toLocaleString('en-GB') + ' · Units: ' + $('units').selectedOptions[0].text + ($('oNoCg').checked ? ' · Without Cargills' : '')));
+  const tabs = [...b.querySelectorAll('table')].filter(t => t.offsetParent !== null);
+  tabs.forEach(t => {
+    L.push('');
+    const cap = t.caption ? t.caption.innerText : (t.previousElementSibling && /^H\d$|^DIV$/.test(t.previousElementSibling.tagName) && t.previousElementSibling.innerText.length < 120 ? t.previousElementSibling.innerText : '');
+    if (cap.trim()) L.push(csvCell(cap));
+    tableGrid(t).forEach(r => L.push(r.map(csvCell).join(',')));
+  });
+  (CSVX || []).forEach(x => { L.push(''); L.push(csvCell(x.title)); L.push(x.head.map(csvCell).join(',')); x.rows.forEach(r => L.push(r.map(csvCell).join(','))); });
+  if (!tabs.length && !(CSVX || []).length) { alert('This report has no table to download yet.'); return; }
+  const when = curReport === 'tva' ? 'week ' + ($('tvWeek').value || '') : curReport === 'ws' ? new Date().toISOString().slice(0, 10) : ($('dsel').value || '');
+  const name = ($('rtitle').innerText.replace(/^Main Dashboard\s*·\s*/, '') + ' ' + when +($('oNoCg').checked ? ' without Cargills' : ''))
+    .replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const blob = new Blob(['﻿' + L.join('\r\n')], {type: 'text/csv;charset=utf-8'});   // BOM so Excel opens it as UTF-8
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name + '.csv';
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
 // Print / PDF (A4 landscape, 8 mm margins = 1062 px): a wide report (Target vs Achieved, Week Summary) is shrunk to the page width so the Total columns are not cut
 window.addEventListener('beforeprint', () => {
   // measured against 980 px (narrower than A4's 1062) so Letter paper, other margins or the printer's font rounding still fit;
