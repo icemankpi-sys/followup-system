@@ -224,7 +224,8 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <button onclick="toggleTheme()">Light / Dark</button>
   <button onclick="load()">Refresh</button>
   <button onclick="window.print()">Print / PDF</button>
-  <button onclick="downloadCsv()" title="Download the report's tables as a CSV file (opens in Excel)">⬇ CSV</button>
+  <button onclick="downloadCsv()" title="Download the report's tables as a CSV file (data only)">⬇ CSV</button>
+  <button onclick="downloadXlsx()" title="Download the report as an Excel file with the same colours and layout as the screen">⬇ Excel</button>
   <button class="pri" onclick="present(true)">▶ Present</button>
 </div>
 <div id="msg"></div>
@@ -1116,6 +1117,153 @@ function tableGrid(t) {   // expands colspan / rowspan so every row has one valu
       r.splice(c, 1, m ? m[1] : v, m ? m[2].replace(/^\((.*)\)$/, '$1') : (i < nh ? (v ? (/ change$/.test(v) ? v + ' %' : v + ' change') : '') : '')); });
   }
   return g;
+}
+// ---------- Excel download: a real .xlsx (no library) with the board's colours, merged headers, number formats ----------
+function xlZip(files) {   // files: [[name, string]] -> Uint8Array zip (stored, no compression)
+  const enc = new TextEncoder(), T = xlZip.t || (xlZip.t = [...Array(256)].map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; }));
+  const crc = d => { let c = 0xFFFFFFFF; for (let i = 0; i < d.length; i++) c = T[(c ^ d[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const parts = [], cen = []; let off = 0;
+  const h = (n, a) => { const b = new Uint8Array(n); const v = new DataView(b.buffer); let p = 0; a.forEach(([s, x]) => { s === 2 ? v.setUint16(p, x, true) : v.setUint32(p, x, true); p += s; }); return b; };
+  files.forEach(([name, str]) => {
+    const nm = enc.encode(name), d = enc.encode(str), c = crc(d);
+    const lh = h(30, [[4, 0x04034b50], [2, 20], [2, 0x0800], [2, 0], [2, 0], [2, 0x21], [4, c], [4, d.length], [4, d.length], [2, nm.length], [2, 0]]);
+    parts.push(lh, nm, d);
+    cen.push(h(46, [[4, 0x02014b50], [2, 20], [2, 20], [2, 0x0800], [2, 0], [2, 0], [2, 0x21], [4, c], [4, d.length], [4, d.length], [2, nm.length], [2, 0], [2, 0], [2, 0], [2, 0], [4, 0], [4, off]]), nm);
+    off += lh.length + nm.length + d.length;
+  });
+  const cl = cen.reduce((a, b) => a + b.length, 0);
+  const all = [...parts, ...cen, h(22, [[4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length], [4, cl], [4, off], [2, 0]])];
+  const out = new Uint8Array(all.reduce((a, b) => a + b.length, 0)); let p = 0; all.forEach(b => { out.set(b, p); p += b.length; }); return out;
+}
+function downloadXlsx() {
+  const root = document.documentElement, theme = root.getAttribute('data-theme');
+  if (theme === 'dark') root.setAttribute('data-theme', 'light');   // the file always uses the light colours
+  try { xlsxBuild(); } finally { if (theme === 'dark') root.setAttribute('data-theme', 'dark'); }
+}
+function xlsxBuild() {
+  const b = $('board'), xe = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+  const argb = c => { const m = String(c || '').match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/); if (!m || (m[4] !== undefined && +m[4] < 0.05)) return null;
+    return 'FF' + [m[1], m[2], m[3]].map(x => (+x).toString(16).padStart(2, '0')).join('').toUpperCase(); };
+  const ST = new Map(), styleId = o => { const k = JSON.stringify(o); if (!ST.has(k)) ST.set(k, ST.size + 1); return ST.get(k); };   // 0 = default
+  const rows = [], merges = []; let r = 0, maxC = 1;
+  const put = (row, col, cell) => { (rows[row] = rows[row] || [])[col] = cell; maxC = Math.max(maxC, col + 1); };
+  const val = (txt, base) => {   // text as shown -> number + format, or text
+    const s = String(txt).replace(/\s+/g, ' ').trim().replace(/−/g, '-');
+    let m = s.match(/^([+-]?)(\d+(?:\.(\d+))?)%$/);
+    if (m) { const d = m[3] ? m[3].length : 0, f = '0' + (d ? '.' + '0'.repeat(d) : '') + '%'; return {v: (m[1] === '-' ? -1 : 1) * m[2] / 100, s: {...base, fmt: m[1] ? '+' + f + ';-' + f + ';' + f : f}}; }
+    m = s.match(/^(\()?([+-]?)([\d,]*\d(?:\.(\d+))?)\)?$/);
+    if (m && (!m[1] || s.endsWith(')'))) { const d = m[4] ? m[4].length : 0, f = '#,##0' + (d ? '.' + '0'.repeat(d) : '');
+      return {v: (m[1] || m[2] === '-' ? -1 : 1) * Number(m[3].replace(/,/g, '')), s: {...base, fmt: m[2] === '+' ? '+' + f + ';-' + f + ';' + f : m[1] ? f + ';(' + f + ')' : f}}; }
+    return {t: s, s: base};
+  };
+  const cellStyle = el => {
+    const cs = getComputedStyle(el); let fill = null, hatch = false;
+    if (cs.backgroundImage && cs.backgroundImage !== 'none' && /gradient/.test(cs.backgroundImage)) hatch = true;
+    for (let e = el; e && e !== b; e = e.parentElement) { const c = argb(getComputedStyle(e).backgroundColor); if (c) { fill = c; break; } }
+    return {fill: fill === 'FFFFFFFF' ? null : fill, hatch, color: argb(cs.color), b: +cs.fontWeight >= 600 ? 1 : 0, i: cs.fontStyle === 'italic' ? 1 : 0,
+      h: /center/.test(cs.textAlign) ? 'center' : /right|end/.test(cs.textAlign) ? 'right' : 'left', bd: 1,
+      bl: parseFloat(cs.borderLeftWidth) >= 2 ? 1 : 0, bt: cs.borderTopStyle === 'double' || parseFloat(cs.borderTopWidth) >= 2 ? 1 : 0};
+  };
+  const tables = [...b.querySelectorAll('table')].filter(t => t.offsetParent !== null);
+  // width of the widest table, for merging the title rows across
+  const tw = Math.max(1, ...tables.map(t => Math.max(...[...t.rows].map(rw => [...rw.cells].reduce((a, c) => a + (c.colSpan || 1), 0)))));
+  const line = (txt, st) => { if (!String(txt).trim()) return; put(r, 0, {t: String(txt).replace(/\s+/g, ' ').trim(), s: styleId(st)}); if (tw > 1) merges.push([r, 0, r, tw - 1]); r++; };
+  const t1 = b.querySelector('.ttl .t1');
+  line((b.querySelector('.ttl .t0') || {}).innerText || '', {sz: 9, color: 'FF5A6B7D', h: 'center'});
+  line(t1 ? t1.innerText : '', {sz: 16, b: 1, color: argb(t1 && getComputedStyle(t1).color) || 'FF0D3B66', h: 'center'});
+  ['.ttl .t2', '.ttl .t3'].forEach((s, i) => { const e = b.querySelector(s); if (e) line(e.innerText, {sz: i ? 9 : 11, color: 'FF34495E', h: 'center'}); });
+  line('Downloaded ' + new Date().toLocaleString('en-GB') + ' · ' + $('units').selectedOptions[0].text + ($('oNoCg').checked ? ' · Without Cargills' : ''), {sz: 8, i: 1, color: 'FF7A8A9A', h: 'center'});
+  // tiles: label / value / note, one column each
+  const tiles = [...b.querySelectorAll('.tiles .tile')].filter(e => e.offsetParent !== null);
+  if (tiles.length) { r++; const per = Math.max(1, Math.floor(tw / tiles.length));
+    tiles.forEach((tl, i) => { const c = i * per, top = argb(getComputedStyle(tl).getPropertyValue('--c')) || argb(getComputedStyle(tl).borderTopColor) || 'FF0D3B66';
+      const k = tl.querySelector('.k'), v = tl.querySelector('.v'), p = tl.querySelector('.p');
+      put(r, c, {t: k ? k.innerText : '', s: styleId({sz: 9, color: 'FF5A6B7D', tb: top})});
+      const vv = val((v ? v.innerText : '').replace(/^Rs\s*/, ''), {sz: 14, b: 1, color: 'FF0D1B2A', h: 'left'}); if (v && /^Rs/.test(v.innerText)) vv.s.fmt = '"Rs "' + (vv.s.fmt || '#,##0');
+      put(r + 1, c, {...vv, s: styleId(vv.s)}); put(r + 2, c, {t: p ? p.innerText : '', s: styleId({sz: 8, color: 'FF7A8A9A'})});
+      if (per > 1) [0, 1, 2].forEach(k2 => merges.push([r + k2, c, r + k2, c + per - 1])); });
+    r += 3; }
+  tables.forEach(t => {
+    r++;
+    const pe = t.caption || (t.previousElementSibling && /^H\d$|^DIV$/.test(t.previousElementSibling.tagName) && t.previousElementSibling.innerText.length < 160 ? t.previousElementSibling : null);
+    if (pe) { const cl = pe.cloneNode(true); cl.querySelectorAll('button, select, input').forEach(e => e.remove()); const cap = cl.textContent.replace(/\s*·\s*click [^·]*/gi, '').replace(/\s+/g, ' ').trim(); if (cap) { put(r, 0, {t: cap, s: styleId({b: 1, sz: 11, color: 'FF0D3B66'})}); r++; } }
+    const occ = {}, r0 = r;
+    [...t.rows].filter(rw => rw.offsetParent !== null).forEach((rw, ri) => {
+      let c = 0;
+      [...rw.cells].forEach(cell => {
+        while (occ[(r0 + ri) + ',' + c]) c++;
+        const cs = cell.colSpan || 1, rs = cell.rowSpan || 1, base = cellStyle(cell);
+        if (cs === 1 && cell.innerText.replace(/\s+/g, ' ').trim().length > 40) base.wrap = 1;   // long text wraps inside the column
+        const x = val(cell.innerText, base);
+        put(r0 + ri, c, {...x, s: styleId(x.s)});
+        for (let i = 0; i < rs; i++) for (let j = 0; j < cs; j++) { occ[(r0 + ri + i) + ',' + (c + j)] = 1; if (i || j) put(r0 + ri + i, c + j, {t: '', s: styleId(base)}); }
+        if (cs > 1 || rs > 1) merges.push([r0 + ri, c, r0 + ri + rs - 1, c + cs - 1]);
+        c += cs;
+      });
+      r = r0 + ri + 1;
+    });
+  });
+  (CSVX || []).forEach(x => {   // extra data sections (e.g. Trend daily figures) as plain tables
+    r++; put(r, 0, {t: x.title, s: styleId({b: 1, sz: 11, color: 'FF0D3B66'})}); r++;
+    x.head.forEach((hh, c) => put(r, c, {t: hh, s: styleId({fill: 'FF0D3B66', color: 'FFFFFFFF', b: 1, h: 'center', bd: 1})})); r++;
+    x.rows.forEach(rw => { rw.forEach((v, c) => put(r, c, typeof v === 'number' ? {v, s: styleId({fmt: '#,##0', h: 'right', bd: 1})} : {t: String(v), s: styleId({bd: 1})})); r++; });
+  });
+  const ft = b.querySelector('.foot'); if (ft) { r++; line(ft.innerText.replace(/\s+/g, ' '), {sz: 8, color: 'FF7A8A9A'}); }
+  if (!tables.length && !(CSVX || []).length) { alert('This report has no table to download yet.'); return; }
+
+  // ---- styles.xml ----
+  const fonts = ['<font><sz val="10"/><name val="Calibri"/></font>'], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'],
+    borders = ['<border><left/><right/><top/><bottom/><diagonal/></border>'], fmts = [], xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'];
+  const idx = (arr, x) => { let i = arr.indexOf(x); if (i < 0) { arr.push(x); i = arr.length - 1; } return i; };
+  [...ST.keys()].forEach(k => {
+    const o = JSON.parse(k);
+    const fo = idx(fonts, `<font>${o.b ? '<b/>' : ''}${o.i ? '<i/>' : ''}<sz val="${o.sz || 10}"/>${o.color ? `<color rgb="${o.color}"/>` : ''}<name val="Calibri"/></font>`);
+    const fi = o.hatch ? idx(fills, `<fill><patternFill patternType="lightUp"><fgColor rgb="FFB8C4D2"/><bgColor rgb="FFFFFFFF"/></patternFill></fill>`)
+      : o.fill ? idx(fills, `<fill><patternFill patternType="solid"><fgColor rgb="${o.fill}"/><bgColor indexed="64"/></patternFill></fill>`) : 0;
+    const g = 'FFD3DAE3', side = (n, w) => w ? `<${n} style="${w}"><color rgb="${w === 'thin' ? g : 'FF1F2D3D'}"/></${n}>` : `<${n}/>`;
+    const bo = o.tb ? idx(borders, `<border>${side('left')}${side('right')}${side('top', 'thick').replace('FF1F2D3D', o.tb)}${side('bottom')}<diagonal/></border>`)
+      : o.bd ? idx(borders, `<border>${side('left', o.bl ? 'medium' : 'thin')}${side('right', 'thin')}${side('top', o.bt ? 'double' : 'thin')}${side('bottom', 'thin')}<diagonal/></border>`) : 0;
+    const nf = o.fmt ? 164 + idx(fmts, o.fmt) : 0;
+    xfs.push(`<xf numFmtId="${nf}" fontId="${fo}" fillId="${fi}" borderId="${bo}" xfId="0"${nf ? ' applyNumberFormat="1"' : ''} applyFont="1"${fi ? ' applyFill="1"' : ''}${bo ? ' applyBorder="1"' : ''} applyAlignment="1"><alignment horizontal="${o.h || 'left'}" vertical="center"${o.wrap ? ' wrapText="1"' : ''}/></xf>`);
+  });
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`
+    + (fmts.length ? `<numFmts count="${fmts.length}">${fmts.map((f, i) => `<numFmt numFmtId="${164 + i}" formatCode="${xe(f)}"/>`).join('')}</numFmts>` : '')
+    + `<fonts count="${fonts.length}">${fonts.join('')}</fonts><fills count="${fills.length}">${fills.join('')}</fills><borders count="${borders.length}">${borders.join('')}</borders>`
+    + `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join('')}</cellXfs>`
+    + `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+
+  // ---- sheet1.xml ----
+  const col = n => { let s = ''; n++; while (n) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+  const wid = [...Array(maxC)].map(() => 6);
+  const mergedCells = new Set(); merges.forEach(([a, c1, a2, c2]) => { if (c2 > c1) for (let i = a; i <= a2; i++) for (let j = c1; j <= c2; j++) mergedCells.add(i + ',' + j); });
+  rows.forEach((rw, ri) => rw && rw.forEach((c, ci) => { if (!c || mergedCells.has(ri + ',' + ci)) return; const wrap = /"wrap":1/.test([...ST.keys()][c.s - 1] || '');
+    const l = c.t != null ? (wrap ? Math.min(c.t.length, 30) : c.t.length) : String(Math.round(c.v)).length * 1.35 + 2; wid[ci] = Math.max(wid[ci], Math.min(48, l * 1.1 + 2)); }));
+  // wrapped rows: Excel does not grow a row by itself for a generated file, so give it a height from the longest wrapped text
+  const rowHt = rows.map(rw => { if (!rw) return 0; let lines = 1; rw.forEach((c, ci) => { if (c && c.t && /"wrap":1/.test([...ST.keys()][c.s - 1] || '')) lines = Math.max(lines, Math.ceil(c.t.length * 1.1 / Math.max(1, wid[ci] - 1))); }); return lines > 1 ? lines * 13.5 : 0; });
+  let sd = '';
+  rows.forEach((rw, ri) => { if (!rw) return; let cells = '';
+    rw.forEach((c, ci) => { if (!c) return; const ref = col(ci) + (ri + 1), s = c.s ? ` s="${c.s}"` : '';
+      cells += c.v !== undefined ? `<c r="${ref}"${s}><v>${c.v}</v></c>` : c.t ? `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${xe(c.t)}</t></is></c>` : `<c r="${ref}"${s}/>`; });
+    sd += `<row r="${ri + 1}"${rowHt[ri] ? ` ht="${rowHt[ri]}" customHeight="1"` : ''}>${cells}</row>`; });
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">`
+    + `<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews>`
+    + `<cols>${wid.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w.toFixed(1)}" customWidth="1"/>`).join('')}</cols>`
+    + `<sheetData>${sd}</sheetData>` + (merges.length ? `<mergeCells count="${merges.length}">${merges.map(([a, c1, a2, c2]) => `<mergeCell ref="${col(c1)}${a + 1}:${col(c2)}${a2 + 1}"/>`).join('')}</mergeCells>` : '')
+    + `<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+  const title = $('rtitle').innerText.replace(/^Main Dashboard\s*·\s*/, ''), sname = xe(title.replace(/[\[\]:*?\/\\]/g, ' ').slice(0, 31));
+  const files = [
+    ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
+    ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${sname}" sheetId="1" r:id="rId1"/></sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', styles], ['xl/worksheets/sheet1.xml', sheet]];
+  const blob = new Blob([xlZip(files)], {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = csvName() + '.xlsx';
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function csvName() {
+  const when = curReport === 'tva' ? 'week ' + ($('tvWeek').value || '') : curReport === 'ws' ? new Date().toISOString().slice(0, 10) : ($('dsel').value || '');
+  return ($('rtitle').innerText.replace(/^Main Dashboard\s*·\s*/, '') + ' ' + when + ($('oNoCg').checked ? ' without Cargills' : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 function downloadCsv() {
   const b = $('board'), L = [], q = s => b.querySelector(s);
