@@ -112,8 +112,9 @@ table.ttab td.k{text-align:left;font-weight:600} table.ttab i{display:inline-blo
 @media print{#ttip{display:none!important}}
 /* Last Week Compare: change cells (value + %), red = outstanding up, green = down */
 table.lw th.s{font-size:13px;font-weight:600;padding:3px 6px;background:var(--head)}
-table.lw td.chg{font-size:15px;line-height:1.15;border-left:0}
-table.lw td.chg b{display:block;font-weight:700} table.lw td.chg small{display:block;font-size:12px}
+/* Last Week Compare: 4 columns per band = This week | Last week | Difference | % (Oshan, 2026-12-03) */
+table.lw td.g1,table.lw th.g1{border-left:2px solid var(--ink)}
+table.lw td.lwp{color:var(--mute)} table.lw td.chg{font-weight:700} table.lw td.pc{font-size:.92em}
 table.lw td.o30{font-weight:700} table.lw th.o30h{background:#b26a00}
 td.up,.lwt.up{color:#c62828} td.dn,.lwt.dn{color:#2e7d32}
 :root[data-theme="dark"] td.up,:root[data-theme="dark"] .lwt.up{color:#ff8a80} :root[data-theme="dark"] td.dn,:root[data-theme="dark"] .lwt.dn{color:#81c784}
@@ -431,19 +432,22 @@ function render() {
   // change vs last week: value (+ / −) and %, red = outstanding went up, green = went down
   const sg = x => x > 0.5 ? '+' : x < -0.5 ? '−' : '';
   const sp = x => x > 0.05 ? '+' : x < -0.05 ? '−' : '';   // sign for a % (one decimal)
+  // after "This week": Last week | Difference (+ / −) | %
   const chg = (rk, k, now, was, hasPrev) => {
-    if (!hasPrev) return `<td class="n chg z">–</td>`;
+    if (!hasPrev) return `<td class="n lwp z">–</td><td class="n chg z">–</td><td class="n chg pc z">–</td>`;
     const d = now - was, p = was ? d / Math.abs(was) * 100 : null, c = Math.abs(d) < 0.5 ? ' z' : d > 0 ? ' up' : ' dn';
-    return `<td class="n chg${c}${csc(rk, k + '~')}"${cd(rk, k + '~', d)}><b>${sg(d)}${money(Math.abs(d))}</b><small>${p === null ? (now ? 'new' : '') : sp(p) + Math.abs(p).toFixed(1) + '%'}</small></td>`;
+    return `<td class="n lwp${Math.abs(was) < 0.5 ? ' z' : ''}${csc(rk, k + '^')}"${cd(rk, k + '^', was)}>${money(was)}</td>` +
+      `<td class="n chg${c}${csc(rk, k + '~')}"${cd(rk, k + '~', d)}>${sg(d)}${money(Math.abs(d))}</td>` +
+      `<td class="n chg pc${c}">${p === null ? (now ? 'new' : '') : sp(p) + Math.abs(p).toFixed(1) + '%'}</td>`;
   };
   const GR = LW ? [...cols, ['o30', 'Over 30'], ['total', 'Total']] : null;
   const line = (r, cls) => { const rk = rkey(r);
     const head = `<tr class="${cls}${HL.has(rk) ? ' hl' : ''}" data-k="${esc(rk)}" title="Click: select this operation for the tiles · Right-click a cell: add it to the sum"><td class="c">${esc(r.class)}</td>`;
-    if (LW) { const p = pm.get(rk); return head + GR.map(b => (b[0] === 'o30' || b[0] === 'total' ? `<td class="n${b[0] === 'total' ? ' tt' : ' o30'}${csc(rk, b[0])}"${b[0] === 'total' ? ` style="--w:${(Number(r.total) / maxT * 100).toFixed(1)}%"` : ''}${cd(rk, b[0], vr(r, b[0]))}>${money(vr(r, b[0]))}</td>` : cell(rk, b[0], r[b[0]])) + chg(rk, b[0], vr(r, b[0]), vr(p, b[0]), prevDate != null)).join('') + '</tr>'; }
+    if (LW) { const p = pm.get(rk); return head + GR.map(b => (b[0] === 'o30' || b[0] === 'total' ? `<td class="n g1${b[0] === 'total' ? ' tt' : ' o30'}${csc(rk, b[0])}"${b[0] === 'total' ? ` style="--w:${(Number(r.total) / maxT * 100).toFixed(1)}%"` : ''}${cd(rk, b[0], vr(r, b[0]))}>${money(vr(r, b[0]))}</td>` : cell(rk, b[0], r[b[0]]).replace('<td class="n', '<td class="n g1')) + chg(rk, b[0], vr(r, b[0]), vr(p, b[0]), prevDate != null)).join('') + '</tr>'; }
     return head + `${cols.map(b => cell(rk, b[0], r[b[0]])).join('')}` +
     `<td class="n tt${csc(rk, 'total')}" style="--w:${(Number(r.total) / maxT * 100).toFixed(1)}%"${cd(rk, 'total', r.total)}>${money(Number(r.total))}</td></tr>`; };
   const totRow = (label, l, cls, pl) => { const rk = '#' + label;
-    if (LW) return `<tr class="${cls}"><td>${label}</td>${GR.map(b => `<td class="n${csc(rk, b[0])}"${cd(rk, b[0], vl(l, b[0]))}>${money(vl(l, b[0]))}</td>` + chg(rk, b[0], vl(l, b[0]), vl(pl, b[0]), prevDate != null)).join('')}</tr>`;
+    if (LW) return `<tr class="${cls}"><td>${label}</td>${GR.map(b => `<td class="n g1${csc(rk, b[0])}"${cd(rk, b[0], vl(l, b[0]))}>${money(vl(l, b[0]))}</td>` + chg(rk, b[0], vl(l, b[0]), vl(pl, b[0]), prevDate != null)).join('')}</tr>`;
     return `<tr class="${cls}"><td>${label}</td>${cols.map(b => `<td class="n${csc(rk, b[0])}"${cd(rk, b[0], sum(l, b[0]))}>${money(sum(l, b[0]))}</td>`).join('')}<td class="n${csc(rk, 'total')}"${cd(rk, 'total', sum(l, 'total'))}>${money(sum(l, 'total'))}</td></tr>`; };
 
   let body = '';
@@ -512,7 +516,8 @@ function render() {
       <div class="t2">${esc(asOf)}${LW && prevDate ? ' · compared with ' + fmtD(prevDate) : ''}</div><div class="t3">${$('wsel').value ? 'Week Tue ' + fmtD($('wsel').value) + ' to Mon ' + fmtD(weekEnd($('wsel').value)) + ' · ' : ''}${ex.length ? 'Export Date and Time ' + ex.join(' / ') : ''}${$('units').value === 'mn' ? ' · figures in Rs Mn' : ''}</div></div>
     ${tiles}
     <table${LW ? ' class="lw"' : ''}><thead>${LW
-      ? `<tr><th rowspan="2">Class</th>${GR.map(b => `<th colspan="2"${b[0] === 'o30' ? ' class="o30h"' : ''}>${b[1]}</th>`).join('')}</tr><tr>${GR.map(() => `<th class="s">Now</th><th class="s">vs last week</th>`).join('')}</tr>`
+      ? `<tr><th rowspan="2">Class</th>${GR.map(b => `<th colspan="4" class="g1${b[0] === 'o30' ? ' o30h' : ''}">${b[1]}</th>`).join('')}</tr><tr>${GR.map(() =>
+          `<th class="s g1">This week<br>${fmtD($('dsel').value).slice(0, 5)}</th><th class="s">Last week<br>${prevDate ? fmtD(prevDate).slice(0, 5) : '–'}</th><th class="s">Difference</th><th class="s">%</th>`).join('')}</tr>`
       : `<tr><th>Class</th>${cols.map(b => `<th>${b[1]}</th>`).join('')}<th>Total</th></tr>`}</thead><tbody>${body}</tbody></table>
     <div class="foot"><div class="lg"><span><i style="background:var(--ccs)"></i>CCS (Iceman Cold Chain Services)</span><span><i style="background:var(--dis)"></i>DIS (Iceman Distributors)</span>${heat ? '<span><i style="background:var(--a1)"></i>61-90</span><span><i style="background:var(--a2)"></i>91-120</span><span><i style="background:var(--a3)"></i>Over 120</span>' : ''}</div>
       <div>${notes.join(' · ')}${notes.length ? ' · ' : ''}Source: C40 ${rb.length === companies.length && rb.length ? 'B2011 (by class)' : rb.length ? 'B2001 summary / B2011' : 'B2001 summary'} (CCS + DIS) · IMS</div></div>`;
