@@ -1109,9 +1109,11 @@ function tableGrid(t) {   // expands colspan / rowspan so every row has one valu
   // a cell holding a value and its change ("788,821,432 +16,445,779 (+2.1%)", "+11,139,152 +3.0%") becomes two columns: value | change
   const nh = t.tHead ? t.tHead.rows.length : 1, num = '\\(?[+\\-−]?[\\d,]*\\d(?:\\.\\d+)?\\)?', re = new RegExp('^(' + num + ')\\s+([+\\-−(].*)$');
   const w = Math.max(0, ...g.map(r => r.length));
-  for (let c = w - 1; c >= 0; c--) {
+  // two passes: "+16,445,779 (+2.1%)" left in a change column is split again into Rs and %
+  for (let pass = 0, wc = w; pass < 2; pass++, wc = Math.max(0, ...g.map(r => r.length))) for (let c = wc - 1; c >= 0; c--) {
     if (!g.slice(nh).some(r => re.test(r[c] || ''))) continue;
-    g.forEach((r, i) => { const v = r[c] || '', m = i >= nh && v.match(re); r.splice(c, 1, m ? m[1] : v, m ? m[2].replace(/^\((.*)\)$/, '$1') : (i < nh ? (v ? v + ' change' : '') : '')); });
+    g.forEach((r, i) => { const v = r[c] || '', m = i >= nh && v.match(re);
+      r.splice(c, 1, m ? m[1] : v, m ? m[2].replace(/^\((.*)\)$/, '$1') : (i < nh ? (v ? (/ change$/.test(v) ? v + ' %' : v + ' change') : '') : '')); });
   }
   return g;
 }
