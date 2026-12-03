@@ -1591,19 +1591,23 @@ function renderRep() {
   const sumL = (l, k) => l.reduce((s, o) => s + (o[k] || 0), 0);
   const shade = (k, v) => !heat || !v ? '' : k === 'over120' ? ' h3' : k === 'd91_120' ? ' h2' : k === 'd61_90' ? ' h1' : '';
   const mc = (key, k, v, cls) => `<td class="n${Math.abs(v) < 0.5 ? ' z' : ''}${shade(k, v)}${cls || ''}${CS.has('#rp|' + key + '|' + k) ? ' cs' : ''}" data-cell="#rp|${esc(key)}|${k}" data-v="${v}">${money(v)}</td>`;
-  const chg = (now, was) => { if (!hasP) return '<td class="n z">–</td><td class="n z">–</td>'; const d = now - was, c = Math.abs(d) < 0.5 ? ' z' : d > 0 ? ' up' : ' dn';
-    return `<td class="n${Math.abs(was) < 0.5 ? ' z' : ''}">${money(was)}</td><td class="n chg${c}">${d > 0.5 ? '+' : d < -0.5 ? '−' : ''}${money(Math.abs(d))}</td>`; };
-  const cells = (key, o, was, share) => `<td class="n">${o.customers || ''}</td>${cols.map(b => mc(key, b[0], o[b[0]])).join('')}${mc(key, 'total', o.total, ' bl')}${mc(key, 'o60', o.o60, ' bl')}${chg(o.o60, was)}<td class="n pc">${share == null ? '' : share.toFixed(1) + '%'}</td>`;
-  let body = '', G = {customers: 0, o60: 0, total: 0}, GP = 0, reps = 0, noRep = 0;
+  // v7.15.5: every band (and Total) = this week | change vs the same weekday last week (Rs) | change %   (red = outstanding went up, green = down)
+  const BK = [...cols.map(b => [b[0], b[1]]), ['total', 'Total']];
+  const cmp = (now, was) => { if (was == null) return '<td class="n"></td><td class="n"></td>'; if (!hasP) return '<td class="n z">–</td><td class="n z">–</td>';
+    const d = now - was, c = Math.abs(d) < 0.5 ? ' z' : d > 0 ? ' up' : ' dn', p = Math.abs(was) >= 0.5 ? d / was * 100 : null;
+    return `<td class="n chg${c}">${d > 0.5 ? '+' : d < -0.5 ? '−' : ''}${money(Math.abs(d))}</td><td class="n pc chg${c}">${p == null ? (Math.abs(d) < 0.5 ? '' : 'new') : (p > 0.05 ? '+' : p < -0.05 ? '−' : '') + Math.abs(p).toFixed(1) + '%'}</td>`; };
+  const cells = (key, o, w) => `<td class="n">${o.customers || ''}</td>${BK.map(([k]) => mc(key, k, o[k] || 0, ' bl') + cmp(o[k] || 0, w ? w[k] || 0 : null)).join('')}`;
+  const sumW = list => { const w = {}; BK.forEach(([k]) => w[k] = list.reduce((s, o) => s + (o[k] || 0), 0)); return w; };
+  let body = '', G = {customers: 0, o60: 0, total: 0}, GP = 0, GW = [], reps = 0, noRep = 0;
   cols.forEach(b => G[b[0]] = 0);
   opKeys.forEach(k => {
     const l = byOp.get(k).sort((a, b) => b.o60 - a.o60 || b.total - a.total), [co, cls] = k.split('|');
     const t = {customers: sumL(l, 'customers'), total: sumL(l, 'total'), o60: sumL(l, 'o60')}; cols.forEach(b => t[b[0]] = sumL(l, b[0]));
-    const tp = [...P.values()].filter(o => o.company === co && o.class === cls).reduce((s, o) => s + o.o60, 0);
+    const pl = [...P.values()].filter(o => o.company === co && o.class === cls), tp = pl.reduce((s, o) => s + o.o60, 0), tw = sumW(pl); GW.push(...pl);
     const oOpen = !!op || RPO.has(k);   // one operation picked = always open
-    body += `<tr class="rpo"${op ? '' : ` data-rpop="${esc(k)}"`} title="${op ? '' : 'Click: ' + (oOpen ? 'collapse' : 'expand') + ' ' + esc(cls)}"><td class="c">${op ? '' : (oOpen ? '▾ ' : '▸ ')}${esc(cls)} <small style="font-weight:400">· ${l.length} rep${l.length > 1 ? 's' : ''}</small>${op ? '' : `<span class="rpgo" data-rpgo="${esc(k)}" title="Show ${esc(cls)} alone, larger">⤢<span class="t"> Open alone</span></span>`}</td>${cells(k + '|T', t, tp, null)}</tr>`;
-    if (oOpen) l.forEach(o => { const rk = k + '|' + o.rep, was = (P.get(rk) || {}).o60 || 0, open = RPX.has(rk);
-      body += `<tr class="rpr" data-rpr="${esc(rk)}" title="Click: customers of ${esc(o.rep)}"><td class="c">${open ? '▾' : '▸'} ${esc(o.rep)}${o.rep === 'No rep' ? ' <small style="color:#c62828">(no rep in customers.csv)</small>' : ''}</td>${cells(rk, o, was, t.o60 ? o.o60 / t.o60 * 100 : null)}</tr>`;
+    body += `<tr class="rpo"${op ? '' : ` data-rpop="${esc(k)}"`} title="${op ? '' : 'Click: ' + (oOpen ? 'collapse' : 'expand') + ' ' + esc(cls)}"><td class="c">${op ? '' : (oOpen ? '▾ ' : '▸ ')}${esc(cls)} <small style="font-weight:400">· ${l.length} rep${l.length > 1 ? 's' : ''}</small>${op ? '' : `<span class="rpgo" data-rpgo="${esc(k)}" title="Show ${esc(cls)} alone, larger">⤢<span class="t"> Open alone</span></span>`}</td>${cells(k + '|T', t, tw)}</tr>`;
+    if (oOpen) l.forEach(o => { const rk = k + '|' + o.rep, was = P.get(rk) || {}, open = RPX.has(rk);
+      body += `<tr class="rpr" data-rpr="${esc(rk)}" title="Click: customers of ${esc(o.rep)}"><td class="c">${open ? '▾' : '▸'} ${esc(o.rep)}${o.rep === 'No rep' ? ' <small style="color:#c62828">(no rep in customers.csv)</small>' : ''}</td>${cells(rk, o, was)}</tr>`;
       if (open) {
         const lines = RPC.get(RP.d + '|' + co + '|' + cls) || [], rm = RPC.get(RP.d + '|' + co) || new Map(), cm = new Map();
         lines.forEach(x => { if ((rm.get(x.customer) || 'No rep') !== o.rep) return; if (nc && /^(z\s+)?([a-z]{2,3}\s*-\s*)?cargills/i.test(x.customer)) return;
@@ -1611,14 +1615,16 @@ function renderRep() {
           const c = cm.get(x.customer), v = Number(x.remaining), dd = x.days == null ? 0 : Number(x.days);
           c[dd <= 0 ? 'cur' : dd <= 30 ? 'd1_30' : dd <= 60 ? 'd31_60' : dd <= 90 ? 'd61_90' : dd <= 120 ? 'd91_120' : 'over120'] += v; c.total += v; });
         const cl = [...cm.values()].map(c => (c.o60 = c.d61_90 + c.d91_120 + c.over120, c)).sort((a, b) => b.o60 - a.o60 || b.total - a.total);
-        cl.slice(0, 40).forEach(c => { body += `<tr class="rpc"><td class="c">${esc(c.rep)}</td><td class="n"></td>${cols.map(b => mc(rk + '|' + c.rep, b[0], c[b[0]])).join('')}${mc(rk + '|' + c.rep, 'total', c.total, ' bl')}${mc(rk + '|' + c.rep, 'o60', c.o60, ' bl')}<td class="n"></td><td class="n"></td><td class="n pc">${o.o60 ? (c.o60 / o.o60 * 100).toFixed(1) + '%' : ''}</td></tr>`; });
-        if (cl.length > 40) body += `<tr class="rpc"><td class="c">… ${cl.length - 40} more customers (smaller Over 60)</td><td colspan="${cols.length + 6}"></td></tr>`;
+        cl.slice(0, 40).forEach(c => { body += `<tr class="rpc"><td class="c">${esc(c.rep)}</td>${cells(rk + '|' + c.rep, {...c, customers: 0}, null)}</tr>`; });   // customers: no last-week figure here
+        if (cl.length > 40) body += `<tr class="rpc"><td class="c">… ${cl.length - 40} more customers (smaller Over 60)</td><td colspan="${1 + BK.length * 3}"></td></tr>`;
       }
     });
     G.customers += t.customers; G.total += t.total; G.o60 += t.o60; cols.forEach(b => G[b[0]] += t[b[0]]); GP += tp; reps += l.filter(o => o.rep !== 'No rep').length; noRep += sumL(l.filter(o => o.rep === 'No rep'), 'total');
   });
-  body += `<tr class="total"><td>Total</td>${cells('T', G, GP, null)}</tr>`;
-  const table = `<table class="tva rpt"><thead><tr><th style="text-align:left">Operation / Rep</th><th>Customers</th>${cols.map(b => `<th>${b[1]}</th>`).join('')}<th class="bl">Total</th><th class="bl">Over 60</th><th>Over 60 last week${hasP ? ' (' + fmtD(RP.pw).slice(0, 5) + ')' : ''}</th><th>Change</th><th>Share of op Over 60</th></tr></thead><tbody>${body}</tbody></table>`;
+  body += `<tr class="total"><td>Total</td>${cells('T', G, sumW(GW))}</tr>`;
+  const lwT = hasP ? 'vs ' + fmtD(RP.pw).slice(0, 5) : 'vs last week';
+  const table = `<table class="tva rpt"><thead><tr><th rowspan="2" style="text-align:left">Operation / Rep</th><th rowspan="2">Customers</th>${BK.map(([, n]) => `<th colspan="3" class="bl">${n}</th>`).join('')}</tr>
+    <tr class="rpsub">${BK.map(() => `<th class="bl">This week</th><th>Change ${lwT}</th><th>%</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`;
   const all = [...N.values()].filter(o => o.rep !== 'No rep').sort((a, b) => b.o60 - a.o60), top = all[0];
   const up = [...N.values()].map(o => ({o, d: o.o60 - ((P.get(o.company + '|' + o.class + '|' + o.rep) || {}).o60 || 0)})).filter(x => x.o.rep !== 'No rep').sort((a, b) => b.d - a.d)[0];
   const tiles = !$('oTiles').checked ? '' : `<div class="tiles">
@@ -1628,7 +1634,7 @@ function renderRep() {
     <div class="tile" style="--c:#b26a00"><div class="k">Highest Over 60 rep</div><div class="v" style="font-size:22px">${top ? esc(top.rep) : '-'}</div><div class="p">${top ? 'Rs ' + money(top.o60) + ' · ' + esc(top.class) : ''}</div></div>
     <div class="tile" style="--c:${up && up.d > 0.5 ? '#c62828' : '#2e7d32'}"><div class="k">Biggest Over 60 increase</div><div class="v" style="font-size:22px">${up && up.d > 0.5 ? esc(up.o.rep) : 'none'}</div><div class="p">${up && up.d > 0.5 ? '+Rs ' + money(up.d) + ' · ' + esc(up.o.class) : 'no rep went up vs last week'}</div></div></div>`;
   const notes = ['Rep = main rep of the customer in that day\'s Daily Outstanding customers.csv', 'Same rule as All Operation Total (B2011, Journal out), so each operation\'s reps add up to its total',
-    'Over 60 = 61-90 + 91-120 + Over 120', 'Click a rep: its customers (top 40 by Over 60)', noRep >= 0.5 ? 'No rep: Rs ' + money(noRep) : ''].filter(Boolean);
+    'Change and % = each band vs the same weekday last week (red = outstanding went up, green = went down; "new" = nothing last week)', 'Over 60 (tiles) = 61-90 + 91-120 + Over 120', 'Click a rep: its customers (top 40 by Over 60)', noRep >= 0.5 ? 'No rep: Rs ' + money(noRep) : ''].filter(Boolean);
   if (nc) notes.unshift('<b>Without Cargills</b>');
   $('board').innerHTML = `
     <div class="ttl" style="position:relative">${op ? '<button class="rpBackB" onclick="rpFocus(\'\')" title="Back to all operations">← All operations</button>' : ''}<div class="t0">Iceman · Main Dashboard</div><div class="t1">REP BREAKDOWN${nc ? ' · WITHOUT CARGILLS' : ''}</div>
