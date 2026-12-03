@@ -20,6 +20,7 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",
 .bar select,.bar button,.bar label{font:inherit;font-size:13px}
 .bar select,.bar button{padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);cursor:pointer}
 .bar button.pri{background:var(--accent);color:#fff;border-color:var(--accent)}
+.bar button.xlb{background:#1d6f42;color:#fff;border-color:#1d6f42;font-weight:600}   /* Excel green: the file with the screen design */
 :root[data-theme="dark"] .bar button.pri{color:#0b1220}
 .bar label{display:flex;gap:4px;align-items:center;color:var(--mute);cursor:pointer}
 .bar .sp{flex:1}
@@ -224,8 +225,8 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <button onclick="toggleTheme()">Light / Dark</button>
   <button onclick="load()">Refresh</button>
   <button onclick="window.print()">Print / PDF</button>
-  <button onclick="downloadCsv()" title="Download the report's tables as a CSV file (data only)">⬇ CSV</button>
-  <button onclick="downloadXlsx()" title="Download the report as an Excel file with the same colours and layout as the screen">⬇ Excel</button>
+  <button class="xlb" onclick="downloadXlsx()" title="Download the report as an Excel file (.xlsx) with the same colours and layout as the screen">⬇ Excel (with design)</button>
+  <button onclick="downloadCsv()" title="Download the report's tables as a CSV file: plain data, no colours or layout">⬇ CSV (data only)</button>
   <button class="pri" onclick="present(true)">▶ Present</button>
 </div>
 <div id="msg"></div>
