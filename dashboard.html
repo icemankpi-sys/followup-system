@@ -105,7 +105,7 @@ table.bdt tr.clr td{color:var(--mute);font-style:italic}
 body.tva #wsel,body.tva #dsel,body.tva .stp,body.tva label:has(#oCur),body.tva label:has(#oMcc),body.tva label:has(#oSub){display:none}
 body.ws #wsel,body.ws #dsel,body.ws .stp,body.ws label:has(#oCur),body.ws label:has(#oMcc),body.ws label:has(#oSub),body.ws label:has(#oHeat){display:none}
 table.ws td.ops{white-space:normal;font-size:14px;min-width:360px;color:var(--mute)} table.ws td.c{border-left:0}
-body:not(.tva) #tvCtl{display:none} #tvCtl{display:inline-flex;gap:6px}
+body:not(.tva):not(.dg) #tvCtl{display:none} #tvCtl{display:inline-flex;gap:6px}
 table.tva th{font-size:15px;padding:5px 6px} table.tva th.bh{font-size:17px} table.tva td{font-size:16px;padding:4px 8px}
 table.tva td.na{background:repeating-linear-gradient(135deg,transparent 0 6px,var(--tot) 6px 8px)}
 table.tva tr.subl td.c{font-weight:400;padding-left:30px;color:var(--mute)} table.tva tr.subl td{font-size:15px}
@@ -242,7 +242,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <span id="rtCtl"><select id="rtYear" onchange="store('c40d_rtYear', this.value); $('rtMon').value = ''; store('c40d_rtMon', ''); render()" title="Year the cheque was returned"></select>
     <select id="rtMon" onchange="store('c40d_rtMon', this.value); render()" title="Month the cheque was returned"></select>
     <select id="rtOp" onchange="store('c40d_rtOp', this.value); render()" title="Operation"></select></span>
-  <span id="tvCtl"><select id="tvWeek" onchange="store('c40d_tvWeek', this.value); loadTva()" title="Week: Tuesday to Tuesday (ERP of the Tuesday, collections in the exports Wed to next Tue)"></select></span>
+  <span id="tvCtl"><select id="tvWeek" onchange="store('c40d_tvWeek', this.value); load()" title="Week: Tuesday to Tuesday (ERP of the Tuesday, collections in the exports Wed to next Tue)"></select></span>
   <select id="units" onchange="render()"><option value="rs">Rs (as C40)</option><option value="mn">Rs Mn</option></select>
   <label><input type="checkbox" id="oCur" onchange="render()">Current column</label>
   <label><input type="checkbox" id="oMcc" onchange="render()">MCC Colombo</label>
@@ -377,6 +377,7 @@ async function load() {
   if (curReport === 'tva') return loadTva();
   if (curReport === 'ws') return loadWs();
   if (curReport === 'o60') return loadO6();
+  if (curReport === 'dg') return loadDg();
   const d = $('dsel').value; $('msg').textContent = '';
   // Without Cargills: every class rebuilt from that day's B2011 with the Cargills customers left out (view c40_class_no_cargills)
   // Last Week Compare: both dates from B2011 by one rule (c40_class_b2011), because the 30-11 C40 class summary was
@@ -422,13 +423,15 @@ function render() {
   document.body.classList.toggle('ws', curReport === 'ws');
   document.body.classList.toggle('drill', (!!DR && (curReport === 'total' || curReport === 'lw')) || curReport === 'o60');
   document.body.classList.toggle('o60', curReport === 'o60');
-  if (curReport !== 'ws' && curReport !== 'trend' && curReport !== 'o60') $('ttip').hidden = true;
+  document.body.classList.toggle('dg', curReport === 'dg');
+  if (curReport !== 'ws' && curReport !== 'trend' && curReport !== 'o60' && curReport !== 'dg') $('ttip').hidden = true;
   CSVX = null;   // extra CSV sections a report adds (e.g. the trend's daily figures, which are only drawn as charts)
   if (curReport === 'trend') return renderTrend();
   if (curReport === 'rtn') return renderRtn();
   if (curReport === 'tva') return renderTva();
   if (curReport === 'ws') return renderWs();
   if (curReport === 'o60') return renderO6();
+  if (curReport === 'dg') return renderDg();
   if (DR) return renderDrill();
   const showCur = $('oCur').checked, mcc = $('oMcc').checked, subs = $('oSub').checked, heat = $('oHeat').checked;
   const cols = BANDS.filter(b => showCur || b[0] !== 'cur');
@@ -1309,15 +1312,14 @@ function renderWs() {
 function niceStep(x) { const p = Math.pow(10, Math.floor(Math.log10(x || 1))), f = x / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; }
 // hover tooltip for Week Summary charts (data-tip = "title|line|line")
 document.addEventListener('mousemove', e => {
-  if (curReport !== 'ws') return;
+  if (curReport !== 'ws' && curReport !== 'dg') return;
   const el = e.target.closest && e.target.closest('#board [data-tip]'), t = $('ttip');
   if (!el) { t.hidden = true; return; }
   const p = el.dataset.tip.split('|'); t.innerHTML = `<b>${p[0]}</b>` + p.slice(1).map(s => `<div>${s}</div>`).join('');
   t.hidden = false; t.style.left = Math.min(e.clientX + 14, innerWidth - t.offsetWidth - 8) + 'px'; t.style.top = (e.clientY + 14) + 'px';
 });
-async function loadTva(force) {
-  $('msg').textContent = '';
-  try {
+// week list for the week picker (#tvWeek), shared by Target vs Achieved and Daily Growth
+async function tvWeeks(force) {
     if (!TVW || force) {
       const [a, h, l] = await Promise.all([
         api('/rest/v1/c40_week_tva?select=week_start,through&ord=eq.1&band=eq.61-90&order=week_start.desc'),
@@ -1330,6 +1332,11 @@ async function loadTva(force) {
       $('tvWeek').innerHTML = TVW.map(w => `<option value="${w.w}">${esc(w.live ? tvLabel(w) : w.label + ' · as published')}</option>`).join('');
       $('tvWeek').value = TVW.some(w => w.w === keep) ? keep : (TVW[0] || {}).w || '';
     }
+}
+async function loadTva(force) {
+  $('msg').textContent = '';
+  try {
+    await tvWeeks(force);
     const W = TVW.find(x => x.w === $('tvWeek').value);
     if (!W) { TVD = null; $('msg').textContent = 'No weekly data yet (run Push-WeekDataToIMS.ps1).'; return render(); }
     const nc = $('oNoCg').checked;
@@ -1392,10 +1399,98 @@ function renderTva() {
   [...CS.keys()].forEach(k => { if (live.has(k)) CS.set(k, live.get(k)); else CS.delete(k); });
   showSum(); fit();
 }
+// ---------- Daily Growth report (v7.14, Oshan 2026-12-03) ----------
+// The Target vs Achieved week day by day: collection in each export (Wed .. next Tue) per target line (view c40_week_daily,
+// Supabase/58; same rules as c40_week_tva, so the days add up to its Achieved), running total vs the week's target,
+// and the even pace (target / 7 per export day). Week picker shared with Target vs Achieved; live weeks (from 01-12) only.
+let DGD = null;
+async function loadDg() {
+  $('msg').textContent = '';
+  try {
+    await tvWeeks();
+    const W = TVW.find(x => x.w === $('tvWeek').value);
+    if (!W || !W.live) { DGD = {W, none: true}; return render(); }
+    const [t, d] = await Promise.all([api(`/rest/v1/c40_week_tva?week_start=eq.${W.w}&select=${TV_COLS}`),
+      api(`/rest/v1/c40_week_daily?week_start=eq.${W.w}&select=report_date,ord,achieved,achieved_no_cargills&order=report_date`)]);
+    DGD = {W, t, d};
+  } catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
+  render();
+}
+function renderDg() {
+  if (!DGD || !TVL) { $('board').innerHTML = '<div class="ttl"><div class="t1">DAILY GROWTH</div><div class="t3">Loading…</div></div>'; fit(); return; }
+  if (DGD.none) { $('board').innerHTML = `<div class="ttl"><div class="t0">Iceman · Main Dashboard</div><div class="t1">DAILY GROWTH</div><div class="t3">Daily Growth starts with the week Tue ${fmtD(TV_CUT)}: pick that week or a later one</div></div>`; fit(); return; }
+  const {W, t, d} = DGD, nc = $('oNoCg').checked, V = tvVals(W, t, nc);
+  const days = [...Array(7)].map((_, i) => { const x = day0(W.w); x.setDate(x.getDate() + i + 1); return iso(x); });
+  const wd = s => day0(s).toLocaleString('en-US', {weekday: 'short'});
+  const have = new Set(d.map(r => r.report_date)), up = new Set(dates);
+  const last = days.filter(x => have.has(x) || up.has(x)).pop() || null;   // last export day of the week we have
+  const done = last ? days.indexOf(last) + 1 : 0, left = 7 - done;
+  const A = new Map(); d.forEach(r => A.set(r.ord + '|' + r.report_date, Number(nc ? r.achieved_no_cargills : r.achieved) || 0));
+  const lineTg = l => tvBands(W, l).reduce((s, b) => s + ((V.get(l.ord + '|' + b) || {}).tg || 0), 0);
+  const L = TVL.map(l => { const dv = days.map(x => A.get(l.ord + '|' + x) || 0); return {l, tg: lineTg(l), dv, ach: dv.reduce((s, v) => s + v, 0)}; });
+  const M = L.filter(x => !x.l.parent);
+  const T = {tg: M.reduce((s, x) => s + x.tg, 0), dv: days.map((_, i) => M.reduce((s, x) => s + x.dv[i], 0))}; T.ach = T.dv.reduce((s, v) => s + v, 0);
+  const cum = []; T.dv.reduce((s, v, i) => (cum[i] = s + v), 0);
+  const pct = (a, tg) => tg >= 0.5 ? a / tg * 100 : null, pT = p => p == null ? '' : p.toFixed(0) + '%', pC = p => p == null ? ' z' : p >= 100 ? ' dn' : p < 50 ? ' up' : '';
+  const mc = (key, v, cls) => v == null ? `<td class="n z${cls || ''}"></td>` : `<td class="n${Math.abs(v) < 0.5 ? ' z' : ''}${cls || ''}${CS.has('#dg|' + key) ? ' cs' : ''}" data-cell="#dg|${key}" data-v="${v}">${money(v)}</td>`;
+  const dayCell = (key, v, i) => i >= done ? '<td class="n na"></td>' : !have.has(days[i]) && !up.has(days[i]) ? '<td class="n z">no export</td>' : mc(key, v);
+  const row = (x, key, cls) => { const p = pct(x.ach, x.tg), need = left && x.tg > x.ach ? (x.tg - x.ach) / left : 0;
+    return `<tr class="${cls}"><td class="c">${esc(x.l ? x.l.line : 'Total')}</td>${mc(key + '|t', x.tg || null, ' bl')}${x.dv.map((v, i) => dayCell(key + '|' + i, v, i).replace('<td class="n', i ? '<td class="n' : '<td class="n bl')).join('')}` +
+      `${mc(key + '|a', x.ach, ' bl')}<td class="n pc${pC(p)}">${pT(p)}</td>${mc(key + '|g', x.tg ? Math.max(0, x.tg - x.ach) : null)}${mc(key + '|n', left && x.tg ? need : null)}</tr>`; };
+  let body = L.map(x => row(x, x.l.ord, (x.l.parent ? 'subl' : '') + (x.l.ord === 17 ? ' gap' : ''))).join('');
+  body += row({...T, l: null}, 'T', 'total');
+  body += `<tr class="total"><td class="c">Running total</td><td class="n bl"></td>${cum.map((v, i) => i >= done ? '<td class="n na"></td>' : mc('C|' + i, v).replace('<td class="n', i ? '<td class="n' : '<td class="n bl')).join('')}<td class="n bl"></td><td></td><td></td><td></td></tr>`;
+  body += `<tr class="total"><td class="c">Running Ach %</td><td class="n bl"></td>${cum.map((v, i) => { const p = pct(v, T.tg); return i >= done ? '<td class="n na"></td>' : `<td class="n pc${pC(p)}${i ? '' : ' bl'}">${p == null ? '' : p.toFixed(1) + '%'}</td>`; }).join('')}<td class="n bl"></td><td></td><td></td><td></td></tr>`;
+  const table = `<table class="tva dgt"><thead><tr><th rowspan="2" style="text-align:left">Operation</th><th rowspan="2" class="bl">Week target</th><th class="bh bl" colspan="7">Collected in each export (Rs)</th><th class="bh bl" colspan="4">Week to date</th></tr>
+    <tr>${days.map((x, i) => `<th${i ? '' : ' class="bl"'}>${wd(x)} ${fmtD(x).slice(0, 5)}</th>`).join('')}<th class="bl">Achieved</th><th>Ach %</th><th>Gap</th><th>Needed / day</th></tr></thead><tbody>${body}</tbody></table>`;
+  // chart: daily collection columns + running total line vs target and even pace (target / 7 per day)
+  const W0 = 1000, H0 = 330, l0 = 96, r0 = 30, t0 = 34, b0 = 44, pw = W0 - l0 - r0, ph = H0 - t0 - b0, slot = pw / 7;
+  const mx = Math.max(1, T.tg, ...cum.slice(0, done)), st = niceStep(mx / 5), top = Math.ceil(mx / st) * st, Y = v => t0 + ph - v / top * ph;
+  let g = `<text class="lbl" x="${l0}" y="18">Running total vs week target (Rs)</text>`;
+  for (let v = 0; v <= top + 1; v += st) g += `<line class="${v ? 'gl' : 'ax'}" x1="${l0}" x2="${l0 + pw}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${l0 - 8}" y="${Y(v) + 4}" text-anchor="end">${shortTxt(v)}</text>`;
+  if (T.tg > 0) g += `<line x1="${l0}" x2="${l0 + pw}" y1="${Y(T.tg)}" y2="${Y(T.tg)}" stroke="var(--s3)" stroke-width="2" stroke-dasharray="6 4"/><text class="lbl" x="${l0 + pw}" y="${Y(T.tg) - 6}" text-anchor="end">Target Rs ${shortTxt(T.tg)}</text>` +
+    `<path d="M${l0} ${Y(0)} ${days.map((_, i) => 'L' + (l0 + slot * (i + 1)).toFixed(1) + ' ' + Y(T.tg * (i + 1) / 7).toFixed(1)).join(' ')}" fill="none" stroke="var(--mute)" stroke-width="1.5" stroke-dasharray="3 4"/>`;
+  days.forEach((x, i) => { g += `<text x="${l0 + slot * (i + 1)}" y="${t0 + ph + 18}" text-anchor="middle">${wd(x)} ${fmtD(x).slice(0, 5)}</text>`; });
+  // second panel: collection of each export day on its own scale
+  const W1 = 1000, P1 = W1 - l0 - r0, s1 = P1 / 7, dm = Math.max(1, ...T.dv.slice(0, done)), st1 = niceStep(dm / 4), top1 = Math.ceil(dm / st1) * st1, Y1 = v => t0 + ph - v / top1 * ph;
+  let g1 = `<text class="lbl" x="${l0}" y="18">Collected in each export (Rs)</text>`;
+  for (let v = 0; v <= top1 + 1; v += st1) g1 += `<line class="${v ? 'gl' : 'ax'}" x1="${l0}" x2="${l0 + P1}" y1="${Y1(v)}" y2="${Y1(v)}"/><text x="${l0 - 8}" y="${Y1(v) + 4}" text-anchor="end">${shortTxt(v)}</text>`;
+  const bw = Math.min(70, s1 * 0.55);
+  days.forEach((x, i) => { const cx = l0 + s1 * (i + 0.5);
+    if (i < done) { const v = T.dv[i], y = Y1(v), h = Math.max(0, t0 + ph - y);
+      g1 += `<path class="seg" data-tip="${wd(x)} ${fmtD(x)}|Collected Rs ${money(v)}|Running total Rs ${money(cum[i])}|${pT(pct(cum[i], T.tg)) || '-'} of target · even pace ${T.tg ? pT((i + 1) / 7 * 100) : '-'}" d="M${cx - bw / 2} ${t0 + ph}v${-Math.max(0, h - 4)}q0 -4 4 -4h${bw - 8}q4 0 4 4v${Math.max(0, h - 4)}z" fill="var(--s2)"/>` +
+        `<text class="lbl" x="${cx}" y="${y - 8}" text-anchor="middle">${shortTxt(v)}</text>`; }
+    g1 += `<text x="${cx}" y="${t0 + ph + 18}" text-anchor="middle">${wd(x)} ${fmtD(x).slice(0, 5)}</text>`; });
+  const pts = cum.slice(0, done).map((v, i) => [l0 + slot * (i + 1), Y(v), v, i]);
+  if (pts.length) g += `<path d="M${l0} ${Y(0)} ${pts.map(q => 'L' + q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join(' ')}" fill="none" stroke="var(--s1)" stroke-width="2.5" stroke-linejoin="round"/>` +
+    pts.map(q => `<circle class="seg" data-tip="Up to ${wd(days[q[3]])} ${fmtD(days[q[3]])}|Running total Rs ${money(q[2])}|${pT(pct(q[2], T.tg)) || '-'} of target" cx="${q[0]}" cy="${q[1]}" r="5" fill="var(--s1)" stroke="var(--card)" stroke-width="2"/><text class="lbl" x="${q[0]}" y="${q[1] - 10}" text-anchor="middle">${pT(pct(q[2], T.tg))}</text>`).join('');
+  const chart = `<div class="tr2" style="margin-top:14px"><div class="tpanel"><div class="tlg"><span><i class="ln" style="background:var(--s1)"></i>Running total</span><span><i class="ln" style="background:var(--s3)"></i>Week target</span><span><i class="ln" style="background:var(--mute)"></i>Even pace (target ÷ 7 per day)</span></div><svg class="tc" viewBox="0 0 ${W0} ${H0}" role="img" aria-label="Running total vs target">${g}</svg></div>
+    <div class="tpanel"><div class="tlg"><span><i style="background:var(--s2)"></i>Collected that day</span></div><svg class="tc" viewBox="0 0 ${W1} ${H0}" role="img" aria-label="Collection of each export day">${g1}</svg></div></div>`;
+  const P = pct(T.ach, T.tg), lastV = done ? T.dv[done - 1] : 0, prevV = done > 1 ? T.dv[done - 2] : null, pace = T.tg * done / 7, need = left && T.tg > T.ach ? (T.tg - T.ach) / left : 0;
+  const tiles = !$('oTiles').checked ? '' : `<div class="tiles">
+    <div class="tile"><div class="k">Week target</div><div class="v">Rs ${money(T.tg)}</div><div class="p">${tvLabel(W)}</div></div>
+    <div class="tile" style="--c:#2e7d32"><div class="k">Achieved · week to date</div><div class="v">Rs ${money(T.ach)}</div><div class="p">${P == null ? 'no target' : P.toFixed(1) + '% of target'} · ${done} of 7 export days</div></div>
+    <div class="tile" style="--c:${T.ach >= pace ? '#2e7d32' : '#c62828'}"><div class="k">vs even pace</div><div class="v">${T.ach >= pace ? '+' : '−'}Rs ${money(Math.abs(T.ach - pace))}</div><div class="p">pace to date Rs ${money(pace)} (${done}/7 of target)</div></div>
+    <div class="tile" style="--c:#6a4ce2"><div class="k">Last export${last ? ' · ' + wd(last) + ' ' + fmtD(last).slice(0, 5) : ''}</div><div class="v">Rs ${money(lastV)}</div><div class="p">${prevV == null ? 'first day of the week' : (lastV >= prevV ? '▲ ' : '▼ ') + 'Rs ' + money(Math.abs(lastV - prevV)) + ' vs the day before'}</div></div>
+    <div class="tile" style="--c:#b26a00"><div class="k">Needed per remaining day</div><div class="v">${left ? 'Rs ' + money(need) : '-'}</div><div class="p">${left ? left + ' export day' + (left > 1 ? 's' : '') + ' left to reach the target' : 'week closed'}</div></div></div>`;
+  CSVX = [{title: 'Running total by day', head: ['Export date', 'Collected', 'Running total', 'Running Ach %'], rows: days.slice(0, done).map((x, i) => [x, Math.round(T.dv[i]), Math.round(cum[i]), T.tg ? (cum[i] / T.tg * 100).toFixed(1) + '%' : ''])}];
+  const notes = ['Same rules as Target vs Achieved: cash in each export (Wed to next Tue) on invoices in the target bands at the Tuesday, Journal / Cheque out',
+    'Total = main lines (Modern Trade = MT + Horeca rows)', 'Needed / day = gap ÷ export days left'];
+  if (nc) notes.unshift('<b>Without Cargills</b> · target and collections without Cargills customers');
+  $('board').innerHTML = `
+    <div class="ttl"><div class="t0">Iceman · Main Dashboard</div><div class="t1">DAILY GROWTH${nc ? ' · WITHOUT CARGILLS' : ''}</div>
+      <div class="t2">Week ${esc(tvLabel(W))}</div><div class="t3">Collection day by day against the weekly target${last ? ' · exports up to ' + fmtD(last) : ' · no export yet this week'}</div></div>
+    ${tiles}${table}${chart}
+    <div class="foot"><div></div><div>${notes.join(' · ')} · Source: C40 · IMS</div></div>`;
+  const live = new Map([...$('board').querySelectorAll('td[data-cell]')].map(td => [td.dataset.cell, Number(td.dataset.v)]));
+  [...CS.keys()].forEach(k => { if (live.has(k)) CS.set(k, live.get(k)); else CS.delete(k); });
+  showSum(); fit();
+}
+
 // ---------- fit + present ----------
 function fit() {
   const b = $('board'), pres = document.body.classList.contains('present');
-  const bw = bfOn() ? 1600 : curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : curReport === 'ws' ? 2300 : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
+  const bw = bfOn() ? 1600 : curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : curReport === 'ws' ? 2300 : curReport === 'dg' ? 2000 : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
   b.style.transform = 'none'; b.style.width = bw + 'px';
   // a wide table (Present mode uses larger fonts) can be wider than the board: widen the board to the content so nothing is cut
   const cw = Math.max(...[...b.querySelectorAll('table, svg, .tiles')].map(e => e.scrollWidth + 44), 0);
@@ -1617,7 +1712,7 @@ function xlsxBuild() {
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 function csvName() {
-  const when = curReport === 'tva' ? 'week ' + ($('tvWeek').value || '') : curReport === 'ws' ? new Date().toISOString().slice(0, 10) : ($('dsel').value || '');
+  const when = curReport === 'tva' || curReport === 'dg' ? 'week ' + ($('tvWeek').value || '') : curReport === 'ws' ? new Date().toISOString().slice(0, 10) : ($('dsel').value || '');
   return ($('rtitle').innerText.replace(/^Main Dashboard\s*·\s*/, '') + ' ' + when + ($('oNoCg').checked ? ' without Cargills' : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 function downloadCsv() {
@@ -1635,7 +1730,7 @@ function downloadCsv() {
   });
   (CSVX || []).forEach(x => { L.push(''); L.push(csvCell(x.title)); L.push(x.head.map(csvCell).join(',')); x.rows.forEach(r => L.push(r.map(csvCell).join(','))); });
   if (!tabs.length && !(CSVX || []).length) { alert('This report has no table to download yet.'); return; }
-  const when = curReport === 'tva' ? 'week ' + ($('tvWeek').value || '') : curReport === 'ws' ? new Date().toISOString().slice(0, 10) : ($('dsel').value || '');
+  const when = curReport === 'tva' || curReport === 'dg' ? 'week ' + ($('tvWeek').value || '') : curReport === 'ws' ? new Date().toISOString().slice(0, 10) : ($('dsel').value || '');
   const name = ($('rtitle').innerText.replace(/^Main Dashboard\s*·\s*/, '') + ' ' + when +($('oNoCg').checked ? ' without Cargills' : ''))
     .replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
   const blob = new Blob(['﻿' + L.join('\r\n')], {type: 'text/csv;charset=utf-8'});   // BOM so Excel opens it as UTF-8
@@ -1671,7 +1766,8 @@ const REPORTS = [['total', 'All Operation Total', 'C40 ageing summary by class, 
   ['rtn', 'All Operation RTN Cheque', 'Open returned cheques by operation; click a row for its cheques', 'RC'],
   ['tva', 'Target vs Achieved', 'Weekly collection target vs achieved by operation and band', 'TA'],
   ['ws', 'Week Summary', 'One row per week: target, achieved, collected without a target', 'WS'],
-  ['o60', 'Over 60 Follow-up', 'Over 60 by operation: vs last week, collected, moved in, next 7 days, top customers, target', 'O6']];
+  ['o60', 'Over 60 Follow-up', 'Over 60 by operation: vs last week, collected, moved in, next 7 days, top customers, target', 'O6'],
+  ['dg', 'Daily Growth', 'Collection day by day in the target week vs the weekly target, by operation', 'DG']];
 let curReport = REPORTS.some(r => r[0] === store('c40d_report')) ? store('c40d_report') : 'total';
 function listReports() {
   const opNow = curReport === 'trend' ? ($('trOp').value || store('c40d_trOp') || 'ALL') : null;
