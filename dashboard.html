@@ -81,6 +81,9 @@ table.drt td.cu{text-align:left;font-weight:600} table.drt td.rk{color:var(--mut
 table.drt tbody tr[data-cu]{cursor:pointer} table.drt tbody tr[data-cu]:hover td{filter:brightness(.96)}
 table.drt tr.rx td{background:var(--tot)} table.drt .tw{display:inline-block;width:18px;color:var(--mute);font-size:13px}
 @media print{.drbar{display:none!important}}
+body.present.drill #stage{overflow-y:auto;overflow-x:hidden}
+.drmore{text-align:center;padding:10px;font-size:15px;color:var(--mute)} .drmore button{font:inherit;font-size:14px;padding:5px 12px;margin-left:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);cursor:pointer}
+@media print{.drmore button{display:none}}
 /* Target vs Achieved report (weekly; was the Google Sheet "Outstanding Target vs Achived") */
 body.tva #wsel,body.tva #dsel,body.tva .stp,body.tva label:has(#oCur),body.tva label:has(#oMcc),body.tva label:has(#oSub){display:none}
 body.ws #wsel,body.ws #dsel,body.ws .stp,body.ws label:has(#oCur),body.ws label:has(#oMcc),body.ws label:has(#oSub),body.ws label:has(#oHeat){display:none}
@@ -416,6 +419,7 @@ function render() {
   document.body.classList.toggle('rtn', curReport === 'rtn');
   document.body.classList.toggle('tva', curReport === 'tva');
   document.body.classList.toggle('ws', curReport === 'ws');
+  document.body.classList.toggle('drill', !!DR && (curReport === 'total' || curReport === 'lw'));
   if (curReport !== 'ws' && curReport !== 'trend') $('ttip').hidden = true;
   CSVX = null;   // extra CSV sections a report adds (e.g. the trend's daily figures, which are only drawn as charts)
   if (curReport === 'trend') return renderTrend();
@@ -841,7 +845,7 @@ document.addEventListener('click', e => {
 // Click a class name in All Operation Total / Last Week Compare = that class's customers by age band, from the same day's
 // C40 B2011 (Open Invoice) lines by the class summary rule: Remaining > 0, Journal lines left out, banded by Days
 // (C40 counts Days from the invoice date: <=0 Current, 1-30 ... >120 Over 120). Click a customer = its invoices.
-let DR = null, DRSORT = 'total', DRQ = '', DRL = [];   // DR = {rk, company, cls}; DRL = customers as shown (index = data-cu)
+let DR = null, DRSORT = 'total', DRQ = '', DRL = [], DRN = 30;   // DRN = customers shown (top 30 first; Show more / Show all)   // DR = {rk, company, cls}; DRL = customers as shown (index = data-cu)
 const DRC = new Map(), DRX = new Set();   // lines per view|date|company|class; opened customers
 const drBand = d => { d = Number(d || 0); return d <= 0 ? 'cur' : d <= 30 ? 'd1_30' : d <= 60 ? 'd31_60' : d <= 90 ? 'd61_90' : d <= 120 ? 'd91_120' : 'over120'; };
 async function apiAll(path) {   // the database gives at most 1000 rows per request: read page by page
@@ -851,8 +855,9 @@ async function apiAll(path) {   // the database gives at most 1000 rows per requ
 }
 function openDrill(rk) {
   const i = rk.indexOf('|'); DR = {rk, company: rk.slice(0, i), cls: rk.slice(i + 1)};
-  DRX.clear(); DRQ = ''; DRSORT = 'total'; loadDrill();
+  DRX.clear(); DRQ = ''; DRSORT = 'total'; DRN = 30; loadDrill();
 }
+function drMore(n) { DRN = n; render(); }
 function closeDrill() { DR = null; DRX.clear(); render(); }
 async function loadDrill() {
   const d = $('dsel').value, k = d + '|' + DR.rk;
@@ -892,7 +897,8 @@ function renderDrill() {
   const th = (k, label, extra) => `<th data-ds="${k}" class="${DRSORT === k ? 'on' : ''}" title="Click: sort by ${esc(label)}${k === 'name' ? '' : ' (largest first)'}"${extra || ''}>${label}${DRSORT === k ? ' ▼' : ''}</th>`;
   const NC = cols.length + 6;
   let body = '';
-  DRL.forEach((c, i) => {
+  const VIS = q ? DRL : DRL.slice(0, DRN), cut = DRL.length - VIS.length;   // a search shows every match
+  VIS.forEach((c, i) => {
     const open = DRX.has(c.name), id = 'c|' + c.name;
     body += `<tr data-cu="${i}"${open ? ' class="rx"' : ''}><td class="rk">${i + 1}</td><td class="cu"><span class="tw">${open ? '▼' : '▶'}</span>${esc(c.name)}</td>` +
       cols.map(b => num(id, b[0], c[b[0]])).join('') +
@@ -929,10 +935,13 @@ function renderDrill() {
     <div class="drbar"><button class="back" onclick="closeDrill()" title="Back to all operations (Esc)">← All operations</button>
       <input id="drq" placeholder="Search customer…" value="${esc(DRQ)}" oninput="drSearch(this.value)">
       <button onclick="drAll(true)">Open all</button><button onclick="drAll(false)">Close all</button>
+      ${DRN < 1e9 && !q && DRL.length > 30 ? `<button onclick="drMore(1e9)">Show all ${DRL.length}</button>` : !q && DRL.length > 30 ? '<button onclick="drMore(30)">Top 30 only</button>' : ''}
       <span>${DRL.length === all.length ? all.length + ' customers' : DRL.length + ' of ' + all.length + ' customers'} · click a customer for its invoices · click a heading to sort</span></div>
     ${tiles}
     ${DRL.length ? `<table class="drt"><thead><tr><th>#</th>${th('name', 'Customer', ' style="text-align:left"')}${cols.map(b => th(b[0], b[1])).join('')}${th('o30', 'Over 30')}${th('total', 'Total')}${th('n', 'Invoices')}${th('old', 'Oldest (days)')}</tr></thead>
-      <tbody>${body}${DRL.length === all.length ? '' : totRow('Shown (search)', S, 'shown')}${totRow('Total ' + esc(DR.cls), T, 'tot')}</tbody></table>`
+      <tbody>${body}${cut ? totRow(`Top ${VIS.length} shown`, agg('Top', VIS.flatMap(c => c.lines)), 'top') + totRow(`Other ${cut} customers`, agg('Other', DRL.slice(VIS.length).flatMap(c => c.lines)), 'oth') : ''}${DRL.length === all.length ? '' : totRow('Shown (search)', S, 'shown')}${totRow('Total ' + esc(DR.cls), T, 'tot')}</tbody></table>
+      ${cut ? `<div class="drmore">Top ${VIS.length} of ${DRL.length} customers shown (by ${esc((SK[DRSORT] || ['Total'])[0])})<button onclick="drMore(${DRN + 30})">Show 30 more</button><button onclick="drMore(1e9)">Show all ${DRL.length}</button></div>`
+        : DRN < 1e9 || DRL.length <= 30 ? '' : `<div class="drmore"><button onclick="drMore(30)">Show top 30 only</button></div>`}`
       : `<div style="text-align:center;padding:30px;color:var(--mute);font-size:18px">${all.length ? 'No customer matches the search.' : 'No open invoices for this operation on this date.'}</div>`}
     <div class="foot"><div></div><div>${notes.join(' · ')} · Source: C40 B2011 (Open Invoice) · IMS</div></div>`;
   const live = new Map([...$('board').querySelectorAll('td[data-cell]')].map(td => [td.dataset.cell, Number(td.dataset.v)]));
@@ -1204,15 +1213,17 @@ function fit() {
   // a wide table (Present mode uses larger fonts) can be wider than the board: widen the board to the content so nothing is cut
   const cw = Math.max(...[...b.querySelectorAll('table, svg, .tiles')].map(e => e.scrollWidth + 44), 0);
   if (cw > bw) b.style.width = cw + 'px';
-  const aw = pres ? window.innerWidth : $('stage').clientWidth - 32, ah = pres ? window.innerHeight : Infinity;
+  // operation details (a long customer list): fit the width only and scroll down, also in Present mode (v7.11.1)
+  const drill = document.body.classList.contains('drill');
+  const aw = pres ? window.innerWidth - (drill ? 18 : 0) : $('stage').clientWidth - 32, ah = pres && !drill ? window.innerHeight : Infinity;
   // on a wide screen (projector 16:9) the board is made wider so it fills the screen instead of leaving side bands
-  if (pres) b.style.width = Math.max(b.offsetWidth, Math.round(b.offsetHeight * aw / ah)) + 'px';
+  if (pres && !drill) b.style.width = Math.max(b.offsetWidth, Math.round(b.offsetHeight * aw / ah)) + 'px';
   const W = b.offsetWidth, H = b.offsetHeight;
   const s = Math.min(aw / W, ah / H, pres ? 3 : 1.25);
   const x = pres ? Math.max(0, (aw - W * s) / 2) : 0;
   b.style.transform = `translate(${x}px,0) scale(${s})`;
-  $('stage').style.height = pres ? '' : (H * s + 40) + 'px';
-}
+  b.style.marginBottom = pres && drill ? (H * s - H + 16) + 'px' : '';   // scaled board: scroll only as far as the visible board
+  $('stage').style.height = pres ? '' : (H * s + 40) + 'px';}
 function present(on) {
   if (!on && BF) { BF = null; render(); }   // leaving Present mode shows all bands again
   document.body.classList.toggle('present', on); document.body.classList.remove('bar-show'); side(false);
