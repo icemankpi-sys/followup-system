@@ -35,7 +35,8 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",
 .ttl .t3{font-size:14px;color:var(--mute)}
 .tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:18px 0 16px}
 .tile{border:1px solid var(--line);border-radius:8px;padding:10px 14px;border-top:5px solid var(--c,var(--head))}
-.tile .k{font-size:14px;color:var(--mute);font-weight:600}
+.tile .k{font-size:17px;color:var(--c,var(--head));font-weight:800;letter-spacing:.2px}   /* tile title in the tile's own colour (Oshan 2026-12-03) */
+[data-theme="dark"] .tile .k{filter:brightness(1.6)}
 .tile .v{font-size:28px;font-weight:700;margin-top:2px;white-space:nowrap}
 .tile .p{font-size:14px;color:var(--mute)}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
