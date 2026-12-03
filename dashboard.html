@@ -106,6 +106,10 @@ table.bdt tr.clr td{color:var(--mute);font-style:italic}
 body.tva #wsel,body.tva #dsel,body.tva .stp,body.tva label:has(#oCur),body.tva label:has(#oMcc),body.tva label:has(#oSub){display:none}
 body.ws #wsel,body.ws #dsel,body.ws .stp,body.ws label:has(#oCur),body.ws label:has(#oMcc),body.ws label:has(#oSub),body.ws label:has(#oHeat){display:none}
 table.ws td.ops{white-space:normal;font-size:14px;min-width:360px;color:var(--mute)} table.ws td.c{border-left:0}
+body:not(.rep) #rpCtl{display:none} #rpCtl{display:inline-flex;gap:6px}
+table.rpt tr.rpo td{background:var(--head);color:#fff;font-weight:700} table.rpt tr.rpo td.n{color:#fff}
+table.rpt tr.rpr td.c{padding-left:22px;cursor:pointer} table.rpt tr.rpr td.c:hover{text-decoration:underline}
+table.rpt tr.rpc td{font-size:.86em;color:var(--mute)} table.rpt tr.rpc td.c{padding-left:44px;font-weight:400}
 body:not(.tva):not(.dg) #tvCtl{display:none} #tvCtl{display:inline-flex;gap:6px}
 table.tva th{font-size:15px;padding:5px 6px} table.tva th.bh{font-size:17px} table.tva td{font-size:16px;padding:4px 8px}
 table.tva td.na{background:repeating-linear-gradient(135deg,transparent 0 6px,var(--tot) 6px 8px)}
@@ -240,6 +244,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <button class="stp" onclick="step(-1)" title="Next date (→)">▶</button>
   <span id="trCtl"><select id="trOp" onchange="store('c40d_trOp', this.value); render()" title="Operation"></select>
     <select id="trMon" onchange="store('c40d_trMon', this.value); render()" title="Month for the trend line"></select></span>
+  <span id="rpCtl"><select id="rpOp" onchange="store('c40d_rpOp', this.value); RPX.clear(); render()" title="Operation"></select></span>
   <span id="rtCtl"><select id="rtYear" onchange="store('c40d_rtYear', this.value); $('rtMon').value = ''; store('c40d_rtMon', ''); render()" title="Year the cheque was returned"></select>
     <select id="rtMon" onchange="store('c40d_rtMon', this.value); render()" title="Month the cheque was returned"></select>
     <select id="rtOp" onchange="store('c40d_rtOp', this.value); render()" title="Operation"></select></span>
@@ -379,6 +384,7 @@ async function load() {
   if (curReport === 'ws') return loadWs();
   if (curReport === 'o60') return loadO6();
   if (curReport === 'dg') return loadDg();
+  if (curReport === 'rep') return loadRep();
   const d = $('dsel').value; $('msg').textContent = '';
   // Without Cargills: every class rebuilt from that day's B2011 with the Cargills customers left out (view c40_class_no_cargills)
   // Last Week Compare: both dates from B2011 by one rule (c40_class_b2011), because the 30-11 C40 class summary was
@@ -422,9 +428,10 @@ function render() {
   document.body.classList.toggle('rtn', curReport === 'rtn');
   document.body.classList.toggle('tva', curReport === 'tva');
   document.body.classList.toggle('ws', curReport === 'ws');
-  document.body.classList.toggle('drill', (!!DR && (curReport === 'total' || curReport === 'lw')) || curReport === 'o60');
+  document.body.classList.toggle('drill', (!!DR && (curReport === 'total' || curReport === 'lw')) || curReport === 'o60' || curReport === 'rep');   // long lists: fit the width and scroll
   document.body.classList.toggle('o60', curReport === 'o60');
   document.body.classList.toggle('dg', curReport === 'dg');
+  document.body.classList.toggle('rep', curReport === 'rep');
   if (curReport !== 'ws' && curReport !== 'trend' && curReport !== 'o60' && curReport !== 'dg') $('ttip').hidden = true;
   CSVX = null;   // extra CSV sections a report adds (e.g. the trend's daily figures, which are only drawn as charts)
   if (curReport === 'trend') return renderTrend();
@@ -433,6 +440,7 @@ function render() {
   if (curReport === 'ws') return renderWs();
   if (curReport === 'o60') return renderO6();
   if (curReport === 'dg') return renderDg();
+  if (curReport === 'rep') return renderRep();
   if (DR) return renderDrill();
   const showCur = $('oCur').checked, mcc = $('oMcc').checked, subs = $('oSub').checked, heat = $('oHeat').checked;
   const cols = BANDS.filter(b => showCur || b[0] !== 'cur');
@@ -1488,10 +1496,101 @@ function renderDg() {
   showSum(); fit();
 }
 
+// ---------- Rep Breakdown report (v7.15, Oshan 2026-12-03: "operation-wise rep breakdown") ----------
+// View c40_rep_ageing (Supabase/59): that day's B2011 by class and main rep (rep = customers.csv MainRep of the same day,
+// loaded by Push-WeekDataToIMS.ps1); class rule as All Operation Total, so rep rows add up to the class total.
+// Over 60 compared with the same weekday last week (lastWeek()). Click a rep = its customers (B2011 lines of the class).
+let RP = null; const RPX = new Set(), RPC = new Map();   // opened reps; cache of class lines / rep maps
+async function loadRep() {
+  const d = $('dsel').value; if (!d) return; $('msg').textContent = '';
+  const pw = lastWeek(d), cols = 'company,class,rep,cargills,customers,total,cur,d1_30,d31_60,d61_90,d91_120,over120';
+  try {
+    const [now, prv] = await Promise.all([api(`/rest/v1/c40_rep_ageing?report_date=eq.${d}&select=${cols}`), pw ? api(`/rest/v1/c40_rep_ageing?report_date=eq.${pw}&select=${cols}`) : []]);
+    RP = {d, pw, now, prv}; RPX.clear();
+    const ops = [...new Set(now.map(r => r.company + '|' + r.class))].sort((a, b) => a.localeCompare(b));
+    const keep = $('rpOp').value || store('c40d_rpOp') || '';
+    $('rpOp').innerHTML = '<option value="">All operations</option>' + ops.map(k => `<option value="${esc(k)}">${esc(k.split('|')[1])}</option>`).join('');
+    $('rpOp').value = ops.includes(keep) ? keep : '';
+  } catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
+  render();
+}
+async function rpOpen(key) {   // key = company|class|rep
+  if (RPX.has(key)) { RPX.delete(key); return render(); }
+  const [co, cls] = key.split('|'), d = RP.d, lk = d + '|' + co + '|' + cls, mk = d + '|' + co;
+  try {
+    if (!RPC.has(lk)) { $('msg').textContent = 'Loading the customers…';
+      RPC.set(lk, await apiAll(`/rest/v1/c40_b2011?report_date=eq.${d}&company=eq.${co}&class=eq.${encodeURIComponent(cls)}&remaining=gt.0&txn_type=not.ilike.journal*&select=customer,days,remaining&order=customer`)); }
+    if (!RPC.has(mk)) RPC.set(mk, new Map((await apiAll(`/rest/v1/c40_customer_rep?report_date=eq.${d}&company=eq.${co}&select=customer,rep&order=customer`))
+      .map(r => [r.customer, !r.rep || /^\s*(no\s*rep|-|n\/?a)?\s*$/i.test(r.rep) ? 'No rep' : r.rep.trim()])));   // same rule as the view
+  } catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
+  $('msg').textContent = ''; RPX.add(key); render();
+}
+function renderRep() {
+  if (!RP) { $('board').innerHTML = '<div class="ttl"><div class="t1">REP BREAKDOWN</div><div class="t3">Loading…</div></div>'; fit(); return; }
+  const nc = $('oNoCg').checked, showCur = $('oCur').checked, heat = $('oHeat').checked, op = $('rpOp').value;
+  const cols = BANDS.filter(b => showCur || b[0] !== 'cur'), K = ['cur', 'd1_30', 'd31_60', 'd61_90', 'd91_120', 'over120', 'total', 'customers'];
+  const okR = r => (!nc || !r.cargills) && (!op || r.company + '|' + r.class === op) && ($('oMcc').checked || !/^MCC\b/i.test(r.class));
+  const agg = list => { const m = new Map(); list.filter(okR).forEach(r => { const k = r.company + '|' + r.class + '|' + r.rep; if (!m.has(k)) m.set(k, {company: r.company, class: r.class, rep: r.rep, ...Object.fromEntries(K.map(x => [x, 0]))});
+    const o = m.get(k); K.forEach(x => o[x] += Number(r[x] || 0)); }); m.forEach(o => o.o60 = o.d61_90 + o.d91_120 + o.over120); return m; };
+  const N = agg(RP.now), P = agg(RP.prv), hasP = !!RP.pw;
+  const byOp = new Map(); N.forEach(o => { const k = o.company + '|' + o.class; if (!byOp.has(k)) byOp.set(k, []); byOp.get(k).push(o); });
+  const opKeys = [...byOp.keys()].sort((a, b) => a.split('|')[0] === b.split('|')[0] ? a.localeCompare(b) : a.startsWith('CCS') ? -1 : 1);
+  const sumL = (l, k) => l.reduce((s, o) => s + (o[k] || 0), 0);
+  const shade = (k, v) => !heat || !v ? '' : k === 'over120' ? ' h3' : k === 'd91_120' ? ' h2' : k === 'd61_90' ? ' h1' : '';
+  const mc = (key, k, v, cls) => `<td class="n${Math.abs(v) < 0.5 ? ' z' : ''}${shade(k, v)}${cls || ''}${CS.has('#rp|' + key + '|' + k) ? ' cs' : ''}" data-cell="#rp|${esc(key)}|${k}" data-v="${v}">${money(v)}</td>`;
+  const chg = (now, was) => { if (!hasP) return '<td class="n z">–</td><td class="n z">–</td>'; const d = now - was, c = Math.abs(d) < 0.5 ? ' z' : d > 0 ? ' up' : ' dn';
+    return `<td class="n${Math.abs(was) < 0.5 ? ' z' : ''}">${money(was)}</td><td class="n chg${c}">${d > 0.5 ? '+' : d < -0.5 ? '−' : ''}${money(Math.abs(d))}</td>`; };
+  const cells = (key, o, was, share) => `<td class="n">${o.customers || ''}</td>${cols.map(b => mc(key, b[0], o[b[0]])).join('')}${mc(key, 'total', o.total, ' bl')}${mc(key, 'o60', o.o60, ' bl')}${chg(o.o60, was)}<td class="n pc">${share == null ? '' : share.toFixed(1) + '%'}</td>`;
+  let body = '', G = {customers: 0, o60: 0, total: 0}, GP = 0, reps = 0, noRep = 0;
+  cols.forEach(b => G[b[0]] = 0);
+  opKeys.forEach(k => {
+    const l = byOp.get(k).sort((a, b) => b.o60 - a.o60 || b.total - a.total), [co, cls] = k.split('|');
+    const t = {customers: sumL(l, 'customers'), total: sumL(l, 'total'), o60: sumL(l, 'o60')}; cols.forEach(b => t[b[0]] = sumL(l, b[0]));
+    const tp = [...P.values()].filter(o => o.company === co && o.class === cls).reduce((s, o) => s + o.o60, 0);
+    body += `<tr class="rpo"><td class="c">${esc(cls)} <small style="font-weight:400">· ${l.length} rep${l.length > 1 ? 's' : ''}</small></td>${cells(k + '|T', t, tp, null)}</tr>`;
+    l.forEach(o => { const rk = k + '|' + o.rep, was = (P.get(rk) || {}).o60 || 0, open = RPX.has(rk);
+      body += `<tr class="rpr" data-rpr="${esc(rk)}" title="Click: customers of ${esc(o.rep)}"><td class="c">${open ? '▾' : '▸'} ${esc(o.rep)}${o.rep === 'No rep' ? ' <small style="color:#c62828">(no rep in customers.csv)</small>' : ''}</td>${cells(rk, o, was, t.o60 ? o.o60 / t.o60 * 100 : null)}</tr>`;
+      if (open) {
+        const lines = RPC.get(RP.d + '|' + co + '|' + cls) || [], rm = RPC.get(RP.d + '|' + co) || new Map(), cm = new Map();
+        lines.forEach(x => { if ((rm.get(x.customer) || 'No rep') !== o.rep) return; if (nc && /^(z\s+)?([a-z]{2,3}\s*-\s*)?cargills/i.test(x.customer)) return;
+          if (!cm.has(x.customer)) cm.set(x.customer, {rep: x.customer, customers: 0, cur: 0, d1_30: 0, d31_60: 0, d61_90: 0, d91_120: 0, over120: 0, total: 0});
+          const c = cm.get(x.customer), v = Number(x.remaining), dd = x.days == null ? 0 : Number(x.days);
+          c[dd <= 0 ? 'cur' : dd <= 30 ? 'd1_30' : dd <= 60 ? 'd31_60' : dd <= 90 ? 'd61_90' : dd <= 120 ? 'd91_120' : 'over120'] += v; c.total += v; });
+        const cl = [...cm.values()].map(c => (c.o60 = c.d61_90 + c.d91_120 + c.over120, c)).sort((a, b) => b.o60 - a.o60 || b.total - a.total);
+        cl.slice(0, 40).forEach(c => { body += `<tr class="rpc"><td class="c">${esc(c.rep)}</td><td class="n"></td>${cols.map(b => mc(rk + '|' + c.rep, b[0], c[b[0]])).join('')}${mc(rk + '|' + c.rep, 'total', c.total, ' bl')}${mc(rk + '|' + c.rep, 'o60', c.o60, ' bl')}<td class="n"></td><td class="n"></td><td class="n pc">${o.o60 ? (c.o60 / o.o60 * 100).toFixed(1) + '%' : ''}</td></tr>`; });
+        if (cl.length > 40) body += `<tr class="rpc"><td class="c">… ${cl.length - 40} more customers (smaller Over 60)</td><td colspan="${cols.length + 6}"></td></tr>`;
+      }
+    });
+    G.customers += t.customers; G.total += t.total; G.o60 += t.o60; cols.forEach(b => G[b[0]] += t[b[0]]); GP += tp; reps += l.filter(o => o.rep !== 'No rep').length; noRep += sumL(l.filter(o => o.rep === 'No rep'), 'total');
+  });
+  body += `<tr class="total"><td>Total</td>${cells('T', G, GP, null)}</tr>`;
+  const table = `<table class="tva rpt"><thead><tr><th style="text-align:left">Operation / Rep</th><th>Customers</th>${cols.map(b => `<th>${b[1]}</th>`).join('')}<th class="bl">Total</th><th class="bl">Over 60</th><th>Over 60 last week${hasP ? ' (' + fmtD(RP.pw).slice(0, 5) + ')' : ''}</th><th>Change</th><th>Share of op Over 60</th></tr></thead><tbody>${body}</tbody></table>`;
+  const all = [...N.values()].filter(o => o.rep !== 'No rep').sort((a, b) => b.o60 - a.o60), top = all[0];
+  const up = [...N.values()].map(o => ({o, d: o.o60 - ((P.get(o.company + '|' + o.class + '|' + o.rep) || {}).o60 || 0)})).filter(x => x.o.rep !== 'No rep').sort((a, b) => b.d - a.d)[0];
+  const tiles = !$('oTiles').checked ? '' : `<div class="tiles">
+    <div class="tile"><div class="k">Outstanding</div><div class="v">Rs ${money(G.total)}</div><div class="p">${opKeys.length} operation${opKeys.length > 1 ? 's' : ''} · ${G.customers.toLocaleString('en-US')} customers</div></div>
+    <div class="tile" style="--c:#c62828"><div class="k">Over 60</div><div class="v">Rs ${money(G.o60)}</div><div class="p">${hasP ? (G.o60 - GP > 0.5 ? '▲ ' : '▼ ') + 'Rs ' + money(Math.abs(G.o60 - GP)) + ' vs ' + fmtD(RP.pw).slice(0, 5) : 'no last-week date'}</div></div>
+    <div class="tile" style="--c:#6a4ce2"><div class="k">Reps</div><div class="v">${reps}</div><div class="p">rep × operation lines with outstanding</div></div>
+    <div class="tile" style="--c:#b26a00"><div class="k">Highest Over 60 rep</div><div class="v" style="font-size:22px">${top ? esc(top.rep) : '-'}</div><div class="p">${top ? 'Rs ' + money(top.o60) + ' · ' + esc(top.class) : ''}</div></div>
+    <div class="tile" style="--c:${up && up.d > 0.5 ? '#c62828' : '#2e7d32'}"><div class="k">Biggest Over 60 increase</div><div class="v" style="font-size:22px">${up && up.d > 0.5 ? esc(up.o.rep) : 'none'}</div><div class="p">${up && up.d > 0.5 ? '+Rs ' + money(up.d) + ' · ' + esc(up.o.class) : 'no rep went up vs last week'}</div></div></div>`;
+  const notes = ['Rep = main rep of the customer in that day\'s Daily Outstanding customers.csv', 'Same rule as All Operation Total (B2011, Journal out), so each operation\'s reps add up to its total',
+    'Over 60 = 61-90 + 91-120 + Over 120', 'Click a rep: its customers (top 40 by Over 60)', noRep >= 0.5 ? 'No rep: Rs ' + money(noRep) : ''].filter(Boolean);
+  if (nc) notes.unshift('<b>Without Cargills</b>');
+  $('board').innerHTML = `
+    <div class="ttl"><div class="t0">Iceman · Main Dashboard</div><div class="t1">REP BREAKDOWN${nc ? ' · WITHOUT CARGILLS' : ''}</div>
+      <div class="t2">${op ? esc(op.split('|')[1]) : 'All operations'} · ${fmtD(RP.d)}</div><div class="t3">Outstanding by operation and sales rep${hasP ? ' · Over 60 compared with ' + fmtD(RP.pw) : ''}</div></div>
+    ${tiles}${table}
+    <div class="foot"><div></div><div>${notes.join(' · ')} · Source: C40 · IMS</div></div>`;
+  const live = new Map([...$('board').querySelectorAll('td[data-cell]')].map(td => [td.dataset.cell, Number(td.dataset.v)]));
+  [...CS.keys()].forEach(k => { if (live.has(k)) CS.set(k, live.get(k)); else CS.delete(k); });
+  showSum(); fit();
+}
+document.addEventListener('click', e => { if (curReport !== 'rep') return; const tr = e.target.closest && e.target.closest('#board tr[data-rpr]'); if (tr && !e.target.closest('td.n')) rpOpen(tr.dataset.rpr); });
+
 // ---------- fit + present ----------
 function fit() {
   const b = $('board'), pres = document.body.classList.contains('present');
-  const bw = bfOn() ? 1600 : curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : curReport === 'ws' ? 2300 : curReport === 'dg' ? 2000 : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
+  const bw = bfOn() ? 1600 : curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : curReport === 'ws' ? 2300 : curReport === 'dg' ? 2000 : curReport === 'rep' ? 2000 : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
   b.style.transform = 'none'; b.style.width = bw + 'px';
   // a wide table (Present mode uses larger fonts) can be wider than the board: widen the board to the content so nothing is cut
   const cw = Math.max(...[...b.querySelectorAll('table, svg, .tiles')].map(e => e.scrollWidth + 44), 0);
@@ -1768,7 +1867,8 @@ const REPORTS = [['total', 'All Operation Total', 'C40 ageing summary by class, 
   ['tva', 'Target vs Achieved', 'Weekly collection target vs achieved by operation and band', 'TA'],
   ['ws', 'Week Summary', 'One row per week: target, achieved, collected without a target', 'WS'],
   ['o60', 'Over 60 Follow-up', 'Over 60 by operation: vs last week, collected, moved in, next 7 days, top customers, target', 'O6'],
-  ['dg', 'Daily Growth', 'Collection day by day in the target week vs the weekly target, by operation', 'DG']];
+  ['dg', 'Daily Growth', 'Collection day by day in the target week vs the weekly target, by operation', 'DG'],
+  ['rep', 'Rep Breakdown', 'Each operation\'s outstanding by sales rep: ageing, Over 60 vs last week, click a rep for customers', 'RB']];
 let curReport = REPORTS.some(r => r[0] === store('c40d_report')) ? store('c40d_report') : 'total';
 function listReports() {
   const opNow = curReport === 'trend' ? ($('trOp').value || store('c40d_trOp') || 'ALL') : null;
