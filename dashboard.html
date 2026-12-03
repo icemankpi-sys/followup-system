@@ -1089,8 +1089,9 @@ window.addEventListener('resize', fit);
 let CSVX = null;
 function csvCell(v) {
   let s = v == null ? '' : String(v).replace(/\s+/g, ' ').trim();
-  // "1,234.50" -> 1234.50 and "(1,234)" -> -1234 so Excel reads numbers; % and text stay as shown
-  if (/^\(?-?[\d,]+(\.\d+)?\)?$/.test(s) && /\d/.test(s)) { const neg = /^\(.*\)$/.test(s); s = s.replace(/[(),]/g, ''); if (neg) s = '-' + s; }
+  // "1,234.50" -> 1234.50, "+1,234" -> 1234, "−1,234" / "(1,234)" -> -1234 so Excel reads numbers; % and text stay as shown
+  if (/^\(?[+\-−]?[\d,]+(\.\d+)?\)?$/.test(s) && /\d/.test(s)) { const neg = /^\(.*\)$/.test(s) || /^\(?[\-−]/.test(s); s = s.replace(/[(),+\-−]/g, ''); if (neg) s = '-' + s; }
+  else s = s.replace(/−/g, '-');
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 function tableGrid(t) {   // expands colspan / rowspan so every row has one value per column
@@ -1104,7 +1105,15 @@ function tableGrid(t) {   // expands colspan / rowspan so every row has one valu
       c += cs;
     });
   });
-  return grid.map(r => [...r].map(v => v === undefined ? '' : v));
+  const g = grid.map(r => [...r].map(v => v === undefined ? '' : String(v).replace(/\s+/g, ' ').trim()));
+  // a cell holding a value and its change ("788,821,432 +16,445,779 (+2.1%)", "+11,139,152 +3.0%") becomes two columns: value | change
+  const nh = t.tHead ? t.tHead.rows.length : 1, num = '\\(?[+\\-−]?[\\d,]*\\d(?:\\.\\d+)?\\)?', re = new RegExp('^(' + num + ')\\s+([+\\-−(].*)$');
+  const w = Math.max(0, ...g.map(r => r.length));
+  for (let c = w - 1; c >= 0; c--) {
+    if (!g.slice(nh).some(r => re.test(r[c] || ''))) continue;
+    g.forEach((r, i) => { const v = r[c] || '', m = i >= nh && v.match(re); r.splice(c, 1, m ? m[1] : v, m ? m[2].replace(/^\((.*)\)$/, '$1') : (i < nh ? (v ? v + ' change' : '') : '')); });
+  }
+  return g;
 }
 function downloadCsv() {
   const b = $('board'), L = [], q = s => b.querySelector(s);
@@ -1113,7 +1122,9 @@ function downloadCsv() {
   const tabs = [...b.querySelectorAll('table')].filter(t => t.offsetParent !== null);
   tabs.forEach(t => {
     L.push('');
-    const cap = t.caption ? t.caption.innerText : (t.previousElementSibling && /^H\d$|^DIV$/.test(t.previousElementSibling.tagName) && t.previousElementSibling.innerText.length < 120 ? t.previousElementSibling.innerText : '');
+    const pe = t.caption || (t.previousElementSibling && /^H\d$|^DIV$/.test(t.previousElementSibling.tagName) && t.previousElementSibling.innerText.length < 160 ? t.previousElementSibling : null);
+    let cap = '';
+    if (pe) { const cl = pe.cloneNode(true); cl.querySelectorAll('button, select, input').forEach(e => e.remove()); cap = cl.textContent.replace(/\s*·\s*click [^·]*/gi, '').replace(/\s+/g, ' ').trim(); }
     if (cap.trim()) L.push(csvCell(cap));
     tableGrid(t).forEach(r => L.push(r.map(csvCell).join(',')));
   });
