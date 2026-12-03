@@ -1051,9 +1051,12 @@ function fit() {
   const b = $('board'), pres = document.body.classList.contains('present');
   const bw = curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : curReport === 'ws' ? 2300 : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
   b.style.transform = 'none'; b.style.width = bw + 'px';
+  // a wide table (Present mode uses larger fonts) can be wider than the board: widen the board to the content so nothing is cut
+  const cw = Math.max(...[...b.querySelectorAll('table, svg, .tiles')].map(e => e.scrollWidth + 44), 0);
+  if (cw > bw) b.style.width = cw + 'px';
   const aw = pres ? window.innerWidth : $('stage').clientWidth - 32, ah = pres ? window.innerHeight : Infinity;
   // on a wide screen (projector 16:9) the board is made wider so it fills the screen instead of leaving side bands
-  if (pres) b.style.width = Math.max(bw, Math.round(b.offsetHeight * aw / ah)) + 'px';
+  if (pres) b.style.width = Math.max(b.offsetWidth, Math.round(b.offsetHeight * aw / ah)) + 'px';
   const W = b.offsetWidth, H = b.offsetHeight;
   const s = Math.min(aw / W, ah / H, pres ? 3 : 1.25);
   const x = pres ? Math.max(0, (aw - W * s) / 2) : 0;
