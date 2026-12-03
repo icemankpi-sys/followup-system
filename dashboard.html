@@ -115,6 +115,9 @@ body:not(.rpf) #rpBack, body.rpf #rpCtl .rpAllB{display:none}
 .rptr .tlg{font-size:14px;gap:10px 20px}
 table.rpt .rpgo{display:inline-block;margin-left:12px;padding:0 9px;border:1px solid var(--head);border-radius:10px;font-size:.75em;font-weight:600;color:var(--head);cursor:pointer;vertical-align:1px;opacity:.75}
 table.rpt .rpgo:hover{background:var(--head);color:#fff;opacity:1}
+body.present table.rpt .rpgo .t{display:none}   /* Present mode: icon only, so the first column stays narrow */
+body.present table.rpt td{padding-top:calc(2px + var(--rpPad, 0px));padding-bottom:calc(2px + var(--rpPad, 0px))}   /* fit() spreads short tables over the screen height */
+body.present .rpBackB{font-size:20px;padding:8px 20px}
 body.rpf #board table.rpt{font-size:1.18em} body.rpf #board table.rpt tr.rpo td{font-size:1.08em}
 table.rpt tr.rpr td.c{padding-left:22px;cursor:pointer} table.rpt tr.rpr td.c:hover{text-decoration:underline}
 table.rpt tr.rpc td{font-size:.86em;color:var(--mute)} table.rpt tr.rpc td.c{padding-left:44px;font-weight:400}
@@ -1598,7 +1601,7 @@ function renderRep() {
     const t = {customers: sumL(l, 'customers'), total: sumL(l, 'total'), o60: sumL(l, 'o60')}; cols.forEach(b => t[b[0]] = sumL(l, b[0]));
     const tp = [...P.values()].filter(o => o.company === co && o.class === cls).reduce((s, o) => s + o.o60, 0);
     const oOpen = !!op || RPO.has(k);   // one operation picked = always open
-    body += `<tr class="rpo"${op ? '' : ` data-rpop="${esc(k)}"`} title="${op ? '' : 'Click: ' + (oOpen ? 'collapse' : 'expand') + ' ' + esc(cls)}"><td class="c">${op ? '' : (oOpen ? '▾ ' : '▸ ')}${esc(cls)} <small style="font-weight:400">· ${l.length} rep${l.length > 1 ? 's' : ''}</small>${op ? '' : `<span class="rpgo" data-rpgo="${esc(k)}" title="Show ${esc(cls)} alone, larger">⤢ Open alone</span>`}</td>${cells(k + '|T', t, tp, null)}</tr>`;
+    body += `<tr class="rpo"${op ? '' : ` data-rpop="${esc(k)}"`} title="${op ? '' : 'Click: ' + (oOpen ? 'collapse' : 'expand') + ' ' + esc(cls)}"><td class="c">${op ? '' : (oOpen ? '▾ ' : '▸ ')}${esc(cls)} <small style="font-weight:400">· ${l.length} rep${l.length > 1 ? 's' : ''}</small>${op ? '' : `<span class="rpgo" data-rpgo="${esc(k)}" title="Show ${esc(cls)} alone, larger">⤢<span class="t"> Open alone</span></span>`}</td>${cells(k + '|T', t, tp, null)}</tr>`;
     if (oOpen) l.forEach(o => { const rk = k + '|' + o.rep, was = (P.get(rk) || {}).o60 || 0, open = RPX.has(rk);
       body += `<tr class="rpr" data-rpr="${esc(rk)}" title="Click: customers of ${esc(o.rep)}"><td class="c">${open ? '▾' : '▸'} ${esc(o.rep)}${o.rep === 'No rep' ? ' <small style="color:#c62828">(no rep in customers.csv)</small>' : ''}</td>${cells(rk, o, was, t.o60 ? o.o60 / t.o60 * 100 : null)}</tr>`;
       if (open) {
@@ -1655,6 +1658,10 @@ function fit() {
   const aw = pres ? window.innerWidth - (drill ? 18 : 0) : $('stage').clientWidth - 32, ah = pres && !drill ? window.innerHeight : Infinity;
   // on a wide screen (projector 16:9) the board is made wider so it fills the screen instead of leaving side bands
   if (pres && !drill) b.style.width = Math.max(b.offsetWidth, Math.round(b.offsetHeight * aw / ah)) + 'px';
+  // Rep Breakdown in Present mode (v7.15.4): a short table is spread over the screen height (taller rows) instead of leaving the bottom empty
+  b.style.removeProperty('--rpPad');
+  if (pres && curReport === 'rep') { const sw = Math.min(aw / b.offsetWidth, 3), spare = window.innerHeight / sw - b.offsetHeight, n = b.querySelectorAll('table.rpt tr').length;
+    if (spare > 4 && n) b.style.setProperty('--rpPad', Math.min(22, spare / n / 2).toFixed(1) + 'px'); }
   const W = b.offsetWidth, H = b.offsetHeight;
   const s = Math.min(aw / W, ah / H, pres ? 3 : 1.25);
   const x = pres ? Math.max(0, (aw - W * s) / 2) : 0;
