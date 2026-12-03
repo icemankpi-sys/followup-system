@@ -70,6 +70,8 @@ table.bdt tr.cu td{font-weight:700;background:var(--tot)} table.bdt td.l{text-al
 tr.mon-on td{background:var(--hl)!important;font-weight:700}
 /* Target vs Achieved report (weekly; was the Google Sheet "Outstanding Target vs Achived") */
 body.tva #wsel,body.tva #dsel,body.tva .stp,body.tva label:has(#oCur),body.tva label:has(#oMcc),body.tva label:has(#oSub){display:none}
+body.ws #wsel,body.ws #dsel,body.ws .stp,body.ws label:has(#oCur),body.ws label:has(#oMcc),body.ws label:has(#oSub),body.ws label:has(#oHeat){display:none}
+table.ws td.ops{white-space:normal;font-size:14px;min-width:360px;color:var(--mute)} table.ws td.c{border-left:0}
 body:not(.tva) #tvCtl{display:none} #tvCtl{display:inline-flex;gap:6px}
 table.tva th{font-size:15px;padding:5px 6px} table.tva th.bh{font-size:17px} table.tva td{font-size:16px;padding:4px 8px}
 table.tva td.na{background:repeating-linear-gradient(135deg,transparent 0 6px,var(--tot) 6px 8px)}
@@ -347,6 +349,7 @@ async function load() {
   if (curReport === 'trend') return loadTrend();
   if (curReport === 'rtn') return loadRtn();
   if (curReport === 'tva') return loadTva();
+  if (curReport === 'ws') return loadWs();
   const d = $('dsel').value; $('msg').textContent = '';
   // Without Cargills: every class rebuilt from that day's B2011 with the Cargills customers left out (view c40_class_no_cargills)
   // Last Week Compare: both dates from B2011 by one rule (c40_class_b2011), because the 30-11 C40 class summary was
@@ -388,9 +391,12 @@ function render() {
   document.body.classList.toggle('trend', curReport === 'trend');
   document.body.classList.toggle('rtn', curReport === 'rtn');
   document.body.classList.toggle('tva', curReport === 'tva');
+  document.body.classList.toggle('ws', curReport === 'ws');
+  if (curReport !== 'ws' && curReport !== 'trend') $('ttip').hidden = true;
   if (curReport === 'trend') return renderTrend();
   if (curReport === 'rtn') return renderRtn();
   if (curReport === 'tva') return renderTva();
+  if (curReport === 'ws') return renderWs();
   const showCur = $('oCur').checked, mcc = $('oMcc').checked, subs = $('oSub').checked, heat = $('oHeat').checked;
   const cols = BANDS.filter(b => showCur || b[0] !== 'cur');
   const key = s => s.toUpperCase();
@@ -814,6 +820,118 @@ async function apiPost(path, body) {
   return r.json();
 }
 const tvLabel = w => `Tue ${fmtD(w.w)} – Mon ${fmtD(weekEnd(w.w))}${w.live ? '' : ' · as published'}`;
+// one week's values per "ord|band": {erp, tg, ach}; shared by Target vs Achieved and Week Summary
+function tvVals(W, rows, nc) {
+  const num = v => v == null || v === '' ? null : Number(v), V = new Map();
+  rows.forEach(r => {
+    let erp = num(r.erp), tg = num(r.target), ach = num(r.achieved) || 0, ratio = null;
+    if (W.live && nc) { const e2 = erp == null ? null : erp - (num(r.erp_cargills) || 0); ratio = erp ? e2 / erp : null; erp = e2; ach = num(r.achieved_no_cargills) || 0; }
+    V.set(r.ord + '|' + r.band, {erp, tg, ach, ratio});
+  });
+  // without Cargills (live weeks): target x the line's ERP share without Cargills (Oshan: target reduced in the ERP ratio);
+  // MT / Horeca rows use their main row's share. Draft until the operations confirm targets without Cargills.
+  if (W.live && nc) TVL.forEach(l => TVB.forEach(([b]) => { const v = V.get(l.ord + '|' + b); if (!v || v.tg == null) return;
+    const p = V.get((l.parent || l.ord) + '|' + b); v.tg = Math.round(v.tg * (p && p.ratio != null ? p.ratio : 1)); }));
+  return V;
+}
+// bands a line uses that week (sub-rows follow their main row); published weeks had 61-90 / 91-120 / Over 120 only
+const tvBands = (W, l) => W.live ? (l.parent ? (TVL.find(x => x.ord === l.parent) || l).bands : l.bands) : ['61-90', '91-120', 'over120'];
+
+// ---------- Week Summary report (one row per week; was tab "Week Summary" of the sheet) ----------
+// Per week, main lines only (MT / Horeca rows are inside their main row): ERP per band, Target, Achieved, Achieved %;
+// "with a target" = cells (line x band) that have a target; collected without a target = the rest; operations that
+// collected money but have no target in any band (same rules as the sheet's Week Summary formulas).
+let WSD = null;
+async function loadWs() {
+  $('msg').textContent = '';
+  try {
+    if (!TVL) TVL = await api('/rest/v1/c40_week_lines?select=ord,line,parent,bands&order=ord');
+    const nc = $('oNoCg').checked;
+    const [a, h] = await Promise.all([
+      api(`/rest/v1/c40_week_tva?week_start=gte.${TV_CUT}&select=week_start,ord,band,erp,erp_cargills,target,achieved,achieved_no_cargills,through,erp_as_of`),
+      api(`/rest/v1/c40_week_sheet_history?variant=eq.${nc ? 'no_cargills' : 'all'}&week_start=lt.${TV_CUT}&select=week_start,week_label,ord,band,erp,target,achieved`)]);
+    const g = new Map(), add = (r, W) => { if (!g.has(W.w)) g.set(W.w, {W, rows: []}); g.get(W.w).rows.push(r); };
+    a.forEach(r => add(r, {w: r.week_start, live: true}));
+    h.forEach(r => add(r, {w: r.week_start, live: false, label: r.week_label}));
+    WSD = [...g.values()].sort((x, y) => y.W.w.localeCompare(x.W.w));
+  } catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
+  render();
+}
+function wsAgg(W, rows, nc) {
+  const V = tvVals(W, rows, nc), o = {erp: {}, erpT: 0, tg: 0, ach: 0, achT: 0, noT: [], noTRs: 0,
+    through: rows.reduce((m, r) => r.through && r.through > m ? r.through : m, ''), asOf: (rows.find(r => r.erp_as_of) || {}).erp_as_of};
+  TVL.filter(l => !l.parent).forEach(l => { let lt = 0, la = 0;
+    tvBands(W, l).forEach(b => { const v = V.get(l.ord + '|' + b); if (!v) return;
+      o.erp[b] = (o.erp[b] || 0) + (v.erp || 0); o.erpT += v.erp || 0; o.tg += v.tg || 0; o.ach += v.ach || 0;
+      if (v.tg > 0) o.achT += v.ach; lt += v.tg || 0; la += v.ach || 0; });
+    if (!(lt > 0) && la > 0.5) { o.noT.push(l.line); o.noTRs += la; } });
+  o.noTgt = o.ach - o.achT; return o;
+}
+function renderWs() {
+  if (!WSD || !TVL) { $('board').innerHTML = '<div class="ttl"><div class="t1">WEEK SUMMARY</div><div class="t3">Loading…</div></div>'; fit(); return; }
+  const nc = $('oNoCg').checked, L = WSD.map(x => ({...x, a: wsAgg(x.W, x.rows, nc)}));
+  const used = TVB.filter(([b]) => L.some(x => x.a.erp[b] != null));
+  const pc = (a, t) => t > 0 ? a / t * 100 : null, pcTxt = p => p == null ? '' : p.toFixed(0) + '%';
+  const pcCls = p => p == null ? ' z' : p >= 100 ? ' dn' : p < 50 ? ' up' : '';
+  const mc = (key, v) => v == null ? '<td class="n z"></td>' : `<td class="n${Math.abs(v) < 0.5 ? ' z' : ''}${CS.has('#ws|' + key) ? ' cs' : ''}" data-cell="#ws|${key}" data-v="${v}">${money(v)}</td>`;
+  const wl = x => x.W.live ? `Tue ${fmtD(x.W.w).slice(0, 5)} – Mon ${fmtD(weekEnd(x.W.w)).slice(0, 5)} ${x.W.w.slice(0, 4)}` : esc(x.W.label) + ' <small style="color:var(--mute)">as published</small>';
+  const body = L.map(x => { const a = x.a, p1 = pc(a.ach, a.tg), p2 = pc(a.achT, a.tg);
+    return `<tr><td class="c" style="white-space:nowrap">${wl(x)}${x.W.live && a.through ? `<br><small style="color:var(--mute);font-weight:400">collections up to ${fmtD(a.through)}</small>` : ''}</td>` +
+      used.map(([b], i) => mc(x.W.w + '|e|' + b, a.erp[b] == null ? null : a.erp[b]).replace('<td class="n', i ? '<td class="n' : '<td class="n bl')).join('') +
+      mc(x.W.w + '|eT', a.erpT).replace('<td class="n', '<td class="n bl') + mc(x.W.w + '|tg', a.tg || null).replace('<td class="n', '<td class="n bl') + mc(x.W.w + '|ach', a.ach) +
+      `<td class="n pc${pcCls(p1)}">${pcTxt(p1)}</td>` + mc(x.W.w + '|achT', a.tg ? a.achT : null).replace('<td class="n', '<td class="n bl') + `<td class="n pc${pcCls(p2)}">${pcTxt(p2)}</td>` +
+      mc(x.W.w + '|noT', a.noTgt).replace('<td class="n', '<td class="n bl') + `<td class="n">${a.noT.length}</td><td class="ops">${esc(a.noT.join(', '))}</td></tr>`; }).join('');
+  const table = `<table class="tva ws"><thead><tr><th rowspan="2" style="text-align:left">Week (Tue – Mon)</th><th class="bh bl" colspan="${used.length + 1}">ERP (C40, Monday before the week)</th>
+    <th class="bh bl" colspan="3">All lines</th><th class="bh bl" colspan="2">Cells with a target</th><th class="bh bl" colspan="3">Collected without a target</th></tr>
+    <tr>${used.map(([, n], i) => `<th${i ? '' : ' class="bl"'}>${n}</th>`).join('')}<th class="bl">Total</th><th class="bl">Target</th><th>Achieved</th><th>Ach %</th><th class="bl">Achieved</th><th>Ach %</th><th class="bl">Rs</th><th>No.</th><th style="text-align:left">Operations with no target that collected</th></tr></thead><tbody>${body}</tbody></table>`;
+  // charts: oldest -> newest. 1) Target vs Achieved (Rs, grouped columns); 2) Achieved % of target on cells with a target (line)
+  const C = L.slice().reverse(), n = C.length, W0 = 1100, H0 = 300, l0 = 86, r0 = 20, t0 = 34, b0 = 40, pw = W0 - l0 - r0, ph = H0 - t0 - b0, slot = pw / Math.max(n, 1);
+  const mx = Math.max(1, ...C.map(x => Math.max(x.a.tg, x.a.ach))), st = niceStep(mx / 5), top = Math.ceil(mx / st) * st, Y = v => t0 + ph - v / top * ph;
+  let g1 = `<text class="lbl" x="${l0}" y="18">Target vs Achieved by week (Rs)</text>`;
+  for (let v = 0; v <= top + 1; v += st) g1 += `<line class="${v ? 'gl' : 'ax'}" x1="${l0}" x2="${l0 + pw}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${l0 - 8}" y="${Y(v) + 4}" text-anchor="end">${shortTxt(v)}</text>`;
+  const bw = Math.min(46, slot * 0.32);
+  C.forEach((x, i) => { const cx = l0 + slot * (i + 0.5), a = x.a, tip = `${esc(x.W.live ? 'Tue ' + fmtD(x.W.w) : x.W.label)}|Target Rs ${money(a.tg)}|Achieved Rs ${money(a.ach)}|Ach % ${pcTxt(pc(a.ach, a.tg)) || '-'}`;
+    [[a.tg, 'var(--s1)', -1], [a.ach, 'var(--s2)', 1]].forEach(([v, c, sd]) => { if (!(v > 0)) return; const y = Y(v), h = Math.max(0, t0 + ph - y);
+      g1 += `<path class="seg" data-tip="${tip}" d="M${cx + (sd < 0 ? -bw - 1 : 1)} ${t0 + ph}v${-Math.max(0, h - 4)}q0 -4 4 -4h${bw - 8}q4 0 4 4v${Math.max(0, h - 4)}z" fill="${c}"/>`; });
+    g1 += `<text x="${cx}" y="${t0 + ph + 18}" text-anchor="middle">${x.W.live ? fmtD(x.W.w).slice(0, 5) : esc(x.W.label.slice(8, 10) + '-' + x.W.label.slice(5, 7))}</text>`; });
+  const P = C.map(x => pc(x.a.achT, x.a.tg)), pm = Math.max(100, ...P.filter(v => v != null)), ps = pm > 200 ? 50 : 25, ptop = Math.ceil(pm / ps) * ps, Y2 = v => t0 + ph - v / ptop * ph;
+  let g2 = `<text class="lbl" x="${l0}" y="18">Achieved % of target · cells with a target</text>`;
+  for (let v = 0; v <= ptop; v += ps) g2 += `<line class="${v ? 'gl' : 'ax'}" x1="${l0}" x2="${l0 + pw}" y1="${Y2(v)}" y2="${Y2(v)}"/><text x="${l0 - 8}" y="${Y2(v) + 4}" text-anchor="end">${v}%</text>`;
+  g2 += `<line x1="${l0}" x2="${l0 + pw}" y1="${Y2(100)}" y2="${Y2(100)}" stroke="var(--s3)" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${l0 + pw}" y="${Y2(100) - 5}" text-anchor="end">100% = target</text>`;
+  const pts = C.map((x, i) => [l0 + slot * (i + 0.5), P[i], x]).filter(q => q[1] != null);
+  if (pts.length > 1) g2 += `<path d="${pts.map((q, i) => (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + Y2(q[1]).toFixed(1)).join(' ')}" fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round"/>`;
+  pts.forEach(q => { g2 += `<circle class="seg" data-tip="${esc(q[2].W.live ? 'Tue ' + fmtD(q[2].W.w) : q[2].W.label)}|Achieved Rs ${money(q[2].a.achT)}|Target Rs ${money(q[2].a.tg)}|Ach % ${q[1].toFixed(1)}%" cx="${q[0]}" cy="${Y2(q[1])}" r="5" fill="var(--s1)" stroke="var(--card)" stroke-width="2"/><text class="lbl" x="${q[0]}" y="${Y2(q[1]) - 10}" text-anchor="middle">${q[1].toFixed(0)}%</text>`; });
+  C.forEach((x, i) => { g2 += `<text x="${l0 + slot * (i + 0.5)}" y="${t0 + ph + 18}" text-anchor="middle">${x.W.live ? fmtD(x.W.w).slice(0, 5) : esc(x.W.label.slice(8, 10) + '-' + x.W.label.slice(5, 7))}</text>`; });
+  const charts = `<div class="tr2"><div class="tpanel"><div class="tlg"><span><i style="background:var(--s1)"></i>Target</span><span><i style="background:var(--s2)"></i>Achieved</span></div><svg class="tc" viewBox="0 0 ${W0} ${H0}" role="img" aria-label="Target vs Achieved by week">${g1}</svg></div>
+    <div class="tpanel"><div class="tlg"><span><i class="ln" style="background:var(--s1)"></i>Achieved % (cells with a target)</span></div><svg class="tc" viewBox="0 0 ${W0} ${H0}" role="img" aria-label="Achieved percent by week">${g2}</svg></div></div>`;
+  const cur = L[0], a = cur.a, p1 = pc(a.ach, a.tg), p2 = pc(a.achT, a.tg);
+  const tiles = !$('oTiles').checked ? '' : `<div class="tiles">
+    <div class="tile"><div class="k">Target · latest week</div><div class="v">Rs ${money(a.tg)}</div><div class="p">${cur.W.live ? 'Tue ' + fmtD(cur.W.w) + ' – Mon ' + fmtD(weekEnd(cur.W.w)) : esc(cur.W.label)}</div></div>
+    <div class="tile" style="--c:#2e7d32"><div class="k">Achieved · all lines</div><div class="v">Rs ${money(a.ach)}</div><div class="p">${p1 == null ? 'no target' : p1.toFixed(1) + '% of target'}${a.through ? ' · up to ' + fmtD(a.through) : ''}</div></div>
+    <div class="tile" style="--c:${p2 == null ? '#5a6b7d' : p2 >= 100 ? '#2e7d32' : '#c62828'}"><div class="k">Achieved % · cells with a target</div><div class="v">${p2 == null ? '-' : p2.toFixed(1) + '%'}</div><div class="p">Rs ${money(a.achT)} on targeted cells</div></div>
+    <div class="tile" style="--c:#b26a00"><div class="k">Collected without a target</div><div class="v">Rs ${money(a.noTgt)}</div><div class="p">${a.noT.length} operation${a.noT.length === 1 ? '' : 's'} with no target collected</div></div>
+    <div class="tile" style="--c:#6a4ce2"><div class="k">ERP · latest week</div><div class="v">Rs ${money(a.erpT)}</div><div class="p">${used.map(b => b[1]).join(' + ')}</div></div></div>`;
+  const notes = ['Main lines only (MT / Horeca are inside Modern Trade Colombo / Kandy)', 'Cells with a target = operation × band cells that have a target', 'Weeks before 01-12 as published in the Google Sheet',
+    'From 01-12 bands start at the credit limit (GT / Depot / Ambewela from Over 30, PLT from Over 17), so ERP and Achieved include those bands'];
+  if (nc) notes.unshift('<b>Without Cargills</b>' + (L.some(x => x.W.live) ? ' · live weeks: target × ERP share without Cargills (draft)' : ''));
+  $('board').innerHTML = `
+    <div class="ttl"><div class="t0">Iceman · Main Dashboard</div><div class="t1">WEEK SUMMARY${nc ? ' · WITHOUT CARGILLS' : ''}</div>
+      <div class="t2">Weekly collection on overdue invoices: target vs achieved, week by week</div><div class="t3">${L.length} week${L.length === 1 ? '' : 's'} · newest first</div></div>
+    ${tiles}${table}${charts}
+    <div class="foot"><div></div><div>${notes.join(' · ')} · Source: C40 · IMS</div></div>`;
+  const live = new Map([...$('board').querySelectorAll('td[data-cell]')].map(td => [td.dataset.cell, Number(td.dataset.v)]));
+  [...CS.keys()].forEach(k => { if (live.has(k)) CS.set(k, live.get(k)); else CS.delete(k); });
+  showSum(); fit();
+}
+function niceStep(x) { const p = Math.pow(10, Math.floor(Math.log10(x || 1))), f = x / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; }
+// hover tooltip for Week Summary charts (data-tip = "title|line|line")
+document.addEventListener('mousemove', e => {
+  if (curReport !== 'ws') return;
+  const el = e.target.closest && e.target.closest('#board [data-tip]'), t = $('ttip');
+  if (!el) { t.hidden = true; return; }
+  const p = el.dataset.tip.split('|'); t.innerHTML = `<b>${p[0]}</b>` + p.slice(1).map(s => `<div>${s}</div>`).join('');
+  t.hidden = false; t.style.left = Math.min(e.clientX + 14, innerWidth - t.offsetWidth - 8) + 'px'; t.style.top = (e.clientY + 14) + 'px';
+});
 async function loadTva(force) {
   $('msg').textContent = '';
   try {
@@ -842,18 +960,8 @@ async function loadTva(force) {
 function renderTva() {
   const W = TVW && TVW.find(x => x.w === $('tvWeek').value);
   if (!W || !TVD || !TVL) { $('board').innerHTML = '<div class="ttl"><div class="t1">TARGET VS ACHIEVED</div><div class="t3">Loading…</div></div>'; fit(); return; }
-  const nc = $('oNoCg').checked, num = v => v == null || v === '' ? null : Number(v);
-  const V = new Map();
-  TVD.forEach(r => {
-    let erp = num(r.erp), tg = num(r.target), ach = num(r.achieved) || 0, ratio = null;
-    if (W.live && nc) { const e2 = erp == null ? null : erp - (num(r.erp_cargills) || 0); ratio = erp ? e2 / erp : null; erp = e2; ach = num(r.achieved_no_cargills) || 0; }
-    V.set(r.ord + '|' + r.band, {erp, tg, ach, ratio});
-  });
-  // without Cargills (live weeks): target x the line's ERP share without Cargills (Oshan: target reduced in the ERP ratio);
-  // MT / Horeca rows use their main row's share. Draft until the operations confirm targets without Cargills.
-  if (W.live && nc) TVL.forEach(l => TVB.forEach(([b]) => { const v = V.get(l.ord + '|' + b); if (!v || v.tg == null) return;
-    const p = V.get((l.parent || l.ord) + '|' + b); v.tg = Math.round(v.tg * (p && p.ratio != null ? p.ratio : 1)); }));
-  const bandsOf = l => { const own = l.parent ? (TVL.find(x => x.ord === l.parent) || l).bands : l.bands; return W.live ? own : ['61-90', '91-120', 'over120']; };
+  const nc = $('oNoCg').checked;
+  const V = tvVals(W, TVD, nc), bandsOf = l => tvBands(W, l);
   const used = TVB.filter(([b]) => TVL.some(l => bandsOf(l).includes(b)));
   const mains = TVL.filter(l => !l.parent);
   const tot = {}; used.forEach(([b]) => { tot[b] = {erp: 0, tg: 0, ach: 0}; mains.forEach(l => { const v = V.get(l.ord + '|' + b); if (v && bandsOf(l).includes(b)) { tot[b].erp += v.erp || 0; tot[b].tg += v.tg || 0; tot[b].ach += v.ach || 0; } }); });
@@ -941,7 +1049,7 @@ async function tvEditSave() {
 // ---------- fit + present ----------
 function fit() {
   const b = $('board'), pres = document.body.classList.contains('present');
-  const bw = curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
+  const bw = curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : curReport === 'ws' ? 2300 : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
   b.style.transform = 'none'; b.style.width = bw + 'px';
   const aw = pres ? window.innerWidth : $('stage').clientWidth - 32, ah = pres ? window.innerHeight : Infinity;
   // on a wide screen (projector 16:9) the board is made wider so it fills the screen instead of leaving side bands
@@ -977,7 +1085,8 @@ const REPORTS = [['total', 'All Operation Total', 'C40 ageing summary by class, 
   ['lw', 'Last Week Compare', 'This date vs the same day last week: change by band, Rs and %', 'LW'],
   ['trend', 'Trend Chart', 'Daily trend line + weekly columns by band, per operation', 'TR'],
   ['rtn', 'All Operation RTN Cheque', 'Open returned cheques by operation; click a row for its cheques', 'RC'],
-  ['tva', 'Target vs Achieved', 'Weekly collection target vs achieved by operation and band', 'TA']];
+  ['tva', 'Target vs Achieved', 'Weekly collection target vs achieved by operation and band', 'TA'],
+  ['ws', 'Week Summary', 'One row per week: target, achieved, collected without a target', 'WS']];
 let curReport = REPORTS.some(r => r[0] === store('c40d_report')) ? store('c40d_report') : 'total';
 function listReports() {
   const opNow = curReport === 'trend' ? ($('trOp').value || store('c40d_trOp') || 'ALL') : null;
