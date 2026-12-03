@@ -176,7 +176,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
 @media print{
   @page{size:A4 landscape;margin:8mm}
   body{background:#fff} .bar,#msg,#pbtn{display:none!important} #stage{padding:0}
-  #board{border:0;padding:0;width:auto!important;transform:none!important}
+  #board{border:0;padding:0;width:auto!important;transform:none!important;zoom:var(--pz,1)}
   th,td{font-size:11px!important;padding:3px 6px} .tile .v{font-size:18px} .ttl .t1{font-size:22px} th{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   td,tr{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
@@ -1080,6 +1080,23 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'ArrowRight') step(-1);
 });
 window.addEventListener('resize', fit);
+// Print / PDF (A4 landscape, 8 mm margins = 1062 px): a wide report (Target vs Achieved, Week Summary) is shrunk to the page width so the Total columns are not cut
+window.addEventListener('beforeprint', () => {
+  const b = $('board'), pw = 1062, st = document.createElement('style');
+  // copy of the print rules on a 1062 px stage; zoom is tried, measured and corrected until the board fits
+  st.textContent = `#stage{width:${pw}px!important;padding:0!important} #board{border:0!important;padding:0!important;width:auto!important;transform:none!important;zoom:var(--pz,1)}
+    th,td{font-size:11px!important;padding:3px 6px} .tile .v{font-size:18px} .ttl .t1{font-size:22px}`;   // same selectors as the @media print block
+  document.head.appendChild(st);
+  let z = 1;
+  for (let i = 0; i < 5; i++) {
+    b.style.setProperty('--pz', z.toFixed(4));
+    const L = b.getBoundingClientRect().left, R = Math.max(...[...b.querySelectorAll('table, svg, .tiles')].map(e => e.getBoundingClientRect().right), L) - L;
+    if (R <= pw + 1) break; z *= pw / R;
+  }
+  if (z < 1) z *= 0.98;   // small safety margin for the printer's own rounding
+  st.remove(); b.style.setProperty('--pz', z.toFixed(4)); fit();
+});
+window.addEventListener('afterprint', () => { $('board').style.removeProperty('--pz'); fit(); });
 window.addEventListener('beforeprint', () => { $('board').style.transform = 'none'; $('stage').style.height = ''; });
 window.addEventListener('afterprint', fit);
 // ---------- Reports list (left bar) ----------
