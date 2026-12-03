@@ -112,6 +112,12 @@ table.ttab td.k{text-align:left;font-weight:600} table.ttab i{display:inline-blo
 @media print{#ttip{display:none!important}}
 /* Last Week Compare: change cells (value + %), red = outstanding up, green = down */
 table.lw th.s{font-size:13px;font-weight:600;padding:3px 6px;background:var(--head)}
+/* band focus: clickable band headings and the band bar shown while one band is focused */
+th[data-band]{cursor:zoom-in} th[data-band]:hover{filter:brightness(1.25);text-decoration:underline}
+.bfbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center;margin:6px 0 10px}
+.bfbar button{font:inherit;font-size:14px;padding:4px 12px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);cursor:pointer}
+.bfbar button.on{background:var(--head);color:var(--headink);border-color:var(--head);font-weight:700} .bfbar span{font-size:12px;color:var(--mute);margin-left:8px}
+@media print{.bfbar{display:none}}
 /* Last Week Compare: 4 columns per band = This week | Last week | Difference | % (Oshan, 2026-12-03) */
 table.lw td.g1,table.lw th.g1{border-left:2px solid var(--ink)}
 table.lw td.lwp{color:var(--mute)} table.lw td.chg{font-weight:700} table.lw td.pc{font-size:.92em}
@@ -440,7 +446,9 @@ function render() {
       `<td class="n chg${c}${csc(rk, k + '~')}"${cd(rk, k + '~', d)}>${sg(d)}${money(Math.abs(d))}</td>` +
       `<td class="n chg pc${c}">${p === null ? (now ? 'new' : '') : sp(p) + Math.abs(p).toFixed(1) + '%'}</td>`;
   };
-  const GR = LW ? [...cols, ['o30', 'Over 30'], ['total', 'Total']] : null;
+  const GR0 = LW ? [...cols, ['o30', 'Over 30'], ['total', 'Total']] : null;
+  if (LW) BFL = GR0.map(b => [b[0], b[1]]);
+  const GR = LW && bfOn() ? GR0.filter(b => b[0] === BF.key) : GR0;   // band focus: only the clicked band
   const line = (r, cls) => { const rk = rkey(r);
     const head = `<tr class="${cls}${HL.has(rk) ? ' hl' : ''}" data-k="${esc(rk)}" title="Click: select this operation for the tiles · Right-click a cell: add it to the sum"><td class="c">${esc(r.class)}</td>`;
     if (LW) { const p = pm.get(rk); return head + GR.map(b => (b[0] === 'o30' || b[0] === 'total' ? `<td class="n g1${b[0] === 'total' ? ' tt' : ' o30'}${csc(rk, b[0])}"${b[0] === 'total' ? ` style="--w:${(Number(r.total) / maxT * 100).toFixed(1)}%"` : ''}${cd(rk, b[0], vr(r, b[0]))}>${money(vr(r, b[0]))}</td>` : cell(rk, b[0], r[b[0]]).replace('<td class="n', '<td class="n g1')) + chg(rk, b[0], vr(r, b[0]), vr(p, b[0]), prevDate != null)).join('') + '</tr>'; }
@@ -512,11 +520,11 @@ function render() {
   if (ups.some(x => x.check_ok === false)) notes.push('<b style="color:#c62828">Upload check failed: see _upload log.csv</b>');
 
   $('board').innerHTML = `
-    <div class="ttl"><div class="t0">Iceman · Main Dashboard</div><div class="t1">${LW ? 'ALL OPERATION TOTAL · LAST WEEK COMPARE' : 'ALL OPERATION TOTAL · CUSTOMER AGEING SUMMARY'}${nc ? ' · WITHOUT CARGILLS' : ''}</div>
+    <div class="ttl"><div class="t0">Iceman · Main Dashboard</div><div class="t1">${LW ? 'ALL OPERATION TOTAL · LAST WEEK COMPARE' : 'ALL OPERATION TOTAL · CUSTOMER AGEING SUMMARY'}${nc ? ' · WITHOUT CARGILLS' : ''}${LW && bfOn() ? ' · ' + esc(GR[0][1]).toUpperCase() : ''}</div>
       <div class="t2">${esc(asOf)}${LW && prevDate ? ' · compared with ' + fmtD(prevDate) : ''}</div><div class="t3">${$('wsel').value ? 'Week Tue ' + fmtD($('wsel').value) + ' to Mon ' + fmtD(weekEnd($('wsel').value)) + ' · ' : ''}${ex.length ? 'Export Date and Time ' + ex.join(' / ') : ''}${$('units').value === 'mn' ? ' · figures in Rs Mn' : ''}</div></div>
-    ${tiles}
+    ${LW ? bfBar() : ''}${tiles}
     <table${LW ? ' class="lw"' : ''}><thead>${LW
-      ? `<tr><th rowspan="2">Class</th>${GR.map(b => `<th colspan="4" class="g1${b[0] === 'o30' ? ' o30h' : ''}">${b[1]}</th>`).join('')}</tr><tr>${GR.map(() =>
+      ? `<tr><th rowspan="2">Class</th>${GR.map(b => `<th colspan="4" class="g1${b[0] === 'o30' ? ' o30h' : ''}" data-band="${b[0]}" onclick="bandFocus('${b[0]}')" title="${bfOn() ? 'Click: show all bands again' : 'Click: show only this band, large (Present mode)'}">${b[1]}</th>`).join('')}</tr><tr>${GR.map(() =>
           `<th class="s g1">This week<br>${fmtD($('dsel').value).slice(0, 5)}</th><th class="s">Last week<br>${prevDate ? fmtD(prevDate).slice(0, 5) : '–'}</th><th class="s">Difference</th><th class="s">%</th>`).join('')}</tr>`
       : `<tr><th>Class</th>${cols.map(b => `<th>${b[1]}</th>`).join('')}<th>Total</th></tr>`}</thead><tbody>${body}</tbody></table>
     <div class="foot"><div class="lg"><span><i style="background:var(--ccs)"></i>CCS (Iceman Cold Chain Services)</span><span><i style="background:var(--dis)"></i>DIS (Iceman Distributors)</span>${heat ? '<span><i style="background:var(--a1)"></i>61-90</span><span><i style="background:var(--a2)"></i>91-120</span><span><i style="background:var(--a3)"></i>Over 120</span>' : ''}</div>
@@ -977,38 +985,45 @@ function renderTva() {
   const mains = TVL.filter(l => !l.parent);
   const tot = {}; used.forEach(([b]) => { tot[b] = {erp: 0, tg: 0, ach: 0}; mains.forEach(l => { const v = V.get(l.ord + '|' + b); if (v && bandsOf(l).includes(b)) { tot[b].erp += v.erp || 0; tot[b].tg += v.tg || 0; tot[b].ach += v.ach || 0; } }); });
   const T = {erp: 0, tg: 0, ach: 0}; used.forEach(([b]) => { T.erp += tot[b].erp; T.tg += tot[b].tg; T.ach += tot[b].ach; });
+  // band focus: one band (or the Total group) only; tiles then show that band
+  BFL = [...used.map(([b, n]) => [b, n]), ['T', 'Total']];
+  const foc = bfOn() ? BF.key : null, focName = foc ? BFL.find(x => x[0] === foc)[1] : '';
+  const usedV = foc ? used.filter(([b]) => b === foc) : used, showTot = !foc || foc === 'T', TT = foc && foc !== 'T' ? tot[foc] : T;
   const pct = (a, t) => t > 0 ? a / t * 100 : null;
   const pcCell = (a, t, bl) => { const p = pct(a, t); return `<td class="n pc${bl ? ' bl' : ''}${p == null ? ' z' : p >= 100 ? ' dn' : p < 50 ? ' up' : ''}">${p == null ? '' : p.toFixed(0) + '%'}</td>`; };
   const mc = (key, v, cls) => v == null ? `<td class="n z${cls || ''}"></td>` : `<td class="n${v ? '' : ' z'}${cls || ''}${CS.has('#tv|' + key) ? ' cs' : ''}" data-cell="#tv|${key}" data-v="${v}">${money(v)}</td>`;
   let body = '';
   TVL.forEach(l => {
     const bs = bandsOf(l); let rt = 0, ra = 0;
-    const cells = used.map(([b], i) => {
+    if (foc && foc !== 'T' && !bs.includes(foc)) return;   // focused band: lines that do not use it are left out
+    used.forEach(([b]) => { if (bs.includes(b)) { const v = V.get(l.ord + '|' + b); if (v) { rt += v.tg || 0; ra += v.ach || 0; } } });
+    const cells = usedV.map(([b], i) => {
       if (!bs.includes(b)) return `<td class="na bl"></td><td class="na"></td><td class="na"></td><td class="na"></td>`;
-      const v = V.get(l.ord + '|' + b) || {erp: null, tg: null, ach: 0}; rt += v.tg || 0; ra += v.ach || 0;
+      const v = V.get(l.ord + '|' + b) || {erp: null, tg: null, ach: 0};
       return mc(l.ord + '|' + b + '|e', l.parent ? null : v.erp, ' bl') + mc(l.ord + '|' + b + '|t', v.tg) + mc(l.ord + '|' + b + '|a', v.ach) + pcCell(v.ach, v.tg);
     }).join('');
-    body += `<tr class="${l.parent ? 'subl' : ''}${l.ord === 17 ? ' gap' : ''}"><td class="c">${esc(l.line)}</td>${cells}${mc(l.ord + '|T|t', rt || null, ' bl')}${mc(l.ord + '|T|a', ra)}${pcCell(ra, rt)}</tr>`;
+    body += `<tr class="${l.parent ? 'subl' : ''}${l.ord === 17 && !foc ? ' gap' : ''}"><td class="c">${esc(l.line)}</td>${cells}${showTot ? mc(l.ord + '|T|t', rt || null, ' bl') + mc(l.ord + '|T|a', ra) + pcCell(ra, rt) : ''}</tr>`;
   });
-  body += `<tr class="total"><td>Total</td>${used.map(([b]) => mc('T|' + b + '|e', tot[b].erp, ' bl') + mc('T|' + b + '|t', tot[b].tg) + mc('T|' + b + '|a', tot[b].ach) + pcCell(tot[b].ach, tot[b].tg)).join('')}${mc('T|T|t', T.tg, ' bl')}${mc('T|T|a', T.ach)}${pcCell(T.ach, T.tg)}</tr>`;
-  const table = `<table class="tva"><thead><tr><th rowspan="2" style="text-align:left">Operation</th>${used.map(([, n]) => `<th class="bh bl" colspan="4">${n}</th>`).join('')}<th class="bh bl" colspan="3">Total</th></tr>
-    <tr>${used.map(() => '<th class="bl">ERP</th><th>Target</th><th>Achieved</th><th>Ach %</th>').join('')}<th class="bl">Target</th><th>Achieved</th><th>Ach %</th></tr></thead><tbody>${body}</tbody></table>`;
-  const P = pct(T.ach, T.tg), r0 = TVD.find(r => r.through) || {}, asOf = (TVD.find(r => r.erp_as_of) || {}).erp_as_of;
+  body += `<tr class="total"><td>Total</td>${usedV.map(([b]) => mc('T|' + b + '|e', tot[b].erp, ' bl') + mc('T|' + b + '|t', tot[b].tg) + mc('T|' + b + '|a', tot[b].ach) + pcCell(tot[b].ach, tot[b].tg)).join('')}${showTot ? mc('T|T|t', T.tg, ' bl') + mc('T|T|a', T.ach) + pcCell(T.ach, T.tg) : ''}</tr>`;
+  const bh = (k, n, cs) => `<th class="bh bl" colspan="${cs}" data-band="${k}" onclick="bandFocus('${k}')" title="${foc ? 'Click: show all bands again' : 'Click: show only this band, large (Present mode)'}">${n}</th>`;
+  const table = `<table class="tva"><thead><tr><th rowspan="2" style="text-align:left">Operation</th>${usedV.map(([k, n]) => bh(k, n, 4)).join('')}${showTot ? bh('T', 'Total', 3) : ''}</tr>
+    <tr>${usedV.map(() => '<th class="bl">ERP</th><th>Target</th><th>Achieved</th><th>Ach %</th>').join('')}${showTot ? '<th class="bl">Target</th><th>Achieved</th><th>Ach %</th>' : ''}</tr></thead><tbody>${body}</tbody></table>`;
+  const P = pct(TT.ach, TT.tg), r0 = TVD.find(r => r.through) || {}, asOf = (TVD.find(r => r.erp_as_of) || {}).erp_as_of;
   const tiles = !$('oTiles').checked ? '' : `<div class="tiles">
-    <div class="tile"><div class="k">Target</div><div class="v">Rs ${money(T.tg)}</div><div class="p">all bands, all operations</div></div>
-    <div class="tile" style="--c:#2e7d32"><div class="k">Achieved</div><div class="v">Rs ${money(T.ach)}</div><div class="p">${W.live ? 'cash collected' + (r0.through ? ' up to ' + fmtD(r0.through) : '') : 'as published'}</div></div>
-    <div class="tile" style="--c:${P == null ? '#5a6b7d' : P >= 100 ? '#2e7d32' : '#c62828'}"><div class="k">Achieved % of target</div><div class="v">${P == null ? '-' : P.toFixed(1) + '%'}</div><div class="p">${T.tg ? 'gap Rs ' + money(Math.max(0, T.tg - T.ach)) : 'no target set'}</div></div>
-    <div class="tile" style="--c:#b26a00"><div class="k">ERP in these bands</div><div class="v">Rs ${money(T.erp)}</div><div class="p">${W.live && asOf ? 'C40 as at ' + fmtD(asOf) : 'Monday before the week'}</div></div>
-    <div class="tile" style="--c:#6a4ce2"><div class="k">Achieved % of ERP</div><div class="v">${T.erp ? (T.ach / T.erp * 100).toFixed(1) + '%' : '-'}</div><div class="p">share of the overdue collected</div></div></div>`;
+    <div class="tile"><div class="k">Target</div><div class="v">Rs ${money(TT.tg)}</div><div class="p">${foc && foc !== 'T' ? esc(focName) + ' band' : 'all bands'}, all operations</div></div>
+    <div class="tile" style="--c:#2e7d32"><div class="k">Achieved</div><div class="v">Rs ${money(TT.ach)}</div><div class="p">${W.live ? 'cash collected' + (r0.through ? ' up to ' + fmtD(r0.through) : '') : 'as published'}</div></div>
+    <div class="tile" style="--c:${P == null ? '#5a6b7d' : P >= 100 ? '#2e7d32' : '#c62828'}"><div class="k">Achieved % of target</div><div class="v">${P == null ? '-' : P.toFixed(1) + '%'}</div><div class="p">${TT.tg ? 'gap Rs ' + money(Math.max(0, TT.tg - TT.ach)) : 'no target set'}</div></div>
+    <div class="tile" style="--c:#b26a00"><div class="k">ERP in ${foc && foc !== 'T' ? 'this band' : 'these bands'}</div><div class="v">Rs ${money(TT.erp)}</div><div class="p">${W.live && asOf ? 'C40 as at ' + fmtD(asOf) : 'Monday before the week'}</div></div>
+    <div class="tile" style="--c:#6a4ce2"><div class="k">Achieved % of ERP</div><div class="v">${TT.erp ? (TT.ach / TT.erp * 100).toFixed(1) + '%' : '-'}</div><div class="p">share of the overdue collected</div></div></div>`;
   const notes = W.live ? ['ERP = C40 B2001 by class of the Monday before the week (18-30: that Monday\'s B2011)', 'Achieved = cash collected Tue to Mon on invoices in the band at that Monday (Journal / Cheque out)',
       'Bands start at the credit limit: GT / Depot / Ambewela from Over 30, PLT from Over 17'] : ['As published in the Google Sheet (method of that time)'];
   if (W.live && nc) notes.unshift('<b>Without Cargills</b> · target = target × ERP share without Cargills (draft)'); else if (nc) notes.unshift('<b>Without Cargills</b>');
   const hn = !W.live && (TVD.find(r => r.note) || {}).note;
   $('board').innerHTML = `
-    <div class="ttl"><div class="t0">Iceman · Main Dashboard</div><div class="t1">TARGET VS ACHIEVED${nc ? ' · WITHOUT CARGILLS' : ''}</div>
+    <div class="ttl"><div class="t0">Iceman · Main Dashboard</div><div class="t1">TARGET VS ACHIEVED${nc ? ' · WITHOUT CARGILLS' : ''}${foc ? ' · ' + esc(focName).toUpperCase() : ''}</div>
       <div class="t2">Week ${esc(W.live ? tvLabel(W) : W.label)}</div>
       <div class="t3">Weekly collection on overdue invoices, by operation and band${W.live && r0.through ? ' · collections up to ' + fmtD(r0.through) : ''}</div></div>
-    ${tiles}${table}
+    ${bfBar()}${tiles}${table}
     ${hn ? `<div class="foot"><div>${esc(hn)}</div></div>` : ''}
     <div class="foot"><div class="lg"><span><i style="background:repeating-linear-gradient(135deg,transparent 0 3px,var(--line) 3px 5px)"></i>band not used for that operation</span></div><div>${notes.join(' · ')} · Source: C40 · IMS</div></div>`;
   const live = new Map([...$('board').querySelectorAll('td[data-cell]')].map(td => [td.dataset.cell, Number(td.dataset.v)]));
@@ -1060,7 +1075,7 @@ async function tvEditSave() {
 // ---------- fit + present ----------
 function fit() {
   const b = $('board'), pres = document.body.classList.contains('present');
-  const bw = curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : curReport === 'ws' ? 2300 : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
+  const bw = bfOn() ? 1600 : curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : curReport === 'ws' ? 2300 : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
   b.style.transform = 'none'; b.style.width = bw + 'px';
   // a wide table (Present mode uses larger fonts) can be wider than the board: widen the board to the content so nothing is cut
   const cw = Math.max(...[...b.querySelectorAll('table, svg, .tiles')].map(e => e.scrollWidth + 44), 0);
@@ -1075,6 +1090,7 @@ function fit() {
   $('stage').style.height = pres ? '' : (H * s + 40) + 'px';
 }
 function present(on) {
+  if (!on && BF) { BF = null; render(); }   // leaving Present mode shows all bands again
   document.body.classList.toggle('present', on); document.body.classList.remove('bar-show'); side(false);
   if (on && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
   if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -1085,11 +1101,22 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 document.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.key === 'p' || e.key === 'P' || e.key === 'F5') { e.preventDefault(); present(!document.body.classList.contains('present')); }
-  else if (e.key === 'Escape') { if (!$('tvForm').hidden) $('tvForm').hidden = true; else if (document.body.classList.contains('side-open')) side(false); else if (CS.size) clearCells(); else present(false); }
+  else if (e.key === 'Escape') { if (!$('tvForm').hidden) $('tvForm').hidden = true; else if (document.body.classList.contains('side-open')) side(false); else if (CS.size) clearCells(); else if (bfOn()) bandAll(); else present(false); }
   else if (e.key === 'r' || e.key === 'R') side(!document.body.classList.contains('side-open'));
-  else if (e.key === 'ArrowLeft') step(1);
-  else if (e.key === 'ArrowRight') step(-1);
+  else if (e.key === 'ArrowLeft') { if (bfOn()) bandMove(-1); else step(1); }
+  else if (e.key === 'ArrowRight') { if (bfOn()) bandMove(1); else step(-1); }
 });
+// ---------- band focus (Last Week Compare, Target vs Achieved): click a band heading = only that band, large, in Present mode ----------
+let BF = null, BFL = [];   // BF = {rep, key}; BFL = [[key, name]] of the bands the report can focus (set by its render)
+const bfOn = () => !!(BF && BF.rep === curReport && BFL.some(b => b[0] === BF.key));
+function bandFocus(key) {
+  if (bfOn() && BF.key === key) { BF = null; render(); return; }   // click the same heading again = all bands
+  BF = {rep: curReport, key}; render();
+  if (!document.body.classList.contains('present')) present(true);
+}
+function bandMove(k) { const i = BFL.findIndex(b => b[0] === BF.key), j = (i + k + BFL.length) % BFL.length; BF = {rep: curReport, key: BFL[j][0]}; render(); }
+function bandAll() { BF = null; render(); }
+const bfBar = () => !bfOn() ? '' : `<div class="bfbar">${BFL.map(([k, n]) => `<button class="${k === BF.key ? 'on' : ''}" onclick="bandFocus('${k}')">${esc(n)}</button>`).join('')}<button onclick="bandAll()">All bands</button><span>← → next band · Esc = leave Present mode</span></div>`;
 window.addEventListener('resize', fit);
 
 // ---------- CSV download: every table on the board (as shown, with the same filters), plus extra sections a report adds ----------
