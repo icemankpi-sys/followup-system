@@ -107,14 +107,14 @@ body.tva #wsel,body.tva #dsel,body.tva .stp,body.tva label:has(#oCur),body.tva l
 body.ws #wsel,body.ws #dsel,body.ws .stp,body.ws label:has(#oCur),body.ws label:has(#oMcc),body.ws label:has(#oSub),body.ws label:has(#oHeat){display:none}
 table.ws td.ops{white-space:normal;font-size:14px;min-width:360px;color:var(--mute)} table.ws td.c{border-left:0}
 body:not(.rep) #rpCtl{display:none} #rpCtl{display:inline-flex;gap:6px}
-table.rpt tr.rpo td{background:var(--head);color:#fff;font-weight:700} table.rpt tr.rpo td.n{color:#fff} table.rpt tr.rpo td.c{cursor:pointer;user-select:none}
+table.rpt tr.rpo td{color:var(--ink);font-weight:700;border-top:2px solid var(--line)} table.rpt tr.rpo td.c{color:var(--head);cursor:pointer;user-select:none;white-space:nowrap} table.rpt tr.rpo:hover td.c{text-decoration:underline}
 body:not(.rpf) #rpBack, body.rpf #rpCtl .rpAllB{display:none}
 .rpBackB{position:absolute;left:0;top:4px;padding:8px 16px;font-size:15px;font-weight:700;border-radius:8px;border:1px solid var(--head);background:var(--card);color:var(--head);cursor:pointer}
 .rpBackB:hover{background:var(--head);color:#fff} @media print{.rpBackB,.rptmB{display:none}}
 .rptmB{float:right;display:flex;gap:6px} .rptm{padding:3px 12px;border:1px solid var(--line);border-radius:12px;font-size:13px;cursor:pointer;color:var(--mute)} .rptm.on{background:var(--head);border-color:var(--head);color:#fff;font-weight:700}
 .rptr .tlg{font-size:14px;gap:10px 20px}
-table.rpt .rpgo{float:right;margin-left:14px;padding:1px 9px;border:1px solid rgba(255,255,255,.7);border-radius:10px;font-size:.8em;font-weight:600;cursor:pointer}
-table.rpt .rpgo:hover{background:#fff;color:var(--head)}
+table.rpt .rpgo{display:inline-block;margin-left:12px;padding:0 9px;border:1px solid var(--head);border-radius:10px;font-size:.75em;font-weight:600;color:var(--head);cursor:pointer;vertical-align:1px;opacity:.75}
+table.rpt .rpgo:hover{background:var(--head);color:#fff;opacity:1}
 body.rpf #board table.rpt{font-size:1.18em} body.rpf #board table.rpt tr.rpo td{font-size:1.08em}
 table.rpt tr.rpr td.c{padding-left:22px;cursor:pointer} table.rpt tr.rpr td.c:hover{text-decoration:underline}
 table.rpt tr.rpc td{font-size:.86em;color:var(--mute)} table.rpt tr.rpc td.c{padding-left:44px;font-weight:400}
