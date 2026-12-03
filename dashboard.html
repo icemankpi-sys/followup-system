@@ -84,6 +84,23 @@ table.drt tr.rx td{background:var(--tot)} table.drt .tw{display:inline-block;wid
 body.present.drill #stage{overflow-y:auto;overflow-x:hidden}
 .drmore{text-align:center;padding:10px;font-size:15px;color:var(--mute)} .drmore button{font:inherit;font-size:14px;padding:5px 12px;margin-left:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);cursor:pointer}
 @media print{.drmore button{display:none}}
+/* v7.12 Over 60 Follow-up report */
+body.o60 label:has(#oCur),body.o60 label:has(#oSub){display:none} body.o60 .foot .lg{flex:none;white-space:nowrap}
+table.o6t td.lwp{color:var(--mute)} table.o6t td.chg{font-weight:700} table.o6t td.pc{font-size:.92em}
+table.o6t td.dnv{background:#e8f5e9} table.o6t td.n7c{background:#ede7f6} table.o6t td.b{font-weight:700}
+:root[data-theme="dark"] table.o6t td.dnv{background:#17361f} :root[data-theme="dark"] table.o6t td.n7c{background:#2a2245}
+table.o6t th[data-o6s],table.o6t th[data-o6cs]{cursor:pointer} table.o6t th[data-o6s]:hover,table.o6t th[data-o6cs]:hover{filter:brightness(1.25)}
+table.o6t th.on{box-shadow:inset 0 -4px 0 #f9a825} table.o6t th{white-space:normal;line-height:1.15}
+table.o6t tbody tr[data-o6k],table.o6t tbody tr[data-o6c],table.o6t tbody tr[data-o6u]{cursor:pointer}
+table.o6t tbody tr[data-o6k]:hover td,table.o6t tbody tr[data-o6c]:hover td,table.o6t tbody tr[data-o6u]:hover td{filter:brightness(.96)}
+table.o6t td.spk{padding:2px 6px} table.o6t td.cu{text-align:left;font-weight:600} table.o6t td.rk{color:var(--mute);text-align:right}
+table.bdt tr.clr td{color:var(--mute);font-style:italic}
+.o6flow{display:flex;align-items:stretch;justify-content:center;gap:10px;margin:4px 0 6px;flex-wrap:wrap}
+.o6flow>div{border:1px solid var(--line);border-radius:8px;padding:8px 16px;min-width:210px;text-align:center;border-top:4px solid var(--mute)}
+.o6flow>div.g{border-top-color:#2e7d32} .o6flow>div.r{border-top-color:#d84315} .o6flow>div.t{border-top-color:#ef6c00;background:var(--tot)}
+.o6flow span{display:block;font-size:14px;color:var(--mute);font-weight:600} .o6flow b{display:block;font-size:24px;white-space:nowrap} .o6flow small{display:block;font-size:13px;color:var(--mute)}
+.o6flow small.up{color:#c62828;font-weight:700} .o6flow small.dn{color:#2e7d32;font-weight:700}
+.o6flow i{align-self:center;font-style:normal;font-size:28px;font-weight:700;color:var(--mute)}
 /* Target vs Achieved report (weekly; was the Google Sheet "Outstanding Target vs Achived") */
 body.tva #wsel,body.tva #dsel,body.tva .stp,body.tva label:has(#oCur),body.tva label:has(#oMcc),body.tva label:has(#oSub){display:none}
 body.ws #wsel,body.ws #dsel,body.ws .stp,body.ws label:has(#oCur),body.ws label:has(#oMcc),body.ws label:has(#oSub),body.ws label:has(#oHeat){display:none}
@@ -376,6 +393,7 @@ async function load() {
   if (curReport === 'rtn') return loadRtn();
   if (curReport === 'tva') return loadTva();
   if (curReport === 'ws') return loadWs();
+  if (curReport === 'o60') return loadO6();
   const d = $('dsel').value; $('msg').textContent = '';
   // Without Cargills: every class rebuilt from that day's B2011 with the Cargills customers left out (view c40_class_no_cargills)
   // Last Week Compare: both dates from B2011 by one rule (c40_class_b2011), because the 30-11 C40 class summary was
@@ -419,13 +437,15 @@ function render() {
   document.body.classList.toggle('rtn', curReport === 'rtn');
   document.body.classList.toggle('tva', curReport === 'tva');
   document.body.classList.toggle('ws', curReport === 'ws');
-  document.body.classList.toggle('drill', !!DR && (curReport === 'total' || curReport === 'lw'));
-  if (curReport !== 'ws' && curReport !== 'trend') $('ttip').hidden = true;
+  document.body.classList.toggle('drill', (!!DR && (curReport === 'total' || curReport === 'lw')) || curReport === 'o60');
+  document.body.classList.toggle('o60', curReport === 'o60');
+  if (curReport !== 'ws' && curReport !== 'trend' && curReport !== 'o60') $('ttip').hidden = true;
   CSVX = null;   // extra CSV sections a report adds (e.g. the trend's daily figures, which are only drawn as charts)
   if (curReport === 'trend') return renderTrend();
   if (curReport === 'rtn') return renderRtn();
   if (curReport === 'tva') return renderTva();
   if (curReport === 'ws') return renderWs();
+  if (curReport === 'o60') return renderO6();
   if (DR) return renderDrill();
   const showCur = $('oCur').checked, mcc = $('oMcc').checked, subs = $('oSub').checked, heat = $('oHeat').checked;
   const cols = BANDS.filter(b => showCur || b[0] !== 'cur');
@@ -955,6 +975,232 @@ document.addEventListener('click', e => {
   if (r) { const c = DRL[+r.dataset.cu]; if (!c) return; if (DRX.has(c.name)) DRX.delete(c.name); else DRX.add(c.name); render(); }
 });
 
+// ---------- Over 60 Follow-up report (v7.12, Oshan 2026-12-03: "Over 60 all operations close follow-up is my main task") ----------
+// One date (its B2011 lines with Days >= 54) vs the same weekday last week (lastWeek()), invoice by invoice:
+//   Over 60 now = lines with Days > 60; Collected / reduced = last week's Over 60 lines that were paid, credited or set off
+//   (last week's Remaining - today's, 0 if gone); Moved into 61+ = today's Over 60 lines that were not Over 60 last week;
+//   Next 7 days = lines at Days 54-60 today (they turn 61+ within a week if not collected).
+// Same rule as the class summary (Remaining > 0, Journal out); C40 counts Days from the invoice date.
+// Trend = Over 60 of the last 30 uploaded days (c40_class_b2011 / c40_class_no_cargills, shared cache with the Trend Chart).
+// Target = this week's 61-90 / 91-120 / Over 120 target vs achieved from c40_week_tva (Target vs Achieved report).
+const O6C = new Map(), O6X = new Set();   // lines per date; opened customers in the operation view
+let O6 = null, O6K = null, O6Q = '', O6SORT = 'o60', O6CS = 'o60', O6N = 30, O6TV = null;
+const o6Key = r => r.company + '|' + r.customer + '|' + r.txn_type + '|' + r.ref_no;
+async function o6Lines(d) {
+  if (!O6C.has(d)) O6C.set(d, await apiAll(`/rest/v1/c40_b2011?report_date=eq.${d}&remaining=gt.0&days=gte.54&txn_type=not.ilike.journal*` +
+    `&select=company,class,customer,txn_type,ref_no,txn_date,due_date,days,amount,remaining&order=company,class,customer,ref_no`));
+  return O6C.get(d);
+}
+async function loadO6() {
+  const d = $('dsel').value; if (!d) return;
+  const i = dates.indexOf(d), pw = lastWeek(d), yd = dates[i + 1] || null, view = trView(), tdates = dates.slice(i, i + 30);
+  $('msg').textContent = 'Loading the Over 60 lines…';
+  try {
+    const need = tdates.filter(x => !TC.has(view + '|' + x));
+    for (let k = 0; k < need.length; k += 6)
+      await Promise.all(need.slice(k, k + 6).map(x => api(`/rest/v1/${view}?report_date=eq.${x}&select=company,class,total,cur,d1_30,d31_60,d61_90,d91_120,over120`).then(r => TC.set(view + '|' + x, r))));
+    const [cur, prv] = await Promise.all([o6Lines(d), pw ? o6Lines(pw) : []]);
+    O6TV = null; const w = weekOf(d);
+    if (w >= TV_CUT) {
+      if (!TVL) TVL = await api('/rest/v1/c40_week_lines?select=ord,line,parent,bands&order=ord');
+      const t = await api(`/rest/v1/c40_week_tva?week_start=eq.${w}&select=ord,band,erp,erp_cargills,target,achieved,achieved_no_cargills,through,erp_as_of`);
+      if (t.length) O6TV = {W: {w, live: true}, rows: t};
+    }
+    O6 = {d, pw, yd, cur, prv, tdates, view};
+  } catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
+  $('msg').textContent = ''; render();
+}
+function o6Open(k, q) { O6K = k; O6Q = q || ''; O6X.clear(); if (q) O6X.add(q); O6N = 30; O6CS = 'o60'; render(); window.scrollTo(0, 0); $('stage').scrollTop = 0; }
+function o6Close() { O6K = null; O6X.clear(); render(); }
+function o6Search(v) { O6Q = v; render(); const i = $('o6q'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }
+function renderO6() {
+  const d = $('dsel').value;
+  if (!O6 || O6.d !== d || O6.view !== trView()) { $('board').innerHTML = '<div class="ttl"><div class="t1">OVER 60 FOLLOW-UP</div><div class="t3">Loading…</div></div>'; fit(); return; }
+  const nc = $('oNoCg').checked, mcc = $('oMcc').checked, heat = $('oHeat').checked;
+  const ok = r => (mcc || !/^MCC\b/i.test(r.class || '')) && (!nc || !CGRX.test(r.customer || ''));
+  const cur = O6.cur.filter(ok), prv = O6.prv.filter(ok), hasPw = !!O6.pw;
+  const pm = new Map(prv.map(r => [o6Key(r), r])), cm = new Map(cur.map(r => [o6Key(r), r]));
+  const band = x => x > 120 ? 'over120' : x > 90 ? 'd91_120' : x > 60 ? 'd61_90' : 'n7';
+  const blank = (company, cls, name) => ({company, cls, name, d61_90: 0, d91_120: 0, over120: 0, o60: 0, n7: 0, n7n: 0, lw: 0, col: 0, inn: 0, n: 0, old: 0, cust: new Set(), lines: []});
+  // per operation (class) and per customer (company|class|customer)
+  const A = new Map(), C = new Map();
+  const get = (M, k, mk) => { if (!M.has(k)) M.set(k, mk()); return M.get(k); };
+  cur.forEach(r => { const k = r.company + '|' + r.class, x = Number(r.days || 0), v = Number(r.remaining), b = band(x);
+    const a = get(A, k, () => blank(r.company, r.class)), c = get(C, k + '|' + r.customer, () => blank(r.company, r.class, r.customer));
+    c.lines.push(r);
+    [a, c].forEach(o => { if (b === 'n7') { o.n7 += v; o.n7n++; return; }
+      o[b] += v; o.o60 += v; o.n++; o.old = Math.max(o.old, x); o.cust.add(r.customer);
+      const p = pm.get(o6Key(r)); if (!p || Number(p.days || 0) <= 60) o.inn += v; }); });
+  prv.forEach(r => { if (Number(r.days || 0) <= 60) return; const k = r.company + '|' + r.class, v = Number(r.remaining), c0 = cm.get(o6Key(r));
+    [get(A, k, () => blank(r.company, r.class)), get(C, k + '|' + r.customer, () => blank(r.company, r.class, r.customer))]
+      .forEach(o => { o.lw += v; o.col += v - (c0 ? Number(c0.remaining) : 0); }); });
+  const sumO = l => { const o = blank('', 'Total'); l.forEach(a => ['d61_90', 'd91_120', 'over120', 'o60', 'n7', 'n7n', 'lw', 'col', 'inn', 'n'].forEach(f => o[f] += a[f]));
+    o.old = Math.max(0, ...l.map(a => a.old)); l.forEach(a => a.cust.forEach(c => o.cust.add(a.company + '|' + c))); return o; };
+  // yesterday (previous upload) and the 30-day trend, from the class views (same B2011 rule)
+  const o60v = r => Number(r.d61_90 || 0) + Number(r.d91_120 || 0) + Number(r.over120 || 0);
+  const vrows = x => (TC.get(O6.view + '|' + x) || []).filter(r => mcc || !/^MCC\b/i.test(r.class || ''));
+  const yMap = new Map(O6.yd ? vrows(O6.yd).map(r => [r.company + '|' + r.class, o60v(r)]) : []);
+  const tds = O6.tdates.slice().reverse();
+  const trendOf = k => tds.map(x => { const r = vrows(x).find(y => k === '*' || y.company + '|' + y.class === k); return k === '*' ? vrows(x).reduce((s, y) => s + o60v(y), 0) : r ? o60v(r) : 0; });
+  const rs = v => Math.round(v).toLocaleString('en-US');
+  const sgn = x => x > 0.5 ? '+' : x < -0.5 ? '−' : '';
+  const dc = x => Math.abs(x) < 0.5 ? ' z' : x > 0 ? ' up' : ' dn';
+  const shade = (k, v) => !heat || v < 0.5 ? '' : k === 'over120' ? ' h3' : k === 'd91_120' ? ' h2' : k === 'd61_90' ? ' h1' : '';
+  const cell = (id, v, cls) => `<td class="n${Math.abs(v) < 0.5 ? ' z' : ''}${cls || ''}${CS.has('#o6|' + id) ? ' cs' : ''}" data-cell="${esc('#o6|' + id)}" data-v="${v}">${money(v)}</td>`;
+  const chg = (id, now, was) => { const x = now - was; return `<td class="n chg${dc(x)}${CS.has('#o6|' + id) ? ' cs' : ''}" data-cell="${esc('#o6|' + id)}" data-v="${x}">${sgn(x)}${money(Math.abs(x))}</td>`; };
+  const pcc = (now, was) => { const x = now - was; return `<td class="n chg pc${dc(x)}">${Math.abs(was) >= 0.5 ? sgn(x * 100 / was) + Math.abs(x / was * 100).toFixed(1) + '%' : now ? 'new' : ''}</td>`; };
+  const spark = vals => { const mx = Math.max(...vals), mn = Math.min(...vals), w = 130, h = 30, n = vals.length;
+    if (n < 2 || mx <= 0) return '<td></td>';
+    const pts = vals.map((v, i) => `${(i / (n - 1) * (w - 6) + 3).toFixed(1)},${(h - 4 - (mx === mn ? 0.5 : (v - mn) / (mx - mn)) * (h - 8)).toFixed(1)}`).join(' ');
+    const up = vals[n - 1] > vals[0];
+    return `<td class="spk"><svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><polyline points="${pts}" fill="none" stroke="${up ? '#c62828' : '#2e7d32'}" stroke-width="2" stroke-linejoin="round"/><circle cx="${pts.split(' ').pop().split(',')[0]}" cy="${pts.split(' ').pop().split(',')[1]}" r="3" fill="${up ? '#c62828' : '#2e7d32'}"/></svg></td>`; };
+  const pwTxt = hasPw ? fmtD(O6.pw).slice(0, 5) : '–', ydTxt = O6.yd ? fmtD(O6.yd).slice(0, 5) : '–';
+  const head = `<div class="ttl"><div class="t0">Iceman · Main Dashboard</div><div class="t1">OVER 60 FOLLOW-UP · ALL OPERATIONS${nc ? ' · WITHOUT CARGILLS' : ''}${O6K ? ' · ' + esc(O6K.split('|')[1]) : ''}</div>
+      <div class="t2">Overdue more than 60 days (from the invoice date) as at ${fmtD(d)} ${day0(d).toLocaleString('en-US', {weekday: 'short'})}${hasPw ? ' · compared with ' + fmtD(O6.pw) + ' (last week)' : ''}</div>
+      <div class="t3">${$('units').value === 'mn' ? 'figures in Rs Mn · invoices in Rs' : 'Rounded to whole rupees'}</div></div>`;
+  const notes = ['Source: C40 B2011 (Open Invoice) lines, Remaining > 0, Journal left out; Days from the invoice date as in C40',
+    'Collected / reduced = last week\'s Over 60 invoices paid, credited or set off since then', 'Moved into 61+ = invoices that crossed 60 days this week',
+    'Next 7 days = invoices at 54-60 days today: they become Over 60 within a week if not collected'];
+  if (nc) notes.unshift('<b>Without Cargills</b>'); if (!mcc) notes.push('MCC Colombo not included');
+  if (!hasPw) notes.unshift('<b style="color:#c62828">No upload in the week before this date: no last-week comparison</b>');
+
+  // ----- one operation: its customers -----
+  if (O6K) {
+    const a = A.get(O6K) || blank(...O6K.split('|'));
+    const q = O6Q.trim().toUpperCase();
+    const all = [...C.values()].filter(c => c.company + '|' + c.cls === O6K && (c.o60 >= 0.5 || c.n7 >= 0.5 || c.lw >= 0.5));
+    const SK = {name: 'Customer', d61_90: '61-90', d91_120: '91-120', over120: 'Over 120', o60: 'Over 60', lw: 'Last week', chg: 'Change', col: 'Collected', inn: 'Moved in', n7: 'Next 7 days', n: 'Invoices', old: 'Oldest (days)'};
+    const val = (c, k) => k === 'chg' ? c.o60 - c.lw : c[k];
+    const L = all.filter(c => !q || c.name.toUpperCase().includes(q)).sort((x, y) => O6CS === 'name' ? x.name.localeCompare(y.name) : (val(y, O6CS) - val(x, O6CS)) || (y.o60 - x.o60));
+    const VIS = q ? L : L.slice(0, O6N), cut = L.length - VIS.length;
+    const th = (k, extra) => `<th data-o6cs="${k}" class="${O6CS === k ? 'on' : ''}"${extra || ''}>${SK[k]}${O6CS === k ? ' ▼' : ''}</th>`;
+    let body = '';
+    VIS.forEach((c, i) => { const id = 'c|' + c.name, open = O6X.has(c.name);
+      body += `<tr data-o6u="${esc(c.name)}"${open ? ' class="rx"' : ''}><td class="rk">${i + 1}</td><td class="cu"><span class="tw">${open ? '▼' : '▶'}</span>${esc(c.name)}</td>` +
+        ['d61_90', 'd91_120', 'over120'].map(b => cell(id + '|' + b, c[b], shade(b, c[b]))).join('') + cell(id + '|o60', c.o60, ' tt') +
+        (hasPw ? cell(id + '|lw', c.lw, ' lwp') + chg(id + '|chg', c.o60, c.lw) + cell(id + '|col', c.col, ' dnv') + cell(id + '|inn', c.inn) : '') +
+        cell(id + '|n7', c.n7, c.n7 >= 0.5 ? ' n7c' : '') + `<td class="n">${c.n}</td><td class="n${shade(band(c.old), c.old)}">${c.old || ''}</td></tr>`;
+      if (open) body += `<tr class="bd"><td colspan="${hasPw ? 13 : 9}"><table class="bdt"><thead><tr><th>Ref No</th><th>Type</th><th>Invoice date</th><th>Due date</th><th>Days</th><th>Band</th><th>Amount</th><th>Remaining</th>${hasPw ? `<th>Remaining ${pwTxt}</th><th>Paid since</th>` : ''}</tr></thead><tbody>` +
+        c.lines.slice().sort((x, y) => Number(y.days) - Number(x.days)).map(r => { const x = Number(r.days || 0), v = Number(r.remaining), p = pm.get(o6Key(r)), b = band(x);
+          return `<tr><td class="l">${esc(r.ref_no || '')}</td><td class="l">${esc(r.txn_type || '')}</td><td>${r.txn_date ? fmtD(String(r.txn_date)) : ''}</td><td>${r.due_date ? fmtD(String(r.due_date)) : ''}</td>` +
+            `<td class="n${shade(b, 1)}">${x}</td><td>${b === 'n7' ? '54-60 (next 7 days)' : SK[b]}</td><td class="n">${rs(Number(r.amount || 0))}</td><td class="n">${rs(v)}</td>` +
+            (hasPw ? `<td class="n${p ? '' : ' z'}">${p ? rs(Number(p.remaining)) : 'not open'}</td><td class="n${p && Number(p.remaining) - v > 0.5 ? ' dn' : ' z'}">${p ? rs(Number(p.remaining) - v) : ''}</td>` : '') + '</tr>'; }).join('') +
+        // last week's Over 60 invoices of this customer that are fully cleared now
+        (hasPw ? prv.filter(r => r.company + '|' + r.class + '|' + r.customer === O6K + '|' + c.name && Number(r.days) > 60 && !cm.has(o6Key(r))).map(r =>
+          `<tr class="clr"><td class="l">${esc(r.ref_no || '')}</td><td class="l">${esc(r.txn_type || '')}</td><td>${r.txn_date ? fmtD(String(r.txn_date)) : ''}</td><td>${r.due_date ? fmtD(String(r.due_date)) : ''}</td><td class="n">${r.days}</td><td>cleared since ${pwTxt}</td><td class="n">${rs(Number(r.amount || 0))}</td><td class="n z">0</td><td class="n">${rs(Number(r.remaining))}</td><td class="n dn">${rs(Number(r.remaining))}</td></tr>`).join('') : '') +
+        '</tbody></table></td></tr>'; });
+    const tr = (label, o, id) => `<tr class="total"><td></td><td>${label}</td>${['d61_90', 'd91_120', 'over120', 'o60'].map(b => cell(id + '|' + b, o[b])).join('')}${hasPw ? cell(id + '|lw', o.lw) + chg(id + '|chg', o.o60, o.lw) + cell(id + '|col', o.col) + cell(id + '|inn', o.inn) : ''}${cell(id + '|n7', o.n7)}<td class="n">${o.n}</td><td class="n">${o.old || ''}</td></tr>`;
+    const tiles = !$('oTiles').checked ? '' : `<div class="tiles">
+      <div class="tile" style="--c:#ef6c00"><div class="k">Over 60 now</div><div class="v">Rs ${money(a.o60)}</div><div class="p">${a.cust.size} customers · ${a.n} invoices</div>${hasPw ? `<div class="lwt${dc(a.o60 - a.lw)}">vs ${pwTxt}: ${sgn(a.o60 - a.lw)}${money(Math.abs(a.o60 - a.lw))}</div>` : ''}</div>
+      <div class="tile" style="--c:#c62828"><div class="k">Over 120</div><div class="v">Rs ${money(a.over120)}</div><div class="p">${a.o60 ? (a.over120 / a.o60 * 100).toFixed(1) : '0.0'}% of Over 60</div></div>
+      <div class="tile" style="--c:#2e7d32"><div class="k">Collected / reduced since ${pwTxt}</div><div class="v">Rs ${money(a.col)}</div><div class="p">${a.lw ? (a.col / a.lw * 100).toFixed(1) + '% of last week\'s Over 60' : '-'}</div></div>
+      <div class="tile" style="--c:#d84315"><div class="k">Moved into 61+ this week</div><div class="v">Rs ${money(a.inn)}</div><div class="p">crossed 60 days since ${pwTxt}</div></div>
+      <div class="tile" style="--c:#6a4ce2"><div class="k">Next 7 days (54-60 days)</div><div class="v">Rs ${money(a.n7)}</div><div class="p">${a.n7n} invoices to collect before they turn 61+</div></div></div>`;
+    $('board').innerHTML = head + `<div class="drbar"><button class="back" onclick="o6Close()" title="Back to all operations (Esc)">← All operations</button>
+      <input id="o6q" placeholder="Search customer…" value="${esc(O6Q)}" oninput="o6Search(this.value)">
+      ${!q && L.length > 30 ? (O6N < 1e9 ? `<button onclick="O6N = 1e9; render()">Show all ${L.length}</button>` : '<button onclick="O6N = 30; render()">Top 30 only</button>') : ''}
+      <span>${L.length} customers with Over 60, last week's Over 60 or invoices at 54-60 days · click a customer for its invoices · click a heading to sort</span></div>
+      ${tiles}
+      ${L.length ? `<table class="drt o6t"><thead><tr><th>#</th>${th('name', ' style="text-align:left"')}${th('d61_90')}${th('d91_120')}${th('over120')}${th('o60')}${hasPw ? th('lw') + th('chg') + th('col') + th('inn') : ''}${th('n7')}${th('n')}${th('old')}</tr></thead>
+        <tbody>${body}${cut ? tr(`Top ${VIS.length} shown`, sumO(VIS), 'top') + tr(`Other ${cut} customers`, sumO(L.slice(VIS.length)), 'oth') : ''}${tr('Total ' + esc(O6K.split('|')[1]), a, 'tot')}</tbody></table>
+        ${cut ? `<div class="drmore">Top ${VIS.length} of ${L.length} customers shown<button onclick="O6N += 30; render()">Show 30 more</button><button onclick="O6N = 1e9; render()">Show all ${L.length}</button></div>` : ''}`
+        : '<div style="text-align:center;padding:30px;color:var(--mute);font-size:18px">No customer matches.</div>'}
+      <div class="foot"><div></div><div>${notes.join(' · ')} · IMS</div></div>`;
+    const live = new Map([...$('board').querySelectorAll('td[data-cell]')].map(td => [td.dataset.cell, Number(td.dataset.v)]));
+    [...CS.keys()].forEach(k => { if (live.has(k)) CS.set(k, live.get(k)); else CS.delete(k); });
+    showSum(); fit(); return;
+  }
+
+  // ----- all operations -----
+  const ops = [...A.values()].filter(a => a.o60 >= 0.5 || a.lw >= 0.5 || a.n7 >= 0.5);
+  const T = sumO(ops), yT = [...yMap.entries()].reduce((s, [k, v]) => s + v, 0);
+  const val = (a, k) => k === 'chg' ? a.o60 - a.lw : k === 'yd' ? a.o60 - (yMap.get(a.company + '|' + a.cls) || 0) : k === 'cu' ? a.cust.size : a[k];
+  const SKo = {cls: 'Operation', d61_90: '61-90', d91_120: '91-120', over120: 'Over 120', o60: 'Over 60', lw: 'Last week', chg: 'Change', col: 'Collected / reduced', inn: 'Moved into 61+', yd: 'vs ' + ydTxt, n7: 'Next 7 days (54-60)', cu: 'Customers', old: 'Oldest (days)'};
+  ops.sort((x, y) => O6SORT === 'cls' ? x.cls.localeCompare(y.cls) : (val(y, O6SORT) - val(x, O6SORT)) || (y.o60 - x.o60));
+  const th = (k, extra) => `<th data-o6s="${k}" class="${O6SORT === k ? 'on' : ''}"${extra || ''}>${SKo[k]}${O6SORT === k ? ' ▼' : ''}</th>`;
+  const row = (a, id, tot) => { const k = a.company + '|' + a.cls, yv = tot ? yT : (yMap.get(k) || 0);
+    return (tot ? `<tr class="total"><td>Total · ${ops.length} operations</td>` : `<tr class="${a.company.toLowerCase()}" data-o6k="${esc(k)}" title="Click: customers of ${esc(a.cls)}"><td class="c dr">${esc(a.cls)} <small style="color:var(--mute);font-weight:400">${a.company}</small><span class="dra">▸</span></td>`) +
+      ['d61_90', 'd91_120', 'over120'].map(b => cell(id + '|' + b, a[b], tot ? '' : shade(b, a[b]))).join('') +
+      `<td class="n tt${CS.has('#o6|' + id + '|o60') ? ' cs' : ''}" style="--w:${tot ? 0 : (a.o60 / Math.max(1, ...ops.map(o => o.o60)) * 100).toFixed(1)}%" data-cell="${esc('#o6|' + id + '|o60')}" data-v="${a.o60}">${money(a.o60)}</td>` +
+      (hasPw ? cell(id + '|lw', a.lw, ' lwp') + chg(id + '|chg', a.o60, a.lw) + pcc(a.o60, a.lw) + cell(id + '|col', a.col, ' dnv') + cell(id + '|inn', a.inn) : '') +
+      (O6.yd ? chg(id + '|yd', a.o60, yv) : '') + cell(id + '|n7', a.n7, a.n7 >= 0.5 ? ' n7c' : '') +
+      `<td class="n">${a.cust.size}</td><td class="n${tot ? '' : shade(band(a.old), a.old)}">${a.old || ''}</td>${spark(trendOf(tot ? '*' : k))}</tr>`; };
+  let body = ops.map((a, i) => row(a, 'op|' + a.company + '|' + a.cls)).join('') + row(T, 'tot', true);
+  const table = `<table class="o6t"><thead><tr>${th('cls', ' style="text-align:left"')}${th('d61_90')}${th('d91_120')}${th('over120')}${th('o60')}${hasPw ? th('lw') + th('chg') + '<th>%</th>' + th('col') + th('inn') : ''}${O6.yd ? th('yd') : ''}${th('n7')}${th('cu')}${th('old')}<th>Over 60 · last ${tds.length} days</th></tr></thead><tbody>${body}</tbody></table>`;
+  // movement strip: last week -> collected -> moved in -> now
+  const other = T.o60 - (T.lw - T.col + T.inn);
+  const flow = !hasPw ? '' : `<div class="o6flow"><div><span>Over 60 on ${fmtD(O6.pw)}</span><b>Rs ${money(T.lw)}</b></div><i>−</i>
+    <div class="g"><span>Collected / reduced</span><b>Rs ${money(T.col)}</b><small>${T.lw ? (T.col / T.lw * 100).toFixed(1) + '% of last week' : ''}</small></div><i>+</i>
+    <div class="r"><span>Moved into 61+</span><b>Rs ${money(T.inn)}</b><small>crossed 60 days this week</small></div>${Math.abs(other) >= 1 ? `<i>${other > 0 ? '+' : '−'}</i><div><span>Other changes</span><b>Rs ${money(Math.abs(other))}</b></div>` : ''}<i>=</i>
+    <div class="t"><span>Over 60 on ${fmtD(d)}</span><b>Rs ${money(T.o60)}</b><small class="${dc(T.o60 - T.lw).trim()}">${sgn(T.o60 - T.lw)}${money(Math.abs(T.o60 - T.lw))} (${T.lw ? sgn(T.o60 - T.lw) + Math.abs((T.o60 - T.lw) / T.lw * 100).toFixed(1) : '0.0'}%)</small></div></div>`;
+  const tiles = !$('oTiles').checked ? '' : `<div class="tiles">
+    <div class="tile" style="--c:#ef6c00"><div class="k">Over 60 · all operations</div><div class="v">Rs ${money(T.o60)}</div><div class="p">${T.cust.size} customers · ${T.n} invoices</div>${hasPw ? `<div class="lwt${dc(T.o60 - T.lw)}">vs ${pwTxt}: ${sgn(T.o60 - T.lw)}${money(Math.abs(T.o60 - T.lw))}${O6.yd ? ` · vs ${ydTxt}: ${sgn(T.o60 - yT)}${money(Math.abs(T.o60 - yT))}` : ''}</div>` : ''}</div>
+    <div class="tile" style="--c:#d84315"><div class="k">Over 90</div><div class="v">Rs ${money(T.d91_120 + T.over120)}</div><div class="p">${T.o60 ? ((T.d91_120 + T.over120) / T.o60 * 100).toFixed(1) : '0.0'}% of Over 60</div></div>
+    <div class="tile" style="--c:#c62828"><div class="k">Over 120</div><div class="v">Rs ${money(T.over120)}</div><div class="p">${T.o60 ? (T.over120 / T.o60 * 100).toFixed(1) : '0.0'}% of Over 60</div></div>
+    <div class="tile" style="--c:#2e7d32"><div class="k">Collected / reduced since ${pwTxt}</div><div class="v">Rs ${money(T.col)}</div><div class="p">${T.lw ? (T.col / T.lw * 100).toFixed(1) + '% of last week\'s Over 60' : 'no last week'}</div></div>
+    <div class="tile" style="--c:#6a4ce2"><div class="k">Next 7 days (54-60 days)</div><div class="v">Rs ${money(T.n7)}</div><div class="p">${T.n7n} invoices turn 61+ within a week</div></div></div>`;
+  // top 20 customers by Over 60 (all operations)
+  const top = [...C.values()].filter(c => c.o60 >= 0.5).sort((x, y) => y.o60 - x.o60).slice(0, 20);
+  const topT = `<div class="rtnh"><h3>Top 20 customers by Over 60 <small style="font-weight:400;color:var(--mute);font-size:14px">· ${top.length && T.o60 ? (sumO(top).o60 / T.o60 * 100).toFixed(1) + '% of all Over 60' : ''} · click a customer for its invoices</small></h3><div></div></div>
+    <table class="o6t ttab"><thead><tr><th>#</th><th style="text-align:left">Customer</th><th style="text-align:left">Operation</th><th>61-90</th><th>91-120</th><th>Over 120</th><th>Over 60</th>${hasPw ? '<th>Last week</th><th>Change</th><th>Collected</th>' : ''}<th>Invoices</th><th>Oldest (days)</th></tr></thead><tbody>` +
+    top.map((c, i) => { const id = 'tc|' + c.company + '|' + c.cls + '|' + c.name;
+      return `<tr data-o6c="${esc(c.company + '|' + c.cls + '|' + c.name)}"><td class="rk">${i + 1}</td><td class="cu">${esc(c.name)}</td><td class="l">${esc(c.cls)}</td>${['d61_90', 'd91_120', 'over120'].map(b => cell(id + '|' + b, c[b], shade(b, c[b]))).join('')}${cell(id + '|o60', c.o60, ' b')}` +
+        (hasPw ? cell(id + '|lw', c.lw, ' lwp') + chg(id + '|chg', c.o60, c.lw) + cell(id + '|col', c.col, ' dnv') : '') + `<td class="n">${c.n}</td><td class="n${shade(band(c.old), c.old)}">${c.old}</td></tr>`; }).join('') + '</tbody></table>';
+  // this week's Over 60 target vs achieved (61-90 + 91-120 + Over 120), main lines
+  let tvT = '';
+  if (O6TV && TVL) {
+    const V = tvVals(O6TV.W, O6TV.rows, nc), B6 = ['61-90', '91-120', 'over120'];
+    const ln = TVL.filter(l => !l.parent).map(l => { const o = {line: l.line, erp: 0, tg: 0, ach: 0};
+      B6.forEach(b => { const v = V.get(l.ord + '|' + b); if (v) { o.erp += v.erp || 0; o.tg += v.tg || 0; o.ach += v.ach || 0; } }); return o; }).filter(o => o.erp >= 0.5 || o.tg >= 0.5 || o.ach >= 0.5);
+    const tt = ln.reduce((s, o) => ({erp: s.erp + o.erp, tg: s.tg + o.tg, ach: s.ach + o.ach}), {erp: 0, tg: 0, ach: 0});
+    const pc = (x, t) => t >= 0.5 ? x / t * 100 : null, pcT = p => p == null ? '' : p.toFixed(0) + '%', pcC = p => p == null ? ' z' : p >= 100 ? ' dn' : p < 50 ? ' up' : '';
+    const thr = (O6TV.rows.find(r => r.through) || {}).through;
+    tvT = `<div class="rtnh"><h3>This week's Over 60 target vs achieved <small style="font-weight:400;color:var(--mute);font-size:14px">· week Tue ${fmtD(O6TV.W.w)} – Mon ${fmtD(weekEnd(O6TV.W.w))} · 61-90 + 91-120 + Over 120 bands of the Target vs Achieved report${thr ? ' · collections up to ' + fmtD(thr) : ''}</small></h3><div></div></div>
+      <table class="o6t ttab"><thead><tr><th style="text-align:left">Operation (target line)</th><th>ERP Over 60 (Monday)</th><th>Target</th><th>Achieved</th><th>Ach %</th><th>Gap to target</th></tr></thead><tbody>` +
+      ln.sort((x, y) => y.erp - x.erp).map(o => { const p = pc(o.ach, o.tg), id = 'tv|' + o.line;
+        return `<tr><td class="k">${esc(o.line)}</td>${cell(id + '|e', o.erp)}${o.tg >= 0.5 ? cell(id + '|t', o.tg) : '<td class="n z">no target</td>'}${cell(id + '|a', o.ach)}<td class="n pc${pcC(p)}" style="font-weight:700">${pcT(p)}</td>${o.tg >= 0.5 ? cell(id + '|g', Math.max(0, o.tg - o.ach), o.ach >= o.tg ? ' dn' : ' up') : '<td class="n z"></td>'}</tr>`; }).join('') +
+      `<tr class="total"><td class="k">Total</td>${cell('tv|T|e', tt.erp)}${cell('tv|T|t', tt.tg)}${cell('tv|T|a', tt.ach)}<td class="n pc${pcC(pc(tt.ach, tt.tg))}">${pcT(pc(tt.ach, tt.tg))}</td>${cell('tv|T|g', Math.max(0, tt.tg - tt.ach))}</tr></tbody></table>`;
+  }
+  // daily Over 60 (last 30 uploaded days): stacked columns 61-90 / 91-120 / Over 120
+  const series = tds.map(x => { const o = {d: x, a: 0, b: 0, c: 0}; vrows(x).forEach(r => { o.a += Number(r.d61_90 || 0); o.b += Number(r.d91_120 || 0); o.c += Number(r.over120 || 0); }); o.t = o.a + o.b + o.c; return o; });
+  let chart = '';
+  if (series.length > 1) {
+    const W0 = 1500, H0 = 300, l0 = 80, r0 = 16, t0 = 36, b0 = 40, pw = W0 - l0 - r0, ph = H0 - t0 - b0, slot = pw / series.length;
+    const mx = Math.max(1, ...series.map(s => s.t)), stp = niceStep(mx / 5), topv = Math.ceil(mx / stp) * stp, Y = v => t0 + ph - v / topv * ph;
+    let g = `<text class="lbl" x="${l0}" y="20">Over 60 by day · last ${series.length} uploaded days</text>`;
+    for (let v = 0; v <= topv + 1; v += stp) g += `<line class="${v ? 'gl' : 'ax'}" x1="${l0}" x2="${l0 + pw}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${l0 - 8}" y="${Y(v) + 4}" text-anchor="end">${shortTxt(v)}</text>`;
+    const bw = Math.max(6, Math.min(34, slot * 0.62));
+    series.forEach((s, i) => { const cx = l0 + slot * (i + 0.5); let y0 = t0 + ph;
+      const tip = `${fmtD(s.d)} ${day0(s.d).toLocaleString('en-US', {weekday: 'short'})}|Over 60 Rs ${rs(s.t)}|61-90 Rs ${rs(s.a)}|91-120 Rs ${rs(s.b)}|Over 120 Rs ${rs(s.c)}`;
+      [[s.a, 'var(--b2)'], [s.b, 'var(--b4)'], [s.c, '#c62828']].forEach(([v, col]) => { const h = v / topv * ph; if (h > 0) g += `<rect class="seg" data-tip="${tip}" x="${cx - bw / 2}" y="${y0 - h}" width="${bw}" height="${h}" fill="${col}"/>`; y0 -= h; });
+      if (i === series.length - 1 || i === 0 || series.length <= 16 || i % Math.ceil(series.length / 12) === 0) g += `<text x="${cx}" y="${t0 + ph + 18}" text-anchor="middle">${fmtD(s.d).slice(0, 5)}</text>`;
+      if (i === series.length - 1 || i === 0) g += `<text class="lbl" x="${cx}" y="${Y(s.t) - 6}" text-anchor="middle">${shortTxt(s.t)}</text>`; });
+    chart = `<div class="tpanel" style="margin-top:16px"><div class="tlg"><span><i style="background:var(--b2)"></i>61-90</span><span><i style="background:var(--b4)"></i>91-120</span><span><i style="background:#c62828"></i>Over 120</span></div><svg class="tc" viewBox="0 0 ${W0} ${H0}" role="img" aria-label="Over 60 by day">${g}</svg></div>`;
+  }
+  CSVX = series.length ? [{title: 'Over 60 by day (all operations shown)', head: ['Date', '61-90', '91-120', 'Over 120', 'Over 60'], rows: series.map(s => [s.d, s.a, s.b, s.c, s.t].map((v, i) => i ? Math.round(v * 100) / 100 : v))}] : null;
+  $('board').innerHTML = head + tiles + flow +
+    `<div class="rtnh"><h3>By operation <small style="font-weight:400;color:var(--mute);font-size:14px">· click an operation for its customers · click a heading to sort</small></h3><div></div></div>` +
+    table + tvT + topT + chart + `<div class="foot"><div class="lg"><span><i style="background:var(--ccs)"></i>CCS</span><span><i style="background:var(--dis)"></i>DIS</span><span><i style="background:#e8f5e9;border:1px solid #2e7d32"></i>collected</span><span><i style="background:#ede7f6;border:1px solid #6a4ce2"></i>next 7 days</span></div><div>${notes.join(' · ')} · IMS</div></div>`;
+  const live = new Map([...$('board').querySelectorAll('td[data-cell]')].map(td => [td.dataset.cell, Number(td.dataset.v)]));
+  [...CS.keys()].forEach(k => { if (live.has(k)) CS.set(k, live.get(k)); else CS.delete(k); });
+  showSum(); fit();
+}
+document.addEventListener('click', e => {
+  if (curReport !== 'o60') return;
+  const s = e.target.closest('#board th[data-o6s]'); if (s) { O6SORT = s.dataset.o6s; render(); return; }
+  const s2 = e.target.closest('#board th[data-o6cs]'); if (s2) { O6CS = s2.dataset.o6cs; render(); return; }
+  const k = e.target.closest('#board tr[data-o6k]'); if (k) { o6Open(k.dataset.o6k); return; }
+  const c = e.target.closest('#board tr[data-o6c]'); if (c) { const p = c.dataset.o6c.split('|'); o6Open(p[0] + '|' + p[1], p.slice(2).join('|')); return; }
+  const u = e.target.closest('#board tr[data-o6u]'); if (u) { const n = u.dataset.o6u; if (O6X.has(n)) O6X.delete(n); else O6X.add(n); render(); }
+});
+document.addEventListener('mousemove', e => {
+  if (curReport !== 'o60') return;
+  const el = e.target.closest && e.target.closest('#board [data-tip]'), t = $('ttip');
+  if (!el) { t.hidden = true; return; }
+  const p = el.dataset.tip.split('|'); t.innerHTML = `<b>${p[0]}</b>` + p.slice(1).map(x => `<div>${x}</div>`).join('');
+  t.hidden = false; t.style.left = Math.min(e.clientX + 14, innerWidth - t.offsetWidth - 8) + 'px'; t.style.top = (e.clientY + 14) + 'px';
+});
+
 // ---------- Target vs Achieved report (weekly) ----------
 // Was the Google Sheet "Outstanding Target vs Achived" (moved to IMS, Oshan 2026-12-02, option B). Supabase/54-56.
 // Weeks from TV_CUT: live view c40_week_tva (ERP = C40 B2001 by class of the Monday before; Achieved = cash on invoices in the
@@ -1236,7 +1482,7 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 document.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.key === 'p' || e.key === 'P' || e.key === 'F5') { e.preventDefault(); present(!document.body.classList.contains('present')); }
-  else if (e.key === 'Escape') { if (!$('tvForm').hidden) $('tvForm').hidden = true; else if (document.body.classList.contains('side-open')) side(false); else if (CS.size) clearCells(); else if (bfOn()) bandAll(); else if (DR) closeDrill(); else present(false); }
+  else if (e.key === 'Escape') { if (!$('tvForm').hidden) $('tvForm').hidden = true; else if (document.body.classList.contains('side-open')) side(false); else if (CS.size) clearCells(); else if (bfOn()) bandAll(); else if (curReport === 'o60' && O6K) o6Close(); else if (DR) closeDrill(); else present(false); }
   else if (e.key === 'r' || e.key === 'R') side(!document.body.classList.contains('side-open'));
   else if (e.key === 'ArrowLeft') { if (bfOn()) bandMove(-1); else step(1); }
   else if (e.key === 'ArrowRight') { if (bfOn()) bandMove(1); else step(-1); }
@@ -1483,7 +1729,8 @@ const REPORTS = [['total', 'All Operation Total', 'C40 ageing summary by class, 
   ['trend', 'Trend Chart', 'Daily trend line + weekly columns by band, per operation', 'TR'],
   ['rtn', 'All Operation RTN Cheque', 'Open returned cheques by operation; click a row for its cheques', 'RC'],
   ['tva', 'Target vs Achieved', 'Weekly collection target vs achieved by operation and band', 'TA'],
-  ['ws', 'Week Summary', 'One row per week: target, achieved, collected without a target', 'WS']];
+  ['ws', 'Week Summary', 'One row per week: target, achieved, collected without a target', 'WS'],
+  ['o60', 'Over 60 Follow-up', 'Over 60 by operation: vs last week, collected, moved in, next 7 days, top customers, target', 'O6']];
 let curReport = REPORTS.some(r => r[0] === store('c40d_report')) ? store('c40d_report') : 'total';
 function listReports() {
   const opNow = curReport === 'trend' ? ($('trOp').value || store('c40d_trOp') || 'ALL') : null;
@@ -1495,7 +1742,7 @@ function listReports() {
 listReports();
 $('rlist').addEventListener('click', e => {
   const o = e.target.closest('[data-op]');   // an operation under "Trend Chart": open the Trend Chart for that operation
-  if (o || e.target.closest('[data-rep]')) DR = null;   // another report: leave the operation details
+  if (o || e.target.closest('[data-rep]')) { DR = null; O6K = null; }   // another report: leave the operation details
   if (o) { TRWANT = o.dataset.op; store('c40d_trOp', TRWANT); curReport = 'trend'; store('c40d_report', curReport); side(false); if (dates.length) load(); else listReports(); return; }
   const b = e.target.closest('[data-rep]'); if (!b) return; curReport = b.dataset.rep; store('c40d_report', curReport); listReports(); side(false); if (dates.length) load(); });
 function side(on) { document.body.classList.toggle('side-open', on); }
