@@ -51,6 +51,7 @@ v6.7.1 (2026-11-23): Over 240 per customer (daily sync now sends b241): Customer
 v6.7.2 (2026-11-23): Report > Summary by operation: 'Print this summary (one A4 page)' button prints only the summary table, A4 landscape, with the Iceman print header.
 v6.7.3 (2026-11-23): 'Print this summary' fits on one A4 landscape page: nothing outside the summary takes room, compact header and table.
 v6.7.4 (2026-11-23): Report summary by operation no longer shows Operation Head (screen, print and CSV).
+v7.6.3 (2026-12-03): Print / PDF: wide reports now keep a safety margin (fit Letter paper and other print settings too), and the empty grey area under the report is gone.
 v7.6.2 (2026-12-03): Print / PDF: wide reports (Target vs Achieved, Week Summary) are shrunk to the A4 landscape page width, so the Total columns are no longer cut.
 v7.6.1 (2026-12-03): Present mode: wide reports (Target vs Achieved, Week Summary) are no longer cut on the right; the board widens to the table and the whole board is scaled to fit the screen.
 v7.6 (2026-12-03): New report 6 'Week Summary' (Reports bar): one row per week, newest first: ERP by band and Total, Target, Achieved and Ach % for all lines, Achieved and Ach % for the cells that have a target, and money collected without a target (Rs, number of operations and their names). Tiles for the latest week, a Target vs Achieved column chart and an Achieved % line (hover shows the figures). Weeks before 01-12 as published in the Google Sheet; Without Cargills tick works here too.
