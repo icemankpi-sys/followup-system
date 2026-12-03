@@ -107,7 +107,11 @@ body.tva #wsel,body.tva #dsel,body.tva .stp,body.tva label:has(#oCur),body.tva l
 body.ws #wsel,body.ws #dsel,body.ws .stp,body.ws label:has(#oCur),body.ws label:has(#oMcc),body.ws label:has(#oSub),body.ws label:has(#oHeat){display:none}
 table.ws td.ops{white-space:normal;font-size:14px;min-width:360px;color:var(--mute)} table.ws td.c{border-left:0}
 body:not(.rep) #rpCtl{display:none} #rpCtl{display:inline-flex;gap:6px}
-table.rpt tr.rpo td{background:var(--head);color:#fff;font-weight:700} table.rpt tr.rpo td.n{color:#fff}
+table.rpt tr.rpo td{background:var(--head);color:#fff;font-weight:700} table.rpt tr.rpo td.n{color:#fff} table.rpt tr.rpo td.c{cursor:pointer;user-select:none}
+body:not(.rpf) #rpBack, body.rpf #rpCtl .rpAllB{display:none}
+table.rpt .rpgo{float:right;margin-left:14px;padding:1px 9px;border:1px solid rgba(255,255,255,.7);border-radius:10px;font-size:.8em;font-weight:600;cursor:pointer}
+table.rpt .rpgo:hover{background:#fff;color:var(--head)}
+body.rpf #board table.rpt{font-size:1.18em} body.rpf #board table.rpt tr.rpo td{font-size:1.08em}
 table.rpt tr.rpr td.c{padding-left:22px;cursor:pointer} table.rpt tr.rpr td.c:hover{text-decoration:underline}
 table.rpt tr.rpc td{font-size:.86em;color:var(--mute)} table.rpt tr.rpc td.c{padding-left:44px;font-weight:400}
 body:not(.tva):not(.dg) #tvCtl{display:none} #tvCtl{display:inline-flex;gap:6px}
@@ -244,7 +248,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <button class="stp" onclick="step(-1)" title="Next date (→)">▶</button>
   <span id="trCtl"><select id="trOp" onchange="store('c40d_trOp', this.value); render()" title="Operation"></select>
     <select id="trMon" onchange="store('c40d_trMon', this.value); render()" title="Month for the trend line"></select></span>
-  <span id="rpCtl"><select id="rpOp" onchange="store('c40d_rpOp', this.value); RPX.clear(); render()" title="Operation"></select></span>
+  <span id="rpCtl"><select id="rpOp" onchange="rpFocus(this.value)" title="Operation"></select><button id="rpBack" onclick="rpFocus('')" title="Back to all operations">← All operations</button><button class="rpAllB" onclick="rpAll(true)" title="Open every operation">▾ Expand all</button><button class="rpAllB" onclick="rpAll(false)" title="Show only the operation totals">▸ Collapse all</button></span>
   <span id="rtCtl"><select id="rtYear" onchange="store('c40d_rtYear', this.value); $('rtMon').value = ''; store('c40d_rtMon', ''); render()" title="Year the cheque was returned"></select>
     <select id="rtMon" onchange="store('c40d_rtMon', this.value); render()" title="Month the cheque was returned"></select>
     <select id="rtOp" onchange="store('c40d_rtOp', this.value); render()" title="Operation"></select></span>
@@ -432,6 +436,7 @@ function render() {
   document.body.classList.toggle('o60', curReport === 'o60');
   document.body.classList.toggle('dg', curReport === 'dg');
   document.body.classList.toggle('rep', curReport === 'rep');
+  document.body.classList.toggle('rpf', curReport === 'rep' && !!$('rpOp').value);   // one operation picked: alone and larger
   if (curReport !== 'ws' && curReport !== 'trend' && curReport !== 'o60' && curReport !== 'dg') $('ttip').hidden = true;
   CSVX = null;   // extra CSV sections a report adds (e.g. the trend's daily figures, which are only drawn as charts)
   if (curReport === 'trend') return renderTrend();
@@ -1501,6 +1506,11 @@ function renderDg() {
 // loaded by Push-WeekDataToIMS.ps1); class rule as All Operation Total, so rep rows add up to the class total.
 // Over 60 compared with the same weekday last week (lastWeek()). Click a rep = its customers (B2011 lines of the class).
 let RP = null; const RPX = new Set(), RPC = new Map();   // opened reps; cache of class lines / rep maps
+const RPO = new Set(JSON.parse(store('c40d_rpOpen') || '[]'));   // opened operations (company|class); collapsed = total row only
+function rpSaveO() { store('c40d_rpOpen', JSON.stringify([...RPO])); }
+function rpToggleOp(k) { RPO.has(k) ? RPO.delete(k) : RPO.add(k); rpSaveO(); render(); }
+function rpFocus(k) { $('rpOp').value = k; store('c40d_rpOp', k); RPX.clear(); render(); }   // one operation = shown alone and larger (v7.15.1)
+function rpAll(open) { RPO.clear(); if (open && RP) RP.now.forEach(r => RPO.add(r.company + '|' + r.class)); rpSaveO(); render(); }
 async function loadRep() {
   const d = $('dsel').value; if (!d) return; $('msg').textContent = '';
   const pw = lastWeek(d), cols = 'company,class,rep,cargills,customers,total,cur,d1_30,d31_60,d61_90,d91_120,over120';
@@ -1547,8 +1557,9 @@ function renderRep() {
     const l = byOp.get(k).sort((a, b) => b.o60 - a.o60 || b.total - a.total), [co, cls] = k.split('|');
     const t = {customers: sumL(l, 'customers'), total: sumL(l, 'total'), o60: sumL(l, 'o60')}; cols.forEach(b => t[b[0]] = sumL(l, b[0]));
     const tp = [...P.values()].filter(o => o.company === co && o.class === cls).reduce((s, o) => s + o.o60, 0);
-    body += `<tr class="rpo"><td class="c">${esc(cls)} <small style="font-weight:400">· ${l.length} rep${l.length > 1 ? 's' : ''}</small></td>${cells(k + '|T', t, tp, null)}</tr>`;
-    l.forEach(o => { const rk = k + '|' + o.rep, was = (P.get(rk) || {}).o60 || 0, open = RPX.has(rk);
+    const oOpen = !!op || RPO.has(k);   // one operation picked = always open
+    body += `<tr class="rpo"${op ? '' : ` data-rpop="${esc(k)}"`} title="${op ? '' : 'Click: ' + (oOpen ? 'collapse' : 'expand') + ' ' + esc(cls)}"><td class="c">${op ? '' : (oOpen ? '▾ ' : '▸ ')}${esc(cls)} <small style="font-weight:400">· ${l.length} rep${l.length > 1 ? 's' : ''}</small>${op ? '' : `<span class="rpgo" data-rpgo="${esc(k)}" title="Show ${esc(cls)} alone, larger">⤢ Open alone</span>`}</td>${cells(k + '|T', t, tp, null)}</tr>`;
+    if (oOpen) l.forEach(o => { const rk = k + '|' + o.rep, was = (P.get(rk) || {}).o60 || 0, open = RPX.has(rk);
       body += `<tr class="rpr" data-rpr="${esc(rk)}" title="Click: customers of ${esc(o.rep)}"><td class="c">${open ? '▾' : '▸'} ${esc(o.rep)}${o.rep === 'No rep' ? ' <small style="color:#c62828">(no rep in customers.csv)</small>' : ''}</td>${cells(rk, o, was, t.o60 ? o.o60 / t.o60 * 100 : null)}</tr>`;
       if (open) {
         const lines = RPC.get(RP.d + '|' + co + '|' + cls) || [], rm = RPC.get(RP.d + '|' + co) || new Map(), cm = new Map();
@@ -1585,12 +1596,15 @@ function renderRep() {
   [...CS.keys()].forEach(k => { if (live.has(k)) CS.set(k, live.get(k)); else CS.delete(k); });
   showSum(); fit();
 }
-document.addEventListener('click', e => { if (curReport !== 'rep') return; const tr = e.target.closest && e.target.closest('#board tr[data-rpr]'); if (tr && !e.target.closest('td.n')) rpOpen(tr.dataset.rpr); });
+document.addEventListener('click', e => { if (curReport !== 'rep' || !e.target.closest || e.target.closest('td.n')) return;
+  const go = e.target.closest('#board [data-rpgo]'); if (go) return rpFocus(go.dataset.rpgo);
+  const op = e.target.closest('#board tr[data-rpop]'); if (op) return rpToggleOp(op.dataset.rpop);
+  const tr = e.target.closest('#board tr[data-rpr]'); if (tr) rpOpen(tr.dataset.rpr); });
 
 // ---------- fit + present ----------
 function fit() {
   const b = $('board'), pres = document.body.classList.contains('present');
-  const bw = bfOn() ? 1600 : curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : curReport === 'ws' ? 2300 : curReport === 'dg' ? 2000 : curReport === 'rep' ? 2000 : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
+  const bw = bfOn() ? 1600 : curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : curReport === 'ws' ? 2300 : curReport === 'dg' ? 2000 : curReport === 'rep' ? ($('rpOp').value ? 1300 : 2000) : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
   b.style.transform = 'none'; b.style.width = bw + 'px';
   // a wide table (Present mode uses larger fonts) can be wider than the board: widen the board to the content so nothing is cut
   const cw = Math.max(...[...b.querySelectorAll('table, svg, .tiles')].map(e => e.scrollWidth + 44), 0);
