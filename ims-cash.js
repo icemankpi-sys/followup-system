@@ -58,28 +58,55 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   const ccCss = document.createElement('style');
   ccCss.textContent = '.ccPv{display:none}@media print{' + ccR.map(r => 'body.ccPr ' + r).join('') + '}' + ccR.map(r => 'body.ccMs ' + r).join('');
   document.head.appendChild(ccCss);
-  const A4W = 1047, A4H = 590;   // px inside the A4 landscape margins (277 mm wide); height less the IMS print header
-  window.addEventListener('beforeprint', () => {
-    const sh = $('ccSheet'); if (!sh) return;
-    const h2 = sh.previousElementSibling;   // the print header takes its headline from this h2: no entry hint on paper
-    if (h2 && h2.matches('h2.pt')) { h2.dataset.scr = h2.innerHTML; h2.textContent = 'Daily Collection - Week Report by Collection Account'; }
-    sh.querySelectorAll('input.cin, input.tin').forEach(i => { const s = document.createElement('span'); s.className = 'ccPv'; s.textContent = i.value === '' ? (i.placeholder ? '-' : '') : money0(Number(i.value)); i.after(s); });
-    document.body.classList.add('ccPr', 'ccMs');
+  // v7.17 (2026-12-05): official one-page report (Finance week report): .adoc[data-official] prints as a plain company document on ONE A4 page,
+  // without the IMS print header / footer (ims-print.js skips them), with the Iceman logo, portrait or landscape (whichever gives the larger print).
+  const ofR = ['.adoc[data-official]{border:0!important;border-radius:0;padding:0!important;margin:0!important;max-width:none!important;box-shadow:none!important}',
+    '.adoc[data-official] .adoc-h{flex-wrap:nowrap!important;align-items:center!important}', '.adoc[data-official] .adoc-h>div{flex:1}', '#page .adoc[data-official] table.adoc-meta{flex:none;width:auto!important;min-width:0!important}', '.adoc[data-official] .adoc-logo{display:block!important;height:50px;width:auto;flex:none}',
+    '.adoc[data-official] table.adoc-t{font-size:9.5pt}', '.adoc[data-official] table.adoc-t th{padding:3px 5px!important}', '.adoc[data-official] table.adoc-t td{padding:3px 5px!important}',
+    '.adoc[data-official] .adoc-n{margin-top:8px}'];
+  const ofCss = document.createElement('style');
+  ofCss.textContent = '.adoc-logo{display:none}@media print{' + ofR.map(r => 'body.ofPr ' + r).join('') + '}' + ofR.map(r => 'body.ofMs ' + r).join('');
+  document.head.appendChild(ofCss);
+  // px inside the page margins (12 / 10 / 14 mm): landscape 277 x 184 mm, portrait 190 x 271 mm
+  const PG = {landscape: {w: 1047, h: 695, mh: '182mm'}, portrait: {w: 718, h: 1024, mh: '269mm'}};
+  // zoom that fits el on one page of W x H px; the width is widened as the zoom drops so the block still fills the page width
+  function fitTo(el, W, H) {
     let z = 1;
-    for (let k = 0; k < 4; k++) { sh.style.width = Math.round(A4W / z) + 'px'; z = Math.min(1, A4H / sh.scrollHeight); }
-    sh.style.width = Math.round(A4W / z) + 'px'; z = Math.min(z, A4H / sh.scrollHeight) * 0.98;
-    sh.style.width = ''; document.body.classList.remove('ccMs');
+    for (let k = 0; k < 4; k++) { el.style.width = Math.round(W / z) + 'px'; z = Math.min(1, H / el.scrollHeight); }
+    el.style.width = Math.round(W / z) + 'px'; z = Math.min(z, H / el.scrollHeight) * 0.97;
+    el.style.width = ''; return z;
+  }
+  window.addEventListener('beforeprint', () => {
+    const sh = $('ccSheet'), off = document.querySelector('#page .adoc[data-official]');
+    if (!sh && !off) return;
+    let sel, z, orient;
+    if (sh) {
+      const h2 = sh.previousElementSibling;   // the print header takes its headline from this h2: no entry hint on paper
+      if (h2 && h2.matches('h2.pt')) { h2.dataset.scr = h2.innerHTML; h2.textContent = 'Daily Collection - Week Report by Collection Account'; }
+      sh.querySelectorAll('input.cin, input.tin').forEach(i => { const s = document.createElement('span'); s.className = 'ccPv'; s.textContent = i.value === '' ? (i.placeholder ? '-' : '') : money0(Number(i.value)); i.after(s); });
+      document.body.classList.add('ccPr', 'ccMs');
+      orient = 'landscape'; z = fitTo(sh, PG.landscape.w, PG.landscape.h - 105);   // less the IMS print header
+      document.body.classList.remove('ccMs'); sel = 'body.ccPr #ccSheet';
+    } else {
+      const logo = document.querySelector('#app header .brand img'), hd = off.querySelector('.adoc-h');
+      if (logo && hd && !hd.querySelector('.adoc-logo')) { const im = document.createElement('img'); im.className = 'adoc-logo'; im.alt = 'Iceman'; im.src = logo.getAttribute('src'); hd.insertBefore(im, hd.firstChild); }
+      document.body.classList.add('ofPr', 'ofMs');
+      const zp = fitTo(off, PG.portrait.w, PG.portrait.h), zl = fitTo(off, PG.landscape.w, PG.landscape.h);
+      orient = zp >= zl * 0.92 ? 'portrait' : 'landscape'; z = orient === 'portrait' ? zp : zl;   // portrait when it is about as large
+      document.body.classList.remove('ofMs'); sel = 'body.ofPr #page .adoc[data-official]';
+    }
+    document.body.dataset.printOrient = orient;   // ims-print.js uses it for @page size
     const st = document.createElement('style'); st.id = 'ccPrSt';
     // Chrome paginates a zoomed block by its unzoomed height, which left a blank 2nd page: the page box is held to one A4 height
-    st.textContent = '@media print{body.ccPr #ccSheet{width:' + Math.round(A4W / z) + 'px!important;zoom:' + z.toFixed(3) + '}'
-      + 'body.ccPr,body.ccPr #app,body.ccPr #content,body.ccPr #page{max-height:180mm!important;overflow:hidden!important}}';
+    st.textContent = '@media print{' + sel + '{width:' + Math.round(PG[orient].w / z) + 'px!important;zoom:' + z.toFixed(3) + '}'
+      + 'body,#app,#content,#page{max-height:' + PG[orient].mh + '!important;overflow:hidden!important}}';
     document.head.appendChild(st);
   });
   window.addEventListener('afterprint', () => {
-    document.querySelectorAll('#ccSheet .ccPv').forEach(s => s.remove());
+    document.querySelectorAll('#ccSheet .ccPv, #page .adoc-logo').forEach(s => s.remove());
     const h2 = document.querySelector('#page h2.pt[data-scr]'); if (h2) { h2.innerHTML = h2.dataset.scr; delete h2.dataset.scr; }
     const st = $('ccPrSt'); if (st) st.remove();
-    document.body.classList.remove('ccPr', 'ccMs');
+    document.body.classList.remove('ccPr', 'ccMs', 'ofPr', 'ofMs'); delete document.body.dataset.printOrient;
   });
 
   // ---------- v5.9 document helpers (Account reports) ----------
@@ -88,7 +115,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   const tdA = v => '<td class="n">' + am(v) + '</td>';
   function docOpen(o) {
     const meta = [['Document No', o.ref], ['Period', o.period], ['Scope', o.scope], ['Basis', o.basis]].filter(x => x[1]);
-    return '<div class="adoc"><div class="adoc-h"><div><div class="adoc-co">Iceman Cold Chain Services · Iceman Distributors · ' + esc(o.dept || 'Accounts') + '</div><h2 class="pt">' + o.title + '</h2><div class="hint">' + o.sub + '</div></div>'
+    return '<div class="adoc"' + (o.official ? ' data-official' : '') + '><div class="adoc-h"><div><div class="adoc-co">Iceman Cold Chain Services · Iceman Distributors · ' + esc(o.dept || 'Accounts') + '</div><h2 class="pt">' + o.title + '</h2><div class="hint">' + o.sub + '</div></div>'
       + '<table class="adoc-meta">' + meta.map(x => '<tr><td>' + x[0] + '</td><td>' + x[1] + '</td></tr>').join('') + '</table></div>';
   }
   const docSum = items => '<table class="adoc-t adoc-sum"><tr>' + items.map(x => '<th>' + x[0] + '</th>').join('') + '</tr><tr>' + items.map(x => '<td>' + x[1] + '</td>').join('') + '</tr></table>';
@@ -339,7 +366,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     $('page').innerHTML = fmTabs('wk') + '<div class="noprint row2"><button class="btn" id="fwPrev">&lsaquo; Previous week</button><input type="date" id="fwDay" value="' + ymd(base) + '" title="Any date in the week"><button class="btn" id="fwNext">Next week &rsaquo;</button><button class="btn" id="fwNow">This week</button><button class="btn p" id="rPrint">Print / Save as PDF</button><button class="btn" id="fwCsv">Download Excel (CSV)</button></div>'
       + (C.hasFm ? '' : '<div class="card err">The Finance daily entry table is not set up yet (Supabase/41 finance daily entry.sql).</div>')
       + (C.hasFm && !ent ? '<div class="card noprint" style="border-left:4px solid var(--accent)">This report shows the <b>Finance daily entry</b> (Pure Collection, Fund Transfers, Genuine Suppliers), not the accountants\' collection. No Finance daily entry has been made for this week yet. The accountants\' collection for the week is in <button class="btn q" data-fmt="rep">Collection report (accountants)</button>.</div>' : '')
-      + docOpen({title: 'Finance Week Report &middot; ' + lab, sub: 'Money in and out of every bank account, Monday to Sunday &middot; ' + scopeTxt() + ' &middot; Iceman IMS', dept: 'Finance',
+      + docOpen({title: 'Finance Week Report &middot; ' + lab, sub: 'Money in and out of every bank account, Monday to Sunday &middot; ' + scopeTxt(), dept: 'Finance', official: true,
           ref: 'IMS/ACC/FWR/' + we.getFullYear() + '-' + wkLabel(ws), period: fmtD(ws) + ' to ' + fmtD(we) + ' ' + we.getFullYear(), scope: scopeTxt(), basis: 'Finance daily entry, ' + ent + ' of ' + ls.length + ' accounts entered'})
       + docSec(1, 'Summary for the week') + docSum([['Pure Collection', am(S(4))], ['Fund Transfers in', am(S(5))], ['Total in', am(S(6))], ['Genuine Suppliers', am(S(7))], ['Fund Transfers out', am(S(8))], ['Total out', am(S(9))], ['Net for the week', am(S(10))]])
       + docSec(2, 'Daily movement') + '<table class="adoc-t"><thead><tr><th>Day</th><th class="n">Pure Collection</th><th class="n">Fund Transfers in</th><th class="n">Total in</th><th class="n">Genuine Suppliers</th><th class="n">Fund Transfers out</th><th class="n">Total out</th><th class="n">Net</th></tr></thead><tbody>'
@@ -348,7 +375,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
       + docSec(3, 'By bank account') + '<table class="adoc-t"><thead><tr><th>Bank account</th><th>Operation</th><th>Acc No</th><th class="n">Pure Collection</th><th class="n">Fund Transfers in</th><th class="n">Total in</th><th class="n">Genuine Suppliers</th><th class="n">Fund Transfers out</th><th class="n">Total out</th><th class="n">Net</th></tr></thead><tbody>' + body
       + '<tr class="tot"><td colspan="3">Total</td>' + [4, 5, 6, 7, 8, 9].map(i => td(S(i))).join('') + tdn(S(10)) + '</tr></tbody></table>'
       + docNotes(['Total in = Pure Collection + Fund Transfers received into the account.', 'Total out = payments to Genuine Suppliers + Fund Transfers paid out of the account.', 'Net = Total in minus Total out.', 'A day with no figure means the Finance daily entry was not made for that day.'])
-      + docSign(SIGN_FIN) + docEnd();
+      + docEnd();   // v7.17: no signature block (Oshan, 2026-12-05: one-page official print)
     const goWk = dt => { C.fd = ymd(dt); fmWeek(); };
     $('fwPrev').onclick = () => goWk(addD(ws, -7)); $('fwNext').onclick = () => goWk(addD(ws, 7)); $('fwNow').onclick = () => goWk(new Date());
     $('fwDay').onchange = e => { if (e.target.value) goWk(pd(e.target.value)); };

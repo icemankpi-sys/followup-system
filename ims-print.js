@@ -47,6 +47,13 @@
   function build() {
     const page = $('page'); if (!page) return;
     clear();
+    // v5 (2026-12-05): an official company document ([data-official], e.g. the Finance week report) prints without the IMS header and footer;
+    // ims-cash.js has already chosen portrait / landscape (body data-print-orient) and the zoom that fits one page
+    if (page.querySelector('[data-official]')) {
+      const f = document.createElement('style'); f.id = 'prFoot';
+      f.textContent = '@media print{@page{size:A4 ' + (document.body.dataset.printOrient || 'portrait') + ';margin:12mm 10mm 14mm;@top-left{content:""}@top-center{content:""}@top-right{content:""}@bottom-left{content:""}@bottom-center{content:""}@bottom-right{content:""}}}';
+      document.head.appendChild(f); document.body.classList.add('prOn'); return;
+    }
     const hl = headline(), now = new Date();
     const logo = document.querySelector('#app header .brand img');
     const user = me ? (me.full_name || me.username || '') : '';
@@ -74,6 +81,7 @@
       const w = t.offsetWidth; t.style.width = ow; t.style.minWidth = om;
       if (cols >= 9 || w > 900) wide = true;
     });
+    if (document.body.dataset.printOrient) wide = document.body.dataset.printOrient === 'landscape';   // a page that fitted itself to one sheet
     const foot = document.createElement('style');
     foot.id = 'prFoot';
     foot.textContent = '@media print{@page{size:A4 ' + (wide ? 'landscape' : 'portrait') + ';margin:12mm 10mm 14mm;'
