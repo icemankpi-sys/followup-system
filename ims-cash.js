@@ -45,6 +45,43 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
 }`;
   document.head.appendChild(css);
 
+  // ---------- v7.16 (2026-12-05): Daily Collection "Print A4" ----------
+  // The week table prints on ONE A4 landscape page: no buttons / filters / note column, amounts as plain figures, no signature block.
+  // body.ccMs = the same layout on screen for a moment, only to measure the height and work out the zoom that fits one page.
+  const ccR = ['#ccSheet .wknav .btn{display:none!important}', '#ccSheet .filters{display:none!important}', '#ccSheet .ccAct{display:none!important}',
+    '#ccSheet input.cin{display:none!important}', '#ccSheet input.tin{display:none!important}', '#ccSheet .ccPv{display:inline!important}',
+    '#ccSheet .wknav{margin:0 0 6px!important}', '#ccSheet .wknav b{min-width:0;text-align:left;font-size:12pt}',
+    '#ccSheet .grid{gap:6px!important;margin:0 0 8px!important}', '#ccSheet .tile{padding:5px 9px!important;box-shadow:none!important}', '#ccSheet .tile b{font-size:12pt!important}', '#ccSheet .tile span{font-size:8pt!important}',
+    '#ccSheet .wrap{overflow:visible!important;box-shadow:none!important;border:0!important;padding:0!important}',
+    '#page #ccSheet table{min-width:0!important;width:100%!important;font-size:9pt}', '#page #ccSheet th{padding:3px 5px!important;position:static!important;white-space:nowrap}', '#page #ccSheet td{padding:3px 5px!important}',
+    '#ccSheet .tag{font-size:7pt}', '#ccSheet td .hint{display:inline!important;margin:0 0 0 6px!important;font-size:7.5pt}'];   // A/C on the name line: one line per account
+  const ccCss = document.createElement('style');
+  ccCss.textContent = '.ccPv{display:none}@media print{' + ccR.map(r => 'body.ccPr ' + r).join('') + '}' + ccR.map(r => 'body.ccMs ' + r).join('');
+  document.head.appendChild(ccCss);
+  const A4W = 1047, A4H = 590;   // px inside the A4 landscape margins (277 mm wide); height less the IMS print header
+  window.addEventListener('beforeprint', () => {
+    const sh = $('ccSheet'); if (!sh) return;
+    const h2 = sh.previousElementSibling;   // the print header takes its headline from this h2: no entry hint on paper
+    if (h2 && h2.matches('h2.pt')) { h2.dataset.scr = h2.innerHTML; h2.textContent = 'Daily Collection - Week Report by Collection Account'; }
+    sh.querySelectorAll('input.cin, input.tin').forEach(i => { const s = document.createElement('span'); s.className = 'ccPv'; s.textContent = i.value === '' ? (i.placeholder ? '-' : '') : money0(Number(i.value)); i.after(s); });
+    document.body.classList.add('ccPr', 'ccMs');
+    let z = 1;
+    for (let k = 0; k < 4; k++) { sh.style.width = Math.round(A4W / z) + 'px'; z = Math.min(1, A4H / sh.scrollHeight); }
+    sh.style.width = Math.round(A4W / z) + 'px'; z = Math.min(z, A4H / sh.scrollHeight) * 0.98;
+    sh.style.width = ''; document.body.classList.remove('ccMs');
+    const st = document.createElement('style'); st.id = 'ccPrSt';
+    // Chrome paginates a zoomed block by its unzoomed height, which left a blank 2nd page: the page box is held to one A4 height
+    st.textContent = '@media print{body.ccPr #ccSheet{width:' + Math.round(A4W / z) + 'px!important;zoom:' + z.toFixed(3) + '}'
+      + 'body.ccPr,body.ccPr #app,body.ccPr #content,body.ccPr #page{max-height:180mm!important;overflow:hidden!important}}';
+    document.head.appendChild(st);
+  });
+  window.addEventListener('afterprint', () => {
+    document.querySelectorAll('#ccSheet .ccPv').forEach(s => s.remove());
+    const h2 = document.querySelector('#page h2.pt[data-scr]'); if (h2) { h2.innerHTML = h2.dataset.scr; delete h2.dataset.scr; }
+    const st = $('ccPrSt'); if (st) st.remove();
+    document.body.classList.remove('ccPr', 'ccMs');
+  });
+
   // ---------- v5.9 document helpers (Account reports) ----------
   // Amounts in Rs; a negative amount is shown in brackets, accounting style. Every report gets a document number from its type and period.
   const am = v => v == null || v === '' ? '' : Number(v) < 0 ? '(' + money0(-Number(v)) + ')' : money0(Number(v));
@@ -177,15 +214,15 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     const days = [...Array(7)].map((_, i) => addD(ws, i)), today = ymd(new Date()), ls = lanesF();
     const anyFull = C.lanes.some(l => canC(l.operation, 'full'));
     const tg = wkTgt(ls, ws), col = wkSum(ls, ws), entered = ls.filter(l => amt(l, today) != null).length, hp = !!C.hasFm, pay = wkPay(ls, ws);
-    let h = fmTabs('acc') + '<h2 class="pt">Daily Collection <span class="hint">enter what each collection account collected today</span></h2>'
+    let h = fmTabs('acc') + '<h2 class="pt">Daily Collection <span class="hint">enter what each collection account collected today</span></h2><div id="ccSheet">'
       + '<div class="wknav"><button class="btn" id="ccPrev">&lsaquo; Previous week</button><b>' + wkLabel(ws) + ' &middot; ' + fmtD(ws) + ' to ' + fmtD(addD(ws, 6)) + ' ' + addD(ws, 6).getFullYear() + '</b><button class="btn" id="ccNext">Next week &rsaquo;</button><button class="btn" id="ccNow">This week</button>'
-      + (anyFull ? '<button class="btn" id="ccLanes">Manage collection accounts</button><button class="btn" id="ccCopyT" title="Fill this week\'s empty targets with last week\'s targets">Copy last week\'s targets</button>' : '') + '<button class="btn" id="ccUpd" title="One page per day: every account\'s collection, PDF print">Account Update (PDF)</button></div>' + cFilters(false)
+      + (anyFull ? '<button class="btn" id="ccLanes">Manage collection accounts</button><button class="btn" id="ccCopyT" title="Fill this week\'s empty targets with last week\'s targets">Copy last week\'s targets</button>' : '') + '<button class="btn" id="ccUpd" title="One page per day: every account\'s collection, PDF print">Account Update (PDF)</button><button class="btn p" id="ccPrint" title="This week\'s table on one A4 page (landscape), PDF print">Print A4</button></div>' + cFilters(false)
       + '<div class="grid"><div class="tile"><b>' + money0(tg) + '</b><span>Week target</span></div><div class="tile ' + (col >= tg ? 'g' : 'a') + '"><b>' + money0(col) + '</b><span>Collected so far</span></div>'
       + '<div class="tile ' + (col - tg >= 0 ? 'g' : 'r') + '"><b>' + money0(col - tg) + '</b><span>Excess / (Short)</span></div><div class="tile"><b>' + (tg ? pct(col, tg) + '%' : 'no target') + '</b><span>Achievement</span></div>'
       + (hp ? '<div class="tile"><b id="ccPayT">' + money0(pay) + '</b><span>Payments this week (out)</span></div><div class="tile ' + (col - pay >= 0 ? 'g' : 'r') + '" id="ccNetTile"><b id="ccNetT">' + money0(col - pay) + '</b><span>Net (collected - payments)</span></div>' : '')
       + (ymd(ws) === ymd(monday(new Date())) ? '<div class="tile a"><b>' + entered + ' of ' + ls.length + '</b><span>Accounts entered today</span></div>' : '') + '</div>'
-      + '<div class="wrap"><table style="min-width:' + (hp ? 1400 : 1200) + 'px"><thead><tr><th>Collection account</th><th>Accountant</th>' + days.map((d, i) => '<th class="n">' + DOW[i] + ' ' + d.getDate() + '</th>').join('')
-      + '<th class="n">Total</th><th class="n">Target</th><th class="n">Excess/(Short)</th><th class="n">%</th>' + (hp ? '<th class="n" title="Genuine Suppliers + Fund Transfers out, entered daily by the Finance Manager">Payments (week)</th><th class="n" title="Collected this week minus the payments">Net</th>' : '') + '<th></th></tr></thead><tbody>';
+      + '<div class="wrap"><table class="ccGrid" data-print-land style="min-width:' + (hp ? 1400 : 1200) + 'px"><thead><tr><th>Collection account</th><th>Accountant</th>' + days.map((d, i) => '<th class="n">' + DOW[i] + ' ' + d.getDate() + '</th>').join('')
+      + '<th class="n">Total</th><th class="n">Target</th><th class="n">Excess/(Short)</th><th class="n">%</th>' + (hp ? '<th class="n" title="Genuine Suppliers + Fund Transfers out, entered daily by the Finance Manager">Payments (week)</th><th class="n" title="Collected this week minus the payments">Net</th>' : '') + '<th class="ccAct"></th></tr></thead><tbody>';
     if (!ls.length) h += '<tr><td colspan="' + (hp ? 16 : 14) + '" class="hint">No collection accounts for your access. The Admin gives access in Permission (Daily Collection).</td></tr>';
     ls.forEach(l => {
       const e = canC(l.operation, 'edit'), f = canC(l.operation, 'full'), t = C.tmap[l.id + '|' + ymd(ws)];
@@ -197,10 +234,10 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
         + '<td class="n"><b id="ccT' + l.id + '"></b></td><td class="n">' + (f ? '<input class="tin" type="number" step="1" min="0" data-l="' + l.id + '" value="' + (t == null ? '' : t) + '">' : (t == null ? '<span class="hint">not set</span>' : money0(t))) + '</td>'
         + '<td class="n" id="ccX' + l.id + '"></td><td class="n" id="ccP' + l.id + '"></td>'
         + (hp ? '<td class="n">' + money0(wkPay([l], ws)) + '</td><td class="n" id="ccN' + l.id + '"></td>' : '')
-        + '<td><button class="btn q" data-cdet="' + l.id + '" title="Customers and notes for the week">&#128221;</button></td></tr>';
+        + '<td class="ccAct"><button class="btn q" data-cdet="' + l.id + '" title="Customers and notes for the week">&#128221;</button></td></tr>';
     });
-    h += '<tr class="tot"><td colspan="2">Total</td>' + days.map((d, i) => '<td class="n" id="ccD' + i + '"></td>').join('') + '<td class="n" id="ccTT"></td><td class="n" id="ccTG"></td><td class="n" id="ccTX"></td><td class="n" id="ccTP"></td>' + (hp ? '<td class="n" id="ccTPay"></td><td class="n" id="ccTN"></td>' : '') + '<td></td></tr></tbody></table></div>'
-      + '<div class="hint">Type the amount and press Tab: it saves at once. Blank = not entered. Future days are locked; entries older than 7 days need Full access. Targets are set by Full access (Financial Controller or Admin): type in the Target column, or use Copy last week\'s targets; use Next week to set the coming week. ' + (hp ? 'Payments (week) = Genuine Suppliers + Fund Transfers out, entered day by day by the Finance Manager (Finance daily entry); Net = collected this week minus those payments. ' : '') + '&#128221; adds the customers collected from.</div><div class="err" id="ccMsg"></div>';
+    h += '<tr class="tot"><td colspan="2">Total</td>' + days.map((d, i) => '<td class="n" id="ccD' + i + '"></td>').join('') + '<td class="n" id="ccTT"></td><td class="n" id="ccTG"></td><td class="n" id="ccTX"></td><td class="n" id="ccTP"></td>' + (hp ? '<td class="n" id="ccTPay"></td><td class="n" id="ccTN"></td>' : '') + '<td class="ccAct"></td></tr></tbody></table></div></div>'
+      + '<div class="hint noprint">Type the amount and press Tab: it saves at once. Blank = not entered. Future days are locked; entries older than 7 days need Full access. Targets are set by Full access (Financial Controller or Admin): type in the Target column, or use Copy last week\'s targets; use Next week to set the coming week. ' + (hp ? 'Payments (week) = Genuine Suppliers + Fund Transfers out, entered day by day by the Finance Manager (Finance daily entry); Net = collected this week minus those payments. ' : '') + '&#128221; adds the customers collected from.</div><div class="err" id="ccMsg"></div>';
     $('page').innerHTML = h;
     calcRows(ls, days);
     $('ccPrev').onclick = () => { C.wk = addD(ws, -7); cEntry(); };
@@ -209,6 +246,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     if ($('ccLanes')) $('ccLanes').onclick = lanesPanel;
     if ($('ccCopyT')) $('ccCopyT').onclick = () => copyTargets(ws);
     $('ccUpd').onclick = () => cUpdate();
+    $('ccPrint').onclick = () => window.print();
     bindCF(cEntry);
     document.querySelectorAll('#page .cin').forEach(i => i.onchange = () => saveCell(i, ls, days));
     document.querySelectorAll('#page .tin').forEach(i => i.onchange = () => saveTarget(i, ws, ls, days));
