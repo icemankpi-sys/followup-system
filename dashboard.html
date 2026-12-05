@@ -1509,8 +1509,9 @@ function renderDg() {
 }
 
 // ---------- Rep Breakdown report (v7.15, Oshan 2026-12-03: "operation-wise rep breakdown") ----------
-// View c40_rep_ageing (Supabase/59): that day's B2011 by class and main rep (rep = customers.csv MainRep of the same day,
-// loaded by Push-WeekDataToIMS.ps1); class rule as All Operation Total, so rep rows add up to the class total.
+// View c40_rep_ageing (Supabase/59, /60 from 2026-12-05): that day's B2011 by class and rep. Rep = the invoice's SalesRep in that
+// day's C40 B2002 (c40_b2002, Push-C40ToIMS.ps1), else the customers.csv MainRep (c40_customer_rep, Push-WeekDataToIMS.ps1);
+// class rule as All Operation Total, so rep rows add up to the class total. Customer drill-down = view c40_rep_lines.
 // Over 60 compared with the same weekday last week (lastWeek()). Click a rep = its customers (B2011 lines of the class).
 let RP = null; const RPX = new Set(), RPC = new Map();   // opened reps; cache of class lines / rep maps
 const RPO = new Set(JSON.parse(store('c40d_rpOpen') || '[]'));   // opened operations (company|class); collapsed = total row only
@@ -1556,7 +1557,7 @@ function rpTrendHtml(op, nc) {
 function rpAll(open) { RPO.clear(); if (open && RP) RP.now.forEach(r => RPO.add(r.company + '|' + r.class)); rpSaveO(); render(); }
 async function loadRep() {
   const d = $('dsel').value; if (!d) return; $('msg').textContent = '';
-  const pw = lastWeek(d), cols = 'company,class,rep,cargills,customers,total,cur,d1_30,d31_60,d61_90,d91_120,over120';
+  const pw = lastWeek(d), cols = 'company,class,rep,cargills,customers,total,cur,d1_30,d31_60,d61_90,d91_120,over120,from_invoice_rep';
   try {
     const [now, prv] = await Promise.all([api(`/rest/v1/c40_rep_ageing?report_date=eq.${d}&select=${cols}`), pw ? api(`/rest/v1/c40_rep_ageing?report_date=eq.${pw}&select=${cols}`) : []]);
     RP = {d, pw, now, prv}; RPX.clear(); [...RPC.keys()].filter(k => k.startsWith('tr|')).forEach(k => RPC.delete(k));   // Refresh = fresh trend
@@ -1569,19 +1570,17 @@ async function loadRep() {
 }
 async function rpOpen(key) {   // key = company|class|rep
   if (RPX.has(key)) { RPX.delete(key); return render(); }
-  const [co, cls] = key.split('|'), d = RP.d, lk = d + '|' + co + '|' + cls, mk = d + '|' + co;
-  try {
+  const [co, cls, rep] = key.split('|'), lk = RP.d + '|' + key;
+  try {   // v7.16.1 (Supabase/60): the rep's own lines from c40_rep_lines (invoice rep from B2002, else the customer's main rep)
     if (!RPC.has(lk)) { $('msg').textContent = 'Loading the customers…';
-      RPC.set(lk, await apiAll(`/rest/v1/c40_b2011?report_date=eq.${d}&company=eq.${co}&class=eq.${encodeURIComponent(cls)}&remaining=gt.0&txn_type=not.ilike.journal*&select=customer,days,remaining&order=customer`)); }
-    if (!RPC.has(mk)) RPC.set(mk, new Map((await apiAll(`/rest/v1/c40_customer_rep?report_date=eq.${d}&company=eq.${co}&select=customer,rep&order=customer`))
-      .map(r => [r.customer, !r.rep || /^\s*(no\s*rep|-|n\/?a)?\s*$/i.test(r.rep) ? 'No rep' : r.rep.trim()])));   // same rule as the view
+      RPC.set(lk, await apiAll(`/rest/v1/c40_rep_lines?report_date=eq.${RP.d}&company=eq.${co}&class=eq.${encodeURIComponent(cls)}&rep=eq.${encodeURIComponent(rep)}&select=customer,days,remaining,cargills&order=customer`)); }
   } catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
   $('msg').textContent = ''; RPX.add(key); render();
 }
 function renderRep() {
   if (!RP) { $('board').innerHTML = '<div class="ttl"><div class="t1">REP BREAKDOWN</div><div class="t3">Loading…</div></div>'; fit(); return; }
   const nc = $('oNoCg').checked, showCur = $('oCur').checked, heat = $('oHeat').checked, op = $('rpOp').value;
-  const cols = BANDS.filter(b => showCur || b[0] !== 'cur'), K = ['cur', 'd1_30', 'd31_60', 'd61_90', 'd91_120', 'over120', 'total', 'customers'];
+  const cols = BANDS.filter(b => showCur || b[0] !== 'cur'), K = ['cur', 'd1_30', 'd31_60', 'd61_90', 'd91_120', 'over120', 'total', 'customers', 'from_invoice_rep'];
   const okR = r => (!nc || !r.cargills) && (!op || r.company + '|' + r.class === op) && ($('oMcc').checked || !/^MCC\b/i.test(r.class));
   const agg = list => { const m = new Map(); list.filter(okR).forEach(r => { const k = r.company + '|' + r.class + '|' + r.rep; if (!m.has(k)) m.set(k, {company: r.company, class: r.class, rep: r.rep, ...Object.fromEntries(K.map(x => [x, 0]))});
     const o = m.get(k); K.forEach(x => o[x] += Number(r[x] || 0)); }); m.forEach(o => o.o60 = o.d61_90 + o.d91_120 + o.over120); return m; };
@@ -1607,10 +1606,10 @@ function renderRep() {
     const oOpen = !!op || RPO.has(k);   // one operation picked = always open
     body += `<tr class="rpo"${op ? '' : ` data-rpop="${esc(k)}"`} title="${op ? '' : 'Click: ' + (oOpen ? 'collapse' : 'expand') + ' ' + esc(cls)}"><td class="c">${op ? '' : (oOpen ? '▾ ' : '▸ ')}${esc(cls)} <small style="font-weight:400">· ${l.length} rep${l.length > 1 ? 's' : ''}</small>${op ? '' : `<span class="rpgo" data-rpgo="${esc(k)}" title="Show ${esc(cls)} alone, larger">⤢<span class="t"> Open alone</span></span>`}</td>${cells(k + '|T', t, tw)}</tr>`;
     if (oOpen) l.forEach(o => { const rk = k + '|' + o.rep, was = P.get(rk) || {}, open = RPX.has(rk);
-      body += `<tr class="rpr" data-rpr="${esc(rk)}" title="Click: customers of ${esc(o.rep)}"><td class="c">${open ? '▾' : '▸'} ${esc(o.rep)}${o.rep === 'No rep' ? ' <small style="color:#c62828">(no rep in customers.csv)</small>' : ''}</td>${cells(rk, o, was)}</tr>`;
+      body += `<tr class="rpr" data-rpr="${esc(rk)}" title="Click: customers of ${esc(o.rep)}"><td class="c">${open ? '▾' : '▸'} ${esc(o.rep)}${o.rep === 'No rep' ? ' <small style="color:#c62828">(No Rep on the invoice and no main rep)</small>' : ''}</td>${cells(rk, o, was)}</tr>`;
       if (open) {
-        const lines = RPC.get(RP.d + '|' + co + '|' + cls) || [], rm = RPC.get(RP.d + '|' + co) || new Map(), cm = new Map();
-        lines.forEach(x => { if ((rm.get(x.customer) || 'No rep') !== o.rep) return; if (nc && /^(z\s+)?([a-z]{2,3}\s*-\s*)?cargills/i.test(x.customer)) return;
+        const lines = RPC.get(RP.d + '|' + rk) || [], cm = new Map();
+        lines.forEach(x => { if (nc && x.cargills) return;
           if (!cm.has(x.customer)) cm.set(x.customer, {rep: x.customer, customers: 0, cur: 0, d1_30: 0, d31_60: 0, d61_90: 0, d91_120: 0, over120: 0, total: 0});
           const c = cm.get(x.customer), v = Number(x.remaining), dd = x.days == null ? 0 : Number(x.days);
           c[dd <= 0 ? 'cur' : dd <= 30 ? 'd1_30' : dd <= 60 ? 'd31_60' : dd <= 90 ? 'd61_90' : dd <= 120 ? 'd91_120' : 'over120'] += v; c.total += v; });
@@ -1633,7 +1632,8 @@ function renderRep() {
     <div class="tile" style="--c:#6a4ce2"><div class="k">Reps</div><div class="v">${reps}</div><div class="p">rep × operation lines with outstanding</div></div>
     <div class="tile" style="--c:#b26a00"><div class="k">Highest Over 60 rep</div><div class="v" style="font-size:22px">${top ? esc(top.rep) : '-'}</div><div class="p">${top ? 'Rs ' + money(top.o60) + ' · ' + esc(top.class) : ''}</div></div>
     <div class="tile" style="--c:${up && up.d > 0.5 ? '#c62828' : '#2e7d32'}"><div class="k">Biggest Over 60 increase</div><div class="v" style="font-size:22px">${up && up.d > 0.5 ? esc(up.o.rep) : 'none'}</div><div class="p">${up && up.d > 0.5 ? '+Rs ' + money(up.d) + ' · ' + esc(up.o.class) : 'no rep went up vs last week'}</div></div></div>`;
-  const notes = ['Rep = main rep of the customer in that day\'s Daily Outstanding customers.csv', 'Same rule as All Operation Total (B2011, Journal out), so each operation\'s reps add up to its total',
+  const fi = [...N.values()].reduce((s, o) => s + (o.from_invoice_rep || 0), 0);
+  const notes = [fi >= 0.5 ? `Rep = sales rep of each invoice (C40 B2002 of that day; ${(fi / (G.total || 1) * 100).toFixed(1)}% of the outstanding), else the customer's main rep (customers.csv)` : 'Rep = main rep of the customer (customers.csv); invoice reps (C40 B2002) start on 05-12-2026','Same rule as All Operation Total (B2011, Journal out), so each operation\'s reps add up to its total',
     'Change and % = each band vs the same weekday last week (red = outstanding went up, green = went down; "new" = nothing last week)', 'Over 60 (tiles) = 61-90 + 91-120 + Over 120', 'Click a rep: its customers (top 40 by Over 60)', noRep >= 0.5 ? 'No rep: Rs ' + money(noRep) : ''].filter(Boolean);
   if (nc) notes.unshift('<b>Without Cargills</b>');
   $('board').innerHTML = `
