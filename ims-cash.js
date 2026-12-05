@@ -45,18 +45,11 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
 }`;
   document.head.appendChild(css);
 
-  // ---------- v7.16 (2026-12-05): Daily Collection "Print A4" ----------
-  // The week table prints on ONE A4 landscape page: no buttons / filters / note column, amounts as plain figures, no signature block.
-  // body.ccMs = the same layout on screen for a moment, only to measure the height and work out the zoom that fits one page.
-  const ccR = ['#ccSheet .wknav .btn{display:none!important}', '#ccSheet .filters{display:none!important}', '#ccSheet .ccAct{display:none!important}',
-    '#ccSheet input.cin{display:none!important}', '#ccSheet input.tin{display:none!important}', '#ccSheet .ccPv{display:inline!important}',
-    '#ccSheet .wknav{margin:0 0 6px!important}', '#ccSheet .wknav b{min-width:0;text-align:left;font-size:12pt}',
-    '#ccSheet .grid{gap:6px!important;margin:0 0 8px!important}', '#ccSheet .tile{padding:5px 9px!important;box-shadow:none!important}', '#ccSheet .tile b{font-size:12pt!important}', '#ccSheet .tile span{font-size:8pt!important}',
-    '#ccSheet .wrap{overflow:visible!important;box-shadow:none!important;border:0!important;padding:0!important}',
-    '#page #ccSheet table{min-width:0!important;width:100%!important;font-size:9pt}', '#page #ccSheet th{padding:3px 5px!important;position:static!important;white-space:nowrap}', '#page #ccSheet td{padding:3px 5px!important}',
-    '#ccSheet .tag{font-size:7pt}', '#ccSheet td .hint{display:inline!important;margin:0 0 0 6px!important;font-size:7.5pt}'];   // A/C on the name line: one line per account
+  // ---------- v7.18 (2026-12-05): Daily Collection "Print A4" = an official company document ----------
+  // On print, the week table is rebuilt as a plain document (#ccDoc, .adoc[data-official]: logo, document number, summary, table, notes;
+  // no tiles, buttons, IMS header or signature block); everything else on the page is hidden. It is fitted to ONE A4 page below.
   const ccCss = document.createElement('style');
-  ccCss.textContent = '.ccPv{display:none}@media print{' + ccR.map(r => 'body.ccPr ' + r).join('') + '}' + ccR.map(r => 'body.ccMs ' + r).join('');
+  ccCss.textContent = '#ccDoc{display:none}body.ofMs #ccDoc{display:block}@media print{body.ccPr #ccDoc{display:block!important}body.ccPr #page>*:not(#ccDoc){display:none!important}}';
   document.head.appendChild(ccCss);
   // v7.17 (2026-12-05): official one-page report (Finance week report): .adoc[data-official] prints as a plain company document on ONE A4 page,
   // without the IMS print header / footer (ims-print.js skips them), with the Iceman logo, portrait or landscape (whichever gives the larger print).
@@ -73,21 +66,17 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   function fitTo(el, W, H) {
     let z = 1;
     for (let k = 0; k < 4; k++) { el.style.width = Math.round(W / z) + 'px'; z = Math.min(1, H / el.scrollHeight); }
-    el.style.width = Math.round(W / z) + 'px'; z = Math.min(z, H / el.scrollHeight) * 0.97;
+    el.style.width = Math.round(W / z) + 'px'; z = Math.min(z, H / el.scrollHeight) * 0.93;   // screen measure runs a little short of the printed height
     el.style.width = ''; return z;
   }
   window.addEventListener('beforeprint', () => {
-    const sh = $('ccSheet'), off = document.querySelector('#page .adoc[data-official]');
-    if (!sh && !off) return;
+    if ($('ccSheet') && C.pr && $('page')) {   // Daily Collection week table: print the official document instead of the entry screen
+      const d = document.createElement('div'); d.id = 'ccDoc'; d.innerHTML = ccDocHtml(); $('page').appendChild(d); document.body.classList.add('ccPr');
+    }
+    const off = document.querySelector('#page .adoc[data-official]');
+    if (!off) return;
     let sel, z, orient;
-    if (sh) {
-      const h2 = sh.previousElementSibling;   // the print header takes its headline from this h2: no entry hint on paper
-      if (h2 && h2.matches('h2.pt')) { h2.dataset.scr = h2.innerHTML; h2.textContent = 'Daily Collection - Week Report by Collection Account'; }
-      sh.querySelectorAll('input.cin, input.tin').forEach(i => { const s = document.createElement('span'); s.className = 'ccPv'; s.textContent = i.value === '' ? (i.placeholder ? '-' : '') : money0(Number(i.value)); i.after(s); });
-      document.body.classList.add('ccPr', 'ccMs');
-      orient = 'landscape'; z = fitTo(sh, PG.landscape.w, PG.landscape.h - 105);   // less the IMS print header
-      document.body.classList.remove('ccMs'); sel = 'body.ccPr #ccSheet';
-    } else {
+    {
       const logo = document.querySelector('#app header .brand img'), hd = off.querySelector('.adoc-h');
       if (logo && hd && !hd.querySelector('.adoc-logo')) { const im = document.createElement('img'); im.className = 'adoc-logo'; im.alt = 'Iceman'; im.src = logo.getAttribute('src'); hd.insertBefore(im, hd.firstChild); }
       document.body.classList.add('ofPr', 'ofMs');
@@ -103,10 +92,9 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     document.head.appendChild(st);
   });
   window.addEventListener('afterprint', () => {
-    document.querySelectorAll('#ccSheet .ccPv, #page .adoc-logo').forEach(s => s.remove());
-    const h2 = document.querySelector('#page h2.pt[data-scr]'); if (h2) { h2.innerHTML = h2.dataset.scr; delete h2.dataset.scr; }
+    document.querySelectorAll('#ccDoc, #page .adoc-logo').forEach(s => s.remove());
     const st = $('ccPrSt'); if (st) st.remove();
-    document.body.classList.remove('ccPr', 'ccMs', 'ofPr', 'ofMs'); delete document.body.dataset.printOrient;
+    document.body.classList.remove('ccPr', 'ofPr', 'ofMs'); delete document.body.dataset.printOrient;
   });
 
   // ---------- v5.9 document helpers (Account reports) ----------
@@ -266,6 +254,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     h += '<tr class="tot"><td colspan="2">Total</td>' + days.map((d, i) => '<td class="n" id="ccD' + i + '"></td>').join('') + '<td class="n" id="ccTT"></td><td class="n" id="ccTG"></td><td class="n" id="ccTX"></td><td class="n" id="ccTP"></td>' + (hp ? '<td class="n" id="ccTPay"></td><td class="n" id="ccTN"></td>' : '') + '<td class="ccAct"></td></tr></tbody></table></div></div>'
       + '<div class="hint noprint">Type the amount and press Tab: it saves at once. Blank = not entered. Future days are locked; entries older than 7 days need Full access. Targets are set by Full access (Financial Controller or Admin): type in the Target column, or use Copy last week\'s targets; use Next week to set the coming week. ' + (hp ? 'Payments (week) = Genuine Suppliers + Fund Transfers out, entered day by day by the Finance Manager (Finance daily entry); Net = collected this week minus those payments. ' : '') + '&#128221; adds the customers collected from.</div><div class="err" id="ccMsg"></div>';
     $('page').innerHTML = h;
+    C.pr = {ws, ls};   // what Print A4 prints (ccDocHtml)
     calcRows(ls, days);
     $('ccPrev').onclick = () => { C.wk = addD(ws, -7); cEntry(); };
     $('ccNext').onclick = () => { C.wk = addD(ws, 7); cEntry(); };
@@ -279,6 +268,29 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     document.querySelectorAll('#page .tin').forEach(i => i.onchange = () => saveTarget(i, ws, ls, days));
     bindTabs();
     document.querySelectorAll('#page [data-cdet]').forEach(b => b.onclick = () => detPanel(Number(b.dataset.cdet), ws));
+  }
+  // v7.18: the Daily Collection week as an official document (built from the saved figures at print time; one row per collection account)
+  function ccDocHtml() {
+    const ws = C.pr.ws, ls = C.pr.ls, hp = !!C.hasFm, we = addD(ws, 6), days = [...Array(7)].map((_, i) => addD(ws, i)), today = ymd(new Date());
+    const lab = wkLabel(ws) + ' &middot; ' + fmtD(ws) + ' to ' + fmtD(we) + ' ' + we.getFullYear();
+    const tg = wkTgt(ls, ws), col = wkSum(ls, ws), pay = hp ? wkPay(ls, ws) : 0, ent = ls.filter(l => days.some(d => amt(l, ymd(d)) != null)).length;
+    const cell = d => v => v == null ? '<td class="n">' + (ymd(d) > today ? '' : '-') + '</td>' : tdA(v);
+    const pc = (a, b) => '<td class="n">' + (b ? pct(a, b) + '%' : '') + '</td>';
+    let rows = ls.map(l => {
+      const tot = sumA(days.map(d => amt(l, ymd(d)) || 0)), t = C.tmap[l.id + '|' + ymd(ws)], p = hp ? wkPay([l], ws) : 0;
+      return '<tr><td><b>' + esc(l.name) + '</b>' + (l.acc_no ? '<span style="font-size:8pt;color:#4b5563"> &middot; A/C ' + esc(l.acc_no) + '</span>' : '') + '</td><td>' + esc(l.operation) + '</td><td>' + esc(l.officer || '') + '</td>'
+        + days.map(d => cell(d)(amt(l, ymd(d)))).join('') + tdA(tot) + (t == null ? '<td class="n">-</td>' : tdA(t)) + (t ? tdA(tot - t) : '<td></td>') + pc(tot, t) + (hp ? tdA(p) + tdA(tot - p) : '') + '</tr>';
+    }).join('');
+    rows += '<tr class="tot"><td colspan="3">Total</td>' + days.map(d => tdA(sumA(ls.map(l => amt(l, ymd(d)) || 0)))).join('') + tdA(col) + tdA(tg) + (tg ? tdA(col - tg) : '<td></td>') + pc(col, tg) + (hp ? tdA(pay) + tdA(col - pay) : '') + '</tr>';
+    const sum = [['Week target', am(tg)], ['Collected', am(col)], ['Excess / (Short)', am(col - tg)], ['Achievement', tg ? pct(col, tg) + '%' : 'no target']].concat(hp ? [['Payments (out)', am(pay)], ['Net (collected - payments)', am(col - pay)]] : []);
+    const scope = scopeTxt() + (C.mgr ? ' &middot; Accountant ' + esc(C.mgr) : '');
+    return docOpen({title: 'Daily Collection Week Report &middot; ' + lab, sub: 'Collection banked to each collection account, Monday to Sunday &middot; ' + scope, dept: 'Accounts', official: true,
+        ref: 'IMS/ACC/DCW/' + we.getFullYear() + '-' + wkLabel(ws), period: fmtD(ws) + ' to ' + fmtD(we) + ' ' + we.getFullYear(), scope: scope, basis: 'Accountants\' daily entry, ' + ent + ' of ' + ls.length + ' accounts entered'})
+      + docSec(1, 'Summary for the week') + docSum(sum)
+      + docSec(2, 'By collection account') + '<table class="adoc-t"><thead><tr><th>Collection account</th><th>Op</th><th>Accountant</th>' + days.map((d, i) => '<th class="n">' + DOW[i] + ' ' + d.getDate() + '</th>').join('')
+      + '<th class="n">Total</th><th class="n">Target</th><th class="n">Excess / (Short)</th><th class="n">%</th>' + (hp ? '<th class="n">Payments</th><th class="n">Net</th>' : '') + '</tr></thead><tbody>' + rows + '</tbody></table>'
+      + docNotes(['"-" = no amount entered for that day; a blank day is still to come.', 'Excess / (Short) = collected this week minus the week target.' + (hp ? ' Payments = Genuine Suppliers + Fund Transfers out (Finance daily entry); Net = collected minus payments.' : '')])
+      + docEnd();
   }
   // ================= FINANCE DAILY ENTRY (v5.7, 2026-11-16) =================
   // The Finance Manager (Daily Collection Full) opens Account on today's date, can pick any date, and enters per bank account:
