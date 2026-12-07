@@ -900,9 +900,36 @@ function openDrill(rk) {
 // ---------- Invoice comments (v7.20, Oshan 2026-12-07: click any invoice and save a comment) ----------
 // Table c40_invoice_comments (Supabase/61): key company + customer + ref_no, so a comment stays with the invoice on later dates.
 // Writer's name and time are set by the database. A comment can be deleted by its writer or an admin.
+// v7.21: shared by Operation details and Over 60 Follow-up (each invoice row carries data-ico company, data-icl class).
 const ICM = new Map();   // company|customer|ref -> comments, newest first
-let DRE = null, DRT = '', DRD = null;   // invoice being commented {k, cu, ref}; draft text; comment id waiting for a second Delete click
-const icKey = (cu, ref) => DR.company + '|' + cu + '|' + ref;
+let DRE = null, DRT = '', DRD = null;   // invoice being commented {k, company, cls, cu, ref}; draft text; comment id waiting for a second Delete click
+const icKey = (company, cu, ref) => company + '|' + cu + '|' + ref;
+const icCount = (company, cu, lines) => lines.reduce((a, r) => a + (ICM.get(icKey(company, cu, r.ref_no || '')) || []).length, 0);
+const icBadge = n => n ? `<span class="icn" title="${n} invoice comment${n > 1 ? 's' : ''}">💬 ${n}</span>` : '';
+// one invoice: attributes for its <tr>, its Comment cell and (when open) the comment box row under it
+function icRow(company, cls, cu, ref, span) {
+  const k = icKey(company, cu, ref), cm = ICM.get(k) || [], ed = DRE && DRE.k === k, me = (sess && sess.user && sess.user.id) || '';
+  const attrs = ` class="iv${ed ? ' ive' : ''}" data-ico="${esc(company)}" data-icl="${esc(cls)}" data-icu="${esc(cu)}" data-iref="${esc(ref)}" title="Click: add or see comments for this invoice"`;
+  const cell = `<td class="icc">${cm.length ? `<span class="icn" style="margin:0 6px 0 0">💬 ${cm.length}</span>${esc(cm[0].comment)}` : '<span class="ic0">💬 + comment</span>'}</td>`;
+  const box = !ed ? '' : `<tr class="ice"><td colspan="${span}"><div class="icbox"><div class="ich">💬 Comments · ${esc(ref)} · ${esc(cu)}</div>` +
+    cm.map(x => `<div class="ici"><b>${esc(x.by_name || '')}</b> <span>${fmtT(x.at)}${x.report_date ? ' · export ' + fmtD(String(x.report_date)) : ''}</span><div>${esc(x.comment)}</div>` +
+      (x.by_user === me || IS_ADMIN ? `<button data-icd="${x.id}">${DRD === x.id ? 'Click again to delete' : 'Delete'}</button>` : '') + '</div>').join('') +
+    `<textarea id="icTxt" maxlength="1000" placeholder="Type a comment for this invoice… (Ctrl+Enter = Save)" oninput="DRT=this.value">${esc(DRT)}</textarea>` +
+    `<div class="icb"><button class="sv" data-ics="1">Save</button><button data-icx="1">Close</button><span id="icMsg"></span></div></div></td></tr>`;
+  return {attrs, cell, box};
+}
+document.addEventListener('click', e => {   // comment box buttons and invoice rows, in either report
+  if (!(DR && (curReport === 'total' || curReport === 'lw')) && !(curReport === 'o60' && O6K)) return;
+  if (e.target.closest('#board .icbox')) {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.ics) icSave(); else if (b.dataset.icx) { DRE = null; DRD = null; render(); } else if (b.dataset.icd) icDel(+b.dataset.icd);
+    return;
+  }
+  const iv = e.target.closest('#board table.bdt tr[data-iref]'); if (!iv) return;
+  const company = iv.dataset.ico, cls = iv.dataset.icl, cu = iv.dataset.icu, ref = iv.dataset.iref, k = icKey(company, cu, ref);
+  if (DRE && DRE.k === k) DRE = null; else { DRT = ''; DRE = {k, company, cls, cu, ref}; }
+  DRD = null; render(); const t = $('icTxt'); if (t) t.focus();
+});
 async function apiSend(method, path, body) {
   const go = () => { latest(); const h = {apikey: KEY, 'Content-Type': 'application/json', Prefer: 'return=representation'}; if (sess) h.Authorization = 'Bearer ' + sess.access_token;
     return fetch(URL_ + path, {method, headers: h, body: body ? JSON.stringify(body) : undefined}); };
@@ -912,19 +939,19 @@ async function apiSend(method, path, body) {
   return r.json();
 }
 let IS_ADMIN = null;   // admins may delete any comment (asked once)
-async function loadComments() {
+async function loadComments(company, cls) {   // all comments of one operation (class)
   if (IS_ADMIN === null) { try { IS_ADMIN = (await apiSend('POST', '/rest/v1/rpc/fu_is_admin', {})) === true; } catch (e) { IS_ADMIN = false; } }
-  const L = await apiAll(`/rest/v1/c40_invoice_comments?company=eq.${encodeURIComponent(DR.company)}&cls=eq.${encodeURIComponent(DR.cls)}` +
-    `&select=id,customer,ref_no,comment,by_user,by_name,at,report_date&order=at.desc`);
-  [...ICM.keys()].forEach(k => { if (k.startsWith(DR.company + '|')) ICM.delete(k); });
-  L.forEach(x => { const k = DR.company + '|' + x.customer + '|' + x.ref_no; if (!ICM.has(k)) ICM.set(k, []); ICM.get(k).push(x); });
+  const L = await apiAll(`/rest/v1/c40_invoice_comments?company=eq.${encodeURIComponent(company)}&cls=eq.${encodeURIComponent(cls)}` +
+    `&select=id,company,cls,customer,ref_no,comment,by_user,by_name,at,report_date&order=at.desc`);
+  [...ICM.entries()].forEach(([k, a]) => { if (!a.length || (a[0].company === company && a[0].cls === cls)) ICM.delete(k); });   // replace this class's comments
+  L.forEach(x => { const k = icKey(company, x.customer, x.ref_no); if (!ICM.has(k)) ICM.set(k, []); ICM.get(k).push(x); });
 }
 async function icSave() {
   const t = (($('icTxt') || {}).value || '').trim(); if (!DRE) return;
   if (!t) { $('icMsg').textContent = 'Type a comment first'; return; }
   $('icMsg').textContent = 'Saving…';
   try {
-    const [x] = await apiSend('POST', '/rest/v1/c40_invoice_comments', {company: DR.company, customer: DRE.cu, ref_no: DRE.ref, cls: DR.cls, comment: t, report_date: $('dsel').value});
+    const [x] = await apiSend('POST', '/rest/v1/c40_invoice_comments', {company: DRE.company, customer: DRE.cu, ref_no: DRE.ref, cls: DRE.cls, comment: t, report_date: $('dsel').value});
     if (!ICM.has(DRE.k)) ICM.set(DRE.k, []); ICM.get(DRE.k).unshift(x); DRT = ''; render();
     const m = $('icMsg'); if (m) m.textContent = 'Saved ✓';
   } catch (e) { $('icMsg').textContent = 'Could not save: ' + e.message; }
@@ -949,7 +976,7 @@ async function loadDrill() {
         `&remaining=gt.0&txn_type=not.ilike.journal*&select=customer,txn_type,ref_no,txn_date,due_date,days,amount,remaining&order=customer,txn_date,ref_no`));
     } catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
   }
-  try { await loadComments(); } catch (e) { $('msg').textContent = 'Comments could not load: ' + e.message; render(); return; }
+  try { await loadComments(DR.company, DR.cls); } catch (e) { $('msg').textContent = 'Comments could not load: ' + e.message; render(); return; }
   $('msg').textContent = ''; render();
 }
 function drSort(k) { DRSORT = k; render(); }
@@ -982,22 +1009,15 @@ function renderDrill() {
   const VIS = q ? DRL : DRL.slice(0, DRN), cut = DRL.length - VIS.length;   // a search shows every match
   VIS.forEach((c, i) => {
     const open = DRX.has(c.name), id = 'c|' + c.name;
-    const nCm = c.lines.reduce((a, r) => a + (ICM.get(icKey(c.name, r.ref_no || '')) || []).length, 0);
-    body += `<tr data-cu="${i}"${open ? ' class="rx"' : ''}><td class="rk">${i + 1}</td><td class="cu"><span class="tw">${open ? '▼' : '▶'}</span>${esc(c.name)}${nCm ? `<span class="icn" title="${nCm} invoice comment${nCm > 1 ? 's' : ''}">💬 ${nCm}</span>` : ''}</td>` +
+    body += `<tr data-cu="${i}"${open ? ' class="rx"' : ''}><td class="rk">${i + 1}</td><td class="cu"><span class="tw">${open ? '▼' : '▶'}</span>${esc(c.name)}${icBadge(icCount(DR.company, c.name, c.lines))}</td>` +
       cols.map(b => num(id, b[0], c[b[0]])).join('') +
       `<td class="n o30${cs(id + '|o30')}"${ck(id + '|o30', c.o30)} style="font-weight:700">${money(c.o30)}</td>` +
       `<td class="n tt${cs(id + '|total')}" style="--w:${(c.total / maxT * 100).toFixed(1)}%"${ck(id + '|total', c.total)}>${money(c.total)}</td>` +
       `<td class="n">${c.n}</td><td class="n${shade(drBand(c.old), 1)}">${c.old}</td></tr>`;
     if (open) body += `<tr class="bd"><td colspan="${NC}"><table class="bdt"><thead><tr><th>Ref No</th><th>Type</th><th>Invoice date</th><th>Due date</th><th>Days</th><th>Age band</th><th>Amount</th><th>Paid / credited</th><th>Remaining</th><th>Comment</th></tr></thead><tbody>` +
       c.lines.slice().sort((x, y) => Number(y.days || 0) - Number(x.days || 0)).map(r => { const v = Number(r.remaining), a = Number(r.amount || 0), b = drBand(r.days), iid = 'i|' + c.name + '|' + r.ref_no;
-        const ref = r.ref_no || '', k = icKey(c.name, ref), cm = ICM.get(k) || [], ed = DRE && DRE.k === k, me = (sess && sess.user && sess.user.id) || '';
-        const cmCell = `<td class="icc">${cm.length ? `<span class="icn" style="margin:0 6px 0 0">💬 ${cm.length}</span>${esc(cm[0].comment)}` : '<span class="ic0">💬 + comment</span>'}</td>`;
-        const box = !ed ? '' : `<tr class="ice"><td colspan="10"><div class="icbox"><div class="ich">💬 Comments · ${esc(ref)} · ${esc(c.name)}</div>` +
-          cm.map(x => `<div class="ici"><b>${esc(x.by_name || '')}</b> <span>${fmtT(x.at)}${x.report_date ? ' · export ' + fmtD(String(x.report_date)) : ''}</span><div>${esc(x.comment)}</div>` +
-            (x.by_user === me || IS_ADMIN ? `<button data-icd="${x.id}">${DRD === x.id ? 'Click again to delete' : 'Delete'}</button>` : '') + '</div>').join('') +
-          `<textarea id="icTxt" maxlength="1000" placeholder="Type a comment for this invoice… (Ctrl+Enter = Save)" oninput="DRT=this.value">${esc(DRT)}</textarea>` +
-          `<div class="icb"><button class="sv" data-ics="1">Save</button><button data-icx="1">Close</button><span id="icMsg"></span></div></div></td></tr>`;
-        return `<tr class="iv${ed ? ' ive' : ''}" data-icu="${esc(c.name)}" data-iref="${esc(ref)}" title="Click: add or see comments for this invoice"><td class="l">${esc(r.ref_no || '')}</td><td class="l">${esc(r.txn_type || '')}</td><td>${r.txn_date ? fmtD(String(r.txn_date)) : ''}</td><td>${r.due_date ? fmtD(String(r.due_date)) : ''}</td>` +
+        const ic = icRow(DR.company, DR.cls, c.name, r.ref_no || '', 10), cmCell = ic.cell, box = ic.box;
+        return `<tr${ic.attrs}><td class="l">${esc(r.ref_no || '')}</td><td class="l">${esc(r.txn_type || '')}</td><td>${r.txn_date ? fmtD(String(r.txn_date)) : ''}</td><td>${r.due_date ? fmtD(String(r.due_date)) : ''}</td>` +
           `<td class="n${shade(b, 1)}">${Number(r.days || 0)}</td><td>${BANDS.find(x => x[0] === b)[1]}</td><td class="n">${rs(a)}</td><td class="n${a - v > 0.5 ? '' : ' z'}">${rs(a - v)}</td>` +
           `<td class="n${CS.has('#dr|' + DR.rk + '|' + iid) ? ' cs' : ''}"${ck(iid, v)}>${rs(v)}</td>${cmCell}</tr>${box}`; }).join('') + '</tbody></table></td></tr>';
   });
@@ -1041,15 +1061,7 @@ function renderDrill() {
 document.addEventListener('click', e => {
   if (!DR || (curReport !== 'total' && curReport !== 'lw')) return;
   const h = e.target.closest('#board table.drt th[data-ds]'); if (h) { drSort(h.dataset.ds); return; }
-  if (e.target.closest('#board .icbox')) {   // inside the comment box
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.ics) icSave(); else if (b.dataset.icx) { DRE = null; DRD = null; render(); } else if (b.dataset.icd) icDel(+b.dataset.icd);
-    return;
-  }
-  const iv = e.target.closest('#board table.bdt tr[data-iref]');
-  if (iv) { const cu = iv.dataset.icu, ref = iv.dataset.iref, k = icKey(cu, ref);
-    if (DRE && DRE.k === k) DRE = null; else { if (!DRE || DRE.k !== k) DRT = ''; DRE = {k, cu, ref}; }
-    DRD = null; render(); const t = $('icTxt'); if (t) t.focus(); return; }
+  if (e.target.closest('#board .icbox, #board table.bdt tr[data-iref]')) return;   // invoice comments: own handler
   const r = e.target.closest('#board table.drt tr[data-cu]');
   if (r) { const c = DRL[+r.dataset.cu]; if (!c) return; if (DRX.has(c.name)) DRX.delete(c.name); else DRX.add(c.name); render(); }
 });
@@ -1090,8 +1102,10 @@ async function loadO6() {
   } catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
   $('msg').textContent = ''; render();
 }
-function o6Open(k, q) { O6K = k; O6Q = q || ''; O6X.clear(); if (q) O6X.add(q); O6N = 30; O6CS = 'o60'; render(); window.scrollTo(0, 0); $('stage').scrollTop = 0; }
-function o6Close() { O6K = null; O6X.clear(); render(); }
+function o6Open(k, q) { O6K = k; O6Q = q || ''; O6X.clear(); if (q) O6X.add(q); O6N = 30; O6CS = 'o60'; DRE = null; DRT = ''; DRD = null; render(); window.scrollTo(0, 0); $('stage').scrollTop = 0;
+  const p = k.split('|');   // invoice comments of this operation (v7.21)
+  loadComments(p[0], p[1]).then(() => { if (O6K === k) render(); }, e => { $('msg').textContent = 'Comments could not load: ' + e.message; }); }
+function o6Close() { O6K = null; O6X.clear(); DRE = null; render(); }
 function o6Search(v) { O6Q = v; render(); const i = $('o6q'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }
 function renderO6() {
   const d = $('dsel').value;
@@ -1156,18 +1170,19 @@ function renderO6() {
     const th = (k, extra) => `<th data-o6cs="${k}" class="${O6CS === k ? 'on' : ''}"${extra || ''}>${SK[k]}${O6CS === k ? ' ▼' : ''}</th>`;
     let body = '';
     VIS.forEach((c, i) => { const id = 'c|' + c.name, open = O6X.has(c.name);
-      body += `<tr data-o6u="${esc(c.name)}"${open ? ' class="rx"' : ''}><td class="rk">${i + 1}</td><td class="cu"><span class="tw">${open ? '▼' : '▶'}</span>${esc(c.name)}</td>` +
+      body += `<tr data-o6u="${esc(c.name)}"${open ? ' class="rx"' : ''}><td class="rk">${i + 1}</td><td class="cu"><span class="tw">${open ? '▼' : '▶'}</span>${esc(c.name)}${icBadge(icCount(c.company, c.name, c.lines))}</td>` +
         ['d61_90', 'd91_120', 'over120'].map(b => cell(id + '|' + b, c[b], shade(b, c[b]))).join('') + cell(id + '|o60', c.o60, ' tt') +
         (hasPw ? cell(id + '|lw', c.lw, ' lwp') + chg(id + '|chg', c.o60, c.lw) + cell(id + '|col', c.col, ' dnv') + cell(id + '|inn', c.inn) : '') +
         cell(id + '|n7', c.n7, c.n7 >= 0.5 ? ' n7c' : '') + `<td class="n">${c.n}</td><td class="n${shade(band(c.old), c.old)}">${c.old || ''}</td></tr>`;
-      if (open) body += `<tr class="bd"><td colspan="${hasPw ? 13 : 9}"><table class="bdt"><thead><tr><th>Ref No</th><th>Type</th><th>Invoice date</th><th>Due date</th><th>Days</th><th>Band</th><th>Amount</th><th>Remaining</th>${hasPw ? `<th>Remaining ${pwTxt}</th><th>Paid since</th>` : ''}</tr></thead><tbody>` +
+      if (open) body += `<tr class="bd"><td colspan="${hasPw ? 13 : 9}"><table class="bdt"><thead><tr><th>Ref No</th><th>Type</th><th>Invoice date</th><th>Due date</th><th>Days</th><th>Band</th><th>Amount</th><th>Remaining</th>${hasPw ? `<th>Remaining ${pwTxt}</th><th>Paid since</th>` : ''}<th>Comment</th></tr></thead><tbody>` +
         c.lines.slice().sort((x, y) => Number(y.days) - Number(x.days)).map(r => { const x = Number(r.days || 0), v = Number(r.remaining), p = pm.get(o6Key(r)), b = band(x);
-          return `<tr><td class="l">${esc(r.ref_no || '')}</td><td class="l">${esc(r.txn_type || '')}</td><td>${r.txn_date ? fmtD(String(r.txn_date)) : ''}</td><td>${r.due_date ? fmtD(String(r.due_date)) : ''}</td>` +
+          const ic = icRow(c.company, c.cls, c.name, r.ref_no || '', hasPw ? 11 : 9);
+          return `<tr${ic.attrs}><td class="l">${esc(r.ref_no || '')}</td><td class="l">${esc(r.txn_type || '')}</td><td>${r.txn_date ? fmtD(String(r.txn_date)) : ''}</td><td>${r.due_date ? fmtD(String(r.due_date)) : ''}</td>` +
             `<td class="n${shade(b, 1)}">${x}</td><td>${b === 'n7' ? '54-60 (next 7 days)' : SK[b]}</td><td class="n">${rs(Number(r.amount || 0))}</td><td class="n">${rs(v)}</td>` +
-            (hasPw ? `<td class="n${p ? '' : ' z'}">${p ? rs(Number(p.remaining)) : 'not open'}</td><td class="n${p && Number(p.remaining) - v > 0.5 ? ' dn' : ' z'}">${p ? rs(Number(p.remaining) - v) : ''}</td>` : '') + '</tr>'; }).join('') +
+            (hasPw ? `<td class="n${p ? '' : ' z'}">${p ? rs(Number(p.remaining)) : 'not open'}</td><td class="n${p && Number(p.remaining) - v > 0.5 ? ' dn' : ' z'}">${p ? rs(Number(p.remaining) - v) : ''}</td>` : '') + ic.cell + '</tr>' + ic.box; }).join('') +
         // last week's Over 60 invoices of this customer that are fully cleared now
         (hasPw ? prv.filter(r => r.company + '|' + r.class + '|' + r.customer === O6K + '|' + c.name && Number(r.days) > 60 && !cm.has(o6Key(r))).map(r =>
-          `<tr class="clr"><td class="l">${esc(r.ref_no || '')}</td><td class="l">${esc(r.txn_type || '')}</td><td>${r.txn_date ? fmtD(String(r.txn_date)) : ''}</td><td>${r.due_date ? fmtD(String(r.due_date)) : ''}</td><td class="n">${r.days}</td><td>cleared since ${pwTxt}</td><td class="n">${rs(Number(r.amount || 0))}</td><td class="n z">0</td><td class="n">${rs(Number(r.remaining))}</td><td class="n dn">${rs(Number(r.remaining))}</td></tr>`).join('') : '') +
+          `<tr class="clr"><td class="l">${esc(r.ref_no || '')}</td><td class="l">${esc(r.txn_type || '')}</td><td>${r.txn_date ? fmtD(String(r.txn_date)) : ''}</td><td>${r.due_date ? fmtD(String(r.due_date)) : ''}</td><td class="n">${r.days}</td><td>cleared since ${pwTxt}</td><td class="n">${rs(Number(r.amount || 0))}</td><td class="n z">0</td><td class="n">${rs(Number(r.remaining))}</td><td class="n dn">${rs(Number(r.remaining))}</td><td></td></tr>`).join('') : '') +
         '</tbody></table></td></tr>'; });
     const tr = (label, o, id) => `<tr class="total"><td></td><td>${label}</td>${['d61_90', 'd91_120', 'over120', 'o60'].map(b => cell(id + '|' + b, o[b])).join('')}${hasPw ? cell(id + '|lw', o.lw) + chg(id + '|chg', o.o60, o.lw) + cell(id + '|col', o.col) + cell(id + '|inn', o.inn) : ''}${cell(id + '|n7', o.n7)}<td class="n">${o.n}</td><td class="n">${o.old || ''}</td></tr>`;
     const tiles = !$('oTiles').checked ? '' : `<div class="tiles">
