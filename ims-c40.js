@@ -11,7 +11,7 @@
     $('page').innerHTML = '<div class="row2" style="justify-content:space-between;align-items:center;margin-bottom:8px"><h2 class="pt" style="margin:0">Outstanding <span class="hint">' + esc(d[1]) + ' · ' + esc(d[2]) + '</span></h2>'
       + '<div class="row2">' + (DASH.length > 1 ? DASH.map((x, i) => '<button class="btn' + (i === D ? ' p' : '') + '" data-c40d="' + i + '">' + esc(x[1]) + '</button>').join('') : '')
       + '<a class="btn" href="' + d[0] + '" target="_blank" rel="noopener" title="Open in a new tab (for the projector)">Open in new tab &#8599;</a></div></div>'
-      + '<iframe id="c40frame" src="' + d[0] + '?embed=1" title="' + esc(d[1]) + '" allow="fullscreen" allowfullscreen style="width:100%;height:calc(100vh - 170px);min-height:520px;border:1px solid var(--line);border-radius:12px;background:var(--surface)"></iframe>';
+      + '<iframe id="c40frame" src="' + d[0] + '?embed=1&v=' + Date.now() + '" title="' + esc(d[1]) + '" allow="fullscreen" allowfullscreen style="width:100%;height:calc(100vh - 170px);min-height:520px;border:1px solid var(--line);border-radius:12px;background:var(--surface)"></iframe>';
   }
   document.addEventListener('click', e => { const b = e.target.closest('[data-c40d]'); if (b) { D = Number(b.dataset.c40d); page(); } });
   // Home card: latest grand total (as the dashboard shows it: CCS + DIS, MCC Colombo left out), read once
