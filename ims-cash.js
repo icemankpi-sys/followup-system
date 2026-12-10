@@ -149,7 +149,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     // v5.7: the Finance Manager's daily figures per account (cc_fm_daily) replace the v5.6 weekly payments; until Supabase/41 is run the table is missing and the app hides them.
     const [ln, t, d, fm] = await Promise.all([api('/rest/v1/cc_lanes?select=*&order=sort,name'), api('/rest/v1/cc_targets?select=lane_id,week_start,target&week_start=gte.' + from),
       fetchAll('/rest/v1/cc_daily?select=lane_id,day,amount,customers,note,by_name,updated_at&day=gte.' + from + '&order=lane_id,day'),
-      fetchAll('/rest/v1/cc_fm_daily?select=*&day=gte.' + from + '&order=lane_id,day').then(r => { C.hasFm = true; return r; }, () => { C.hasFm = false; return []; })]);
+      fetchAll('/rest/v1/cc_fm_daily?select=*&day=gte.' + from + '&order=lane_id,day').then(r => { C.hasFm = !FM_OFF; return r; }, () => { C.hasFm = false; return []; })]);
     C.lanes = ln;
     C.tmap = {}; t.forEach(x => { if (x.target != null) C.tmap[x.lane_id + '|' + x.week_start] = Number(x.target); });
     C.dmap = {}; d.forEach(x => C.dmap[x.lane_id + '|' + x.day] = x);
@@ -169,6 +169,9 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   const amt = (l, day) => { const r = C.dmap[l.id + '|' + day]; return r && r.amount != null ? Number(r.amount) : null; };
   const wkSum = (ls, ws) => { let s = 0; ls.forEach(l => { for (let i = 0; i < 7; i++) s += amt(l, ymd(addD(ws, i))) || 0; }); return s; };
   const wkTgt = (ls, ws) => sumA(ls.map(l => C.tmap[l.id + '|' + ymd(ws)] || 0));
+  // v7.22 (2026-12-10, Oshan): Finance daily entry + Finance week report TEMPORARILY OFF. true = tabs, dashboard buttons, the
+  // "Finance this week" row and the Payments / Net columns are hidden (data in cc_fm_daily is kept). Set false to bring them back.
+  const FM_OFF = true;
   // Finance Manager daily entry (v5.7): money in = Pure Collection + Fund Transfers in; money out = Genuine Suppliers + Fund Transfers out
   const FMF = [['pec_collection', 'Pure Collection', 'in'], ['fund_in', 'Fund Transfers', 'in'], ['genuine_suppliers', 'Genuine Suppliers', 'out'], ['fund_out', 'Fund Transfers', 'out']];
   const fmv = (l, day, f) => { const r = (C.fm || {})[l.id + '|' + day]; return r && r[f] != null ? Number(r[f]) : null; };
@@ -297,7 +300,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   // money in = Pure Collection + Fund Transfers; money out = Genuine Suppliers + Fund Transfers. The week report shows the week of the chosen date.
   function fmTabs(on) {
     if (!fmFull()) return '';
-    const t = [['acc', 'Accountants\' collection'], ['rep', 'Collection report (accountants)'], ['fm', 'Finance daily entry'], ['wk', 'Finance week report']];
+    const t = [['acc', 'Accountants\' collection'], ['rep', 'Collection report (accountants)'], ['fm', 'Finance daily entry'], ['wk', 'Finance week report']].filter(x => !FM_OFF || (x[0] !== 'fm' && x[0] !== 'wk'));
     return '<div class="subtabs noprint">' + t.map(x => '<button data-fmt="' + x[0] + '" class="' + (on === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>';
   }
   function bindTabs() { document.querySelectorAll('#page [data-fmt]').forEach(b => b.onclick = () => ({fm: fmEntry, acc: cEntry, wk: fmWeek, rep: cReport})[b.dataset.fmt]()); }
@@ -566,7 +569,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
       + '<h2 class="pt">' + (main ? (isBoard() ? 'Admin &amp; Director Board dashboard &middot; Account' : 'Main dashboard &middot; all my operations') : 'Operation dashboard &middot; ' + esc(opName || 'my operation')) + '</h2><div class="hint">Account &rsaquo; Daily Collection &middot; figures come from what each operation enters &middot; period figures use full weeks only</div>'
       + '<div class="filters">' + sel('ccN', '', pOpts, C.n) + '<button class="btn noprint" id="ccUpd" title="One page per day: every account\'s collection, PDF print">Account Update (PDF)</button>'
       // v5.9.2: the reports one click away from the dashboard
-      + '<button class="btn noprint" data-dgo="rep">Collection report</button>' + (fmFull() ? '<button class="btn noprint" data-dgo="wk">Finance week report</button><button class="btn noprint" data-dgo="fm">Finance daily entry</button>' : '') + '</div>' + (main ? '' : cFilters(true))
+      + '<button class="btn noprint" data-dgo="rep">Collection report</button>' + (fmFull() && !FM_OFF ? '<button class="btn noprint" data-dgo="wk">Finance week report</button><button class="btn noprint" data-dgo="fm">Finance daily entry</button>' : '') + '</div>' + (main ? '' : cFilters(true))
       + '<div class="grid"><div class="tile"><b>' + money0(pCol) + '</b><span>Collected (' + full.length + ' full weeks)</span></div><div class="tile"><b>' + money0(pTgt) + '</b><span>Target (same weeks)</span></div>'
       + '<div class="tile ' + (pCol >= pTgt ? 'g' : 'r') + '"><b>' + (pTgt ? Math.round(100 * pCol / pTgt) + '%' : '-') + '</b><span>Achievement</span></div><div class="tile ' + (pCol - pTgt >= 0 ? 'g' : 'r') + '"><b>' + am(pCol - pTgt) + '</b><span>Excess / (Short)</span></div>'
       + '<div class="tile ' + (curCol >= pace ? 'g' : 'a') + '"><b>' + money0(curCol) + '</b><span>This week so far (pace ' + money0(pace) + ' of ' + money0(curTgt) + ')</span></div>'

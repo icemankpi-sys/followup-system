@@ -3,7 +3,7 @@
 // Only the app's own files are kept. Database and storage calls (supabase.co) and the OCR library are never cached here.
 // 2026-12-07: ask the server every time (cache: no-cache = revalidate), so a new upload shows at once instead of after
 // GitHub Pages' 10-minute browser cache.
-const CACHE = 'ims-20261207-1';
+const CACHE = 'ims-20261210-1';
 const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).catch(() => {})); self.skipWaiting(); });
 self.addEventListener('activate', e => {
