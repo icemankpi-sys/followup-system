@@ -13,7 +13,11 @@
 .subtabs{display:flex;gap:6px;margin:8px 0}.subtabs button{border:1px solid var(--line2);background:var(--surface);border-radius:20px;padding:5px 14px;cursor:pointer}.subtabs button.on{background:var(--primary);color:var(--primary-ink);border-color:var(--primary)}
 .ins{margin:4px 0;padding:6px 10px;border-radius:8px;background:var(--surface2);font-size:13px}.ins.r{border-left:4px solid var(--danger)}.ins.g{border-left:4px solid var(--ok)}.ins.a{border-left:4px solid var(--accent)}
 .up{color:var(--ok);font-weight:700}.down{color:var(--danger);font-weight:700}
-tr.tot td{font-weight:700;background:var(--surface2)}tr.grp td{background:var(--primary-soft);color:var(--primary);font-weight:700}tr.sub td{background:#eef1fb;color:#1d1f63;font-weight:700;border-bottom:2px solid #c7cdea}table.adoc-t tr.sub td{background:#f6f7fc;font-weight:700;font-style:italic}
+tr.tot td{font-weight:700;background:var(--surface2)}tr.grp td{background:var(--primary-soft);color:var(--primary);font-weight:700}tr.sub td{background:#fff1c2;color:#5a3d00;font-weight:700;border-top:1px solid #e6c766;border-bottom:2px solid #e6c766}
+/* v7.24 (Oshan, 2026-12-10): coloured totals + every second account row highlighted */
+tr.z td{background:#eef3ff}table.ccGrid tr.tot td{background:#1d1f63;color:#fff}table.ccGrid tr.tot td .up,table.ccGrid tr.tot td .down{color:#fff}
+table.adoc-t tr.z td{background:#eef3ff}table.adoc-t tr.sub td{background:#fff1c2;color:#5a3d00;font-weight:700}
+table.adoc-t tr.sub td,table.adoc-t tr.z td,table.adoc-t tr.tot td,table.ccGrid tr td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 /* v5.9 (2026-11-17): Account reports as professional documents: document number, period, scope, summary table, numbered sections, notes, signatures */
 .adoc{background:#fff;color:#14181f;border:1px solid #c9cfdb;border-radius:6px;padding:22px 26px 18px;margin:8px 0 14px;max-width:1180px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .adoc-h{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;flex-wrap:wrap;border-bottom:3px double #1d1f63;padding-bottom:10px;margin-bottom:6px}
@@ -27,7 +31,7 @@ table.adoc-t th{background:#eceff7;color:#1d1f63;border:1px solid #9aa3b5;paddin
 table.adoc-t td{border:1px solid #c9cfdb;padding:4px 7px;background:#fff;color:#14181f}
 table.adoc-t .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 table.adoc-t tr.grp td{background:#f3f5fa;color:#1d1f63;font-weight:700}
-table.adoc-t tr.tot td{font-weight:700;background:#f7f8fb;border-top:2px solid #1d1f63}
+table.adoc-t tr.tot td{font-weight:700;background:#1d1f63;color:#fff;border-top:2px solid #1d1f63}
 table.adoc-t td.sm{font-size:11px;color:#374151}
 table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-align:center;font-size:15px;font-weight:700;padding:7px 6px}
 .adoc-n{font-size:11.5px;color:#374151;margin-top:12px}.adoc-n ol{margin:3px 0 0 18px;padding:0}.adoc-n li{margin:1px 0}
@@ -39,7 +43,8 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   table.adoc-t{font-size:9.5pt}table.adoc-t th,table.adoc-t td{padding:3px 5px!important}
   table.adoc-t th{background:#e9e9e9!important;color:#000!important;border:1px solid #555!important}
   table.adoc-t td{border:1px solid #777!important;color:#000!important}
-  table.adoc-t tr.grp td{background:#f2f2f2!important;color:#000!important}table.adoc-t tr.tot td{background:#fff!important;border-top:2px solid #000!important}
+  table.adoc-t tr.grp td{background:#f2f2f2!important;color:#000!important}table.adoc-t tr.tot td{background:#1d1f63!important;color:#fff!important;border-top:2px solid #000!important}
+  table.adoc-t tr.sub td{background:#fff1c2!important;color:#000!important}table.adoc-t tr.z td{background:#eef3ff!important}
   h3.adoc-s{color:#000;border-bottom-color:#777;break-after:avoid}.adoc-co,.adoc-n,.adoc-sign,.adoc-sign small,.adoc-f,table.adoc-meta td{color:#000!important}
   .adoc-h{border-bottom-color:#000}.adoc-sign{break-inside:avoid}
 }`;
@@ -244,9 +249,10 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
       + '<div class="wrap"><table class="ccGrid" data-print-land style="min-width:' + (hp ? 1400 : 1200) + 'px"><thead><tr><th>Collection account</th><th>Accountant</th>' + days.map((d, i) => '<th class="n">' + DOW[i] + ' ' + d.getDate() + '</th>').join('')
       + '<th class="n">Total</th><th class="n">Target</th><th class="n">Excess/(Short)</th><th class="n">%</th>' + (hp ? '<th class="n" title="Genuine Suppliers + Fund Transfers out, entered daily by the Finance Manager">Payments (week)</th><th class="n" title="Collected this week minus the payments">Net</th>' : '') + '<th class="ccAct"></th></tr></thead><tbody>';
     if (!ls.length) h += '<tr><td colspan="' + (hp ? 16 : 14) + '" class="hint">No collection accounts for your access. The Admin gives access in Permission (Daily Collection).</td></tr>';
+    let zi = 0;
     byOp(ls).forEach(([o, gl], gi) => { gl.forEach(l => {
       const e = canC(l.operation, 'edit'), f = canC(l.operation, 'full'), t = C.tmap[l.id + '|' + ymd(ws)];
-      h += '<tr><td><b>' + esc(l.name) + '</b> <span class="tag t-b">' + esc(l.operation) + '</span>' + (accInfo(l) ? '<div class="hint" style="margin:2px 0 0;white-space:nowrap">' + esc(accInfo(l)) + '</div>' : '') + '</td><td>' + esc(l.officer || '') + '</td>'
+      h += '<tr' + (zi++ % 2 ? ' class="z"' : '') + '><td><b>' + esc(l.name) + '</b> <span class="tag t-b">' + esc(l.operation) + '</span>' + (accInfo(l) ? '<div class="hint" style="margin:2px 0 0;white-space:nowrap">' + esc(accInfo(l)) + '</div>' : '') + '</td><td>' + esc(l.officer || '') + '</td>'
         + days.map(d => {
           const k = ymd(d), r = C.dmap[l.id + '|' + k], v = r && r.amount != null ? r.amount : '', old = (new Date() - d) / 864e5 > 7.99, lock = k > today || (old && !f);
           return '<td class="n">' + (e && !lock ? '<input class="cin" type="number" step="0.01" min="0" data-l="' + l.id + '" data-d="' + k + '" value="' + v + '"' + (v === '' && k < today ? ' style="background:var(--danger-soft)" placeholder="not entered"' : '') + (r && r.customers ? ' title="' + esc(r.customers) + '"' : '') + '>' : (v === '' ? '<span class="hint">' + (k > today ? '' : '-') + '</span>' : money0(v))) + '</td>';
@@ -283,9 +289,10 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     const tg = wkTgt(ls, ws), col = wkSum(ls, ws), pay = hp ? wkPay(ls, ws) : 0, ent = ls.filter(l => days.some(d => amt(l, ymd(d)) != null)).length;
     const cell = d => v => v == null ? '<td class="n">' + (ymd(d) > today ? '' : '-') + '</td>' : tdA(v);
     const pc = (a, b) => '<td class="n">' + (b ? pct(a, b) + '%' : '') + '</td>';
+    let zi = 0;
     let rows = byOp(ls).map(([o, gl]) => gl.map(l => {
       const tot = sumA(days.map(d => amt(l, ymd(d)) || 0)), t = C.tmap[l.id + '|' + ymd(ws)], p = hp ? wkPay([l], ws) : 0;
-      return '<tr><td><b>' + esc(l.name) + '</b>' + (l.acc_no ? '<span style="font-size:8pt;color:#4b5563"> &middot; A/C ' + esc(l.acc_no) + '</span>' : '') + '</td><td>' + esc(l.operation) + '</td><td>' + esc(l.officer || '') + '</td>'
+      return '<tr' + (zi++ % 2 ? ' class="z"' : '') + '><td><b>' + esc(l.name) + '</b>' + (l.acc_no ? '<span style="font-size:8pt;color:#4b5563"> &middot; A/C ' + esc(l.acc_no) + '</span>' : '') + '</td><td>' + esc(l.operation) + '</td><td>' + esc(l.officer || '') + '</td>'
         + days.map(d => cell(d)(amt(l, ymd(d)))).join('') + tdA(tot) + (t == null ? '<td class="n">-</td>' : tdA(t)) + (t ? tdA(tot - t) : '<td></td>') + pc(tot, t) + (hp ? tdA(p) + tdA(tot - p) : '') + '</tr>';
     }).join('') + (() => { const gT = wkSum(gl, ws), gG = wkTgt(gl, ws), gP = hp ? wkPay(gl, ws) : 0;
       return '<tr class="sub"><td colspan="3">' + esc(o) + ' total</td>' + days.map(d => tdA(sumA(gl.map(l => amt(l, ymd(d)) || 0)))).join('') + tdA(gT) + (gG ? tdA(gG) : '<td class="n">-</td>') + (gG ? tdA(gT - gG) : '<td></td>') + pc(gT, gG) + (hp ? tdA(gP) + tdA(gT - gP) : '') + '</tr>'; })()).join('');
@@ -663,7 +670,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
             if (g !== last) { last = g; h += '<tr class="grp"><td colspan="3">' + esc(g) + '</td>' + D.map(k => tdA(sumA(gs.map(x => amt(x, k) || 0)))).join('') + tdA(sumA(gs.map(x => rSum(x, D)))) + '</tr>'; }
             run.push(l); const nx = ordered[ix + 1]; let tail = '';
             if (!nx || nx.operation !== l.operation || gName(nx) !== g) { tail = '<tr class="sub"><td colspan="3">' + esc(l.operation) + ' total</td>' + D.map(k => tdA(sumA(run.map(x => amt(x, k) || 0)))).join('') + tdA(sumA(run.map(x => rSum(x, D)))) + '</tr>'; run = []; }
-            return h + '<tr><td>' + esc(l.name) + '</td><td>' + esc(l.operation) + '</td><td>' + esc(l.officer || '') + '</td>' + D.map(k => dCell(l, k)).join('') + tdA(rSum(l, D)) + '</tr>' + tail; }).join('')
+            return h + '<tr' + (ix % 2 ? ' class="z"' : '') + '><td>' + esc(l.name) + '</td><td>' + esc(l.operation) + '</td><td>' + esc(l.officer || '') + '</td>' + D.map(k => dCell(l, k)).join('') + tdA(rSum(l, D)) + '</tr>' + tail; }).join('')
         + '<tr class="tot"><td colspan="3">Total</td>' + D.map(k => tdA(sumA(ls.map(l => amt(l, k) || 0)))).join('') + tdA(Cc) + '</tr></tbody></table>';
     } else {
       detail = docSec(2, 'Collection by day (all accounts, as entered by the accountants)') + '<table class="adoc-t"><thead><tr><th>Date</th><th class="n">Accounts entered</th><th class="n">Collected</th></tr></thead><tbody>'
