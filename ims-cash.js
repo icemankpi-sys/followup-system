@@ -105,7 +105,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   // ---------- v5.9 document helpers (Account reports) ----------
   // Amounts in Rs; a negative amount is shown in brackets, accounting style. Every report gets a document number from its type and period.
   const am = v => v == null || v === '' ? '' : Number(v) < 0 ? '(' + money0(-Number(v)) + ')' : money0(Number(v));
-  const tdA = v => '<td class="n">' + am(v) + '</td>';
+  const tdA = v => '<td class="n"' + (v == null || v === '' || !isFinite(v) ? '' : ' data-v="' + Number(v) + '"') + '>' + am(v) + '</td>';   // v7.26: data-v = exact amount for the Excel download
   function docOpen(o) {
     const meta = [['Document No', o.ref], ['Period', o.period], ['Scope', o.scope], ['Basis', o.basis]].filter(x => x[1]);
     return '<div class="adoc"' + (o.official ? ' data-official' : '') + '><div class="adoc-h"><div><div class="adoc-co">Iceman Cold Chain Services · Iceman Distributors · ' + esc(o.dept || 'Accounts') + '</div><h2 class="pt">' + o.title + '</h2><div class="hint">' + o.sub + '</div></div>'
@@ -329,13 +329,14 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     const NUM = '#,##0.00;[Red](#,##0.00);"-"', NUMT = '#,##0.00;(#,##0.00);"-"';
     // fonts: 0 normal, 1 bold, 2 title, 3 white bold, 4 italic grey, 5 amber bold | fills: 2 navy, 3 zebra, 4 amber | border 1 thin
     const XS = [[0, 0, 0, 0, 'left'], [0, 2, 0, 0, 'left'], [0, 4, 0, 0, 'left'], [0, 3, 2, 1, 'center', 1], [0, 0, 0, 1, 'left'], [164, 0, 0, 1, 'right'], [0, 0, 3, 1, 'left'], [164, 0, 3, 1, 'right'],
-      [0, 5, 4, 1, 'left'], [164, 5, 4, 1, 'right'], [0, 3, 2, 1, 'left'], [165, 3, 2, 1, 'right'], [9, 0, 0, 1, 'right'], [9, 0, 3, 1, 'right'], [9, 5, 4, 1, 'right'], [9, 3, 2, 1, 'right'], [0, 1, 0, 0, 'left']];
+      [0, 5, 4, 1, 'left'], [164, 5, 4, 1, 'right'], [0, 3, 2, 1, 'left'], [165, 3, 2, 1, 'right'], [9, 0, 0, 1, 'right'], [9, 0, 3, 1, 'right'], [9, 5, 4, 1, 'right'], [9, 3, 2, 1, 'right'], [0, 1, 0, 0, 'left'],
+      [0, 1, 5, 1, 'left'], [164, 1, 5, 1, 'right'], [9, 1, 5, 1, 'right'], [0, 0, 0, 1, 'left', 1], [0, 0, 3, 1, 'left', 1], [0, 4, 0, 0, 'left', 1]];   // 17-19 group rows (blue-grey), 20-21 wrapped text, 22 long note (wrapped)
     const styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
       + '<numFmts count="2"><numFmt numFmtId="164" formatCode="' + xe(NUM) + '"/><numFmt numFmtId="165" formatCode="' + xe(NUMT) + '"/></numFmts>'
       + '<fonts count="6"><font><sz val="10"/><name val="Calibri"/></font><font><b/><sz val="10"/><name val="Calibri"/></font><font><b/><sz val="14"/><color rgb="FF1D1F63"/><name val="Calibri"/></font>'
       + '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><i/><sz val="9"/><color rgb="FF5A6B7D"/><name val="Calibri"/></font><font><b/><sz val="10"/><color rgb="FF5A3D00"/><name val="Calibri"/></font></fonts>'
-      + '<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1D1F63"/><bgColor indexed="64"/></patternFill></fill>'
-      + '<fill><patternFill patternType="solid"><fgColor rgb="FFEEF3FF"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF1C2"/><bgColor indexed="64"/></patternFill></fill></fills>'
+      + '<fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1D1F63"/><bgColor indexed="64"/></patternFill></fill>'
+      + '<fill><patternFill patternType="solid"><fgColor rgb="FFEEF3FF"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF1C2"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDCE3EE"/><bgColor indexed="64"/></patternFill></fill></fills>'
       + '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFC9D1DC"/></left><right style="thin"><color rgb="FFC9D1DC"/></right><top style="thin"><color rgb="FFC9D1DC"/></top><bottom style="thin"><color rgb="FFC9D1DC"/></bottom><diagonal/></border></borders>'
       + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="' + XS.length + '">'
       + XS.map(([nf, fo, fi, bo, ha, wr]) => '<xf numFmtId="' + nf + '" fontId="' + fo + '" fillId="' + fi + '" borderId="' + bo + '" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="' + ha + '" vertical="center"' + (wr ? ' wrapText="1"' : '') + '/></xf>').join('')
@@ -352,7 +353,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
       + '<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>'
       + '<headerFooter><oddFooter>&amp;8' + xe(sheet) + ' - Page &amp;P of &amp;N</oddFooter></headerFooter></worksheet>';
     const wb = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="' + xe(sheet) + '" sheetId="1" r:id="rId1"/></sheets>'
-      + '<definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">\'' + xe(sheet) + '\'!$' + (freeze || 1) + ':$' + (freeze || 1) + '</definedName></definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>';
+      + (freeze ? '<definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">\'' + xe(sheet) + '\'!$' + freeze + ':$' + freeze + '</definedName></definedNames>' : '') + '<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>';
     const z = ccZip([
       ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
       ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
@@ -402,6 +403,54 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     merges.push('A' + (R + 2) + ':' + col(nc - 1) + (R + 2));
     const widths = [30, 19, 20, 12, 13].concat(days.map(() => 12.5), [14, 13, 14, 8], hp ? [14, 14] : []);
     return ccXlsx('Daily Collection ' + ymd(ws) + ' to ' + ymd(we) + (op ? ' ' + op : '') + '.xlsx', 'Daily Collection', grid, merges, widths, 4);
+  }
+  // v7.26 (2026-12-11): a report document on the page (.adoc: title, meta, numbered sections, tables, notes) -> .xlsx, as shown on screen;
+  // amounts come from data-v (exact, with cents) where the cell has it, else from the text. Row colours: header navy, group blue-grey, sub amber, Total navy, striped.
+  function ccDomXlsx(file, sheet) {
+    const doc = document.querySelector('#page .adoc'); if (!doc) throw new Error('no report on the page');
+    const txt = e => (e.innerText || e.textContent || '').replace(/\s+/g, ' ').trim();
+    const grid = [], merges = [], wmax = [];
+    const col = n => { let s = ''; n++; while (n) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = (n - m - 1) / 26; } return s; };
+    const parse = (cell, s) => {   // -> {v, pct} or null
+      if (cell.dataset && cell.dataset.v != null && cell.dataset.v !== '' && isFinite(cell.dataset.v)) return {v: Number(cell.dataset.v)};
+      const m = s.replace(/^Rs\.?\s*/i, '').match(/^(\()?(-)?([\d,]*\d(?:\.\d+)?)\)?(%)?$/);
+      if (!m || (m[1] && !s.endsWith(')') && !m[4])) return null;
+      const n = Number(m[3].replace(/,/g, '')) * (m[1] || m[2] ? -1 : 1);
+      return m[4] ? {v: n / 100, pct: 1} : {v: n};
+    };
+    const line = (t, s) => { if (!t) return; const r = [{t, s: s === 2 && t.length > 110 ? 22 : s}]; if (r[0].s === 22) r.ht = 15 * Math.ceil(t.length / 120); grid.push(r); };
+    const h = doc.querySelector('.adoc-h');
+    if (h) { const co = h.querySelector('.adoc-co'), t1 = h.querySelector('h2'), sub = h.querySelector('.hint');
+      if (co) line(txt(co), 2); if (t1) line(txt(t1), 1); if (sub) line(txt(sub), 2);
+      h.querySelectorAll('.adoc-meta tr').forEach(r => line([...r.cells].map(txt).join(': '), 2));
+      line('Downloaded ' + new Date().toLocaleString('en-GB') + ' from Iceman IMS', 2); }
+    [...doc.children].forEach(el => {
+      if (el.classList.contains('adoc-h') || el.classList.contains('adoc-sign')) return;
+      if (el.matches('h3, .adoc-s')) { grid.push([]); line(txt(el), 16); return; }
+      if (el.classList.contains('adoc-n')) { grid.push([]); line('Notes', 16); el.querySelectorAll('li').forEach((li, i) => line((i + 1) + '. ' + txt(li), 2)); return; }
+      if (el.classList.contains('adoc-f')) { grid.push([]); line(txt(el), 2); return; }
+      if (el.tagName !== 'TABLE') return;
+      const occ = {}, r0 = grid.length;
+      [...el.rows].forEach((tr, ri) => {
+        const R = r0 + ri, row = grid[R] = grid[R] || [], k = tr.classList, hd = [...tr.cells].every(c => c.tagName === 'TH');
+        const sty = hd ? [3, 3, 3] : k.contains('tot') ? [10, 11, 15] : k.contains('sub') ? [8, 9, 14] : k.contains('grp') ? [17, 18, 19] : k.contains('z') ? [6, 7, 13] : [4, 5, 12];
+        let c = 0;
+        [...tr.cells].forEach(cell => {
+          while (occ[R + ',' + c]) c++;
+          const s = txt(cell), cs = cell.colSpan || 1, p = hd ? null : parse(cell, s);
+          row[c] = p ? {v: p.v, s: p.pct ? sty[2] : sty[1]} : (s === '-' && !hd ? {s: sty[1]} : {t: s, s: s.length > 45 && cs === 1 && !hd ? (sty[0] === 6 ? 21 : 20) : sty[0]});
+          for (let j = 1; j < cs; j++) { occ[R + ',' + (c + j)] = 1; row[c + j] = {s: row[c].s}; }
+          if (cs > 1) merges.push(col(c) + (R + 1) + ':' + col(c + cs - 1) + (R + 1));
+          if (cs === 1) wmax[c] = Math.max(wmax[c] || 0, p ? String(Math.round(Math.abs(p.v))).length * 1.35 + 5 : Math.min(s.length, 45) + 2);
+          c += cs;
+        });
+        if (hd) row.ht = 30;
+      });
+    });
+    if (!grid.some(r => r.length > 1)) throw new Error('this report has no table yet');
+    const nc = Math.max(...grid.map(r => r.length)), widths = [...Array(nc)].map((_, i) => Math.max(9, Math.min(46, wmax[i] || 10)));
+    grid.forEach((r, i) => { if (r.length === 1 && r[0] && r[0].t && nc > 1) merges.push('A' + (i + 1) + ':' + col(nc - 1) + (i + 1)); });
+    return ccXlsx(file.replace(/[\\/:*?"<>|]/g, '-'), sheet, grid, merges, widths, 0);
   }
   // ================= FINANCE DAILY ENTRY (v5.7, 2026-11-16) =================
   // The Finance Manager (Daily Collection Full) opens Account on today's date, can pick any date, and enters per bank account:
@@ -754,7 +803,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     const prevTxt = ymd(pa) === ymd(pb) ? fmtD(pa) + ' ' + pa.getFullYear() : fmtD(pa) + ' to ' + fmtD(pb) + ' ' + pb.getFullYear();
     // v5.9.1: the report shows the accountants' entries the way they are entered: one column per day (weekly / daily),
     // or one row per day (monthly / custom), and the customers each account collected from (the entry page's notes).
-    const dCell = (l, k) => { const v = amt(l, k); return '<td class="n">' + (v == null ? (k > ymd(today) ? '' : '-') : am(v)) + '</td>'; };
+    const dCell = (l, k) => { const v = amt(l, k); return '<td class="n"' + (v == null ? '' : ' data-v="' + v + '"') + '>' + (v == null ? (k > ymd(today) ? '' : '-') : am(v)) + '</td>'; };
     const gName = l => l.department || l.manager || '(no department)';
     const ordered = Object.keys(groups).sort().flatMap(g => groups[g]);
     let detail = '', custRows = [];
@@ -782,7 +831,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
         : R.mode === 'monthly' ? '<input type="month" id="ccRmo" value="' + R.mo + '" max="' + ymd(today).slice(0, 7) + '">'
         : R.mode === 'custom' ? '<input type="date" id="ccRf" value="' + ymd(a) + '" max="' + ymd(today) + '"><span class="hint">to</span><input type="date" id="ccRt" value="' + ymd(b) + '" max="' + ymd(today) + '">'
         : sel('ccRw', '', W.slice().reverse().map(w => [ymd(w), wkLabel(w) + ' (' + fmtD(w) + ' to ' + fmtD(addD(w, 6)) + ')']), ymd(a)))
-      + '<button class="btn p" id="rPrint">Print / Save as PDF</button><button class="btn" id="ccCsv">Download Excel (CSV)</button></div>'
+      + '<button class="btn p" id="rPrint">Print / Save as PDF</button><button class="btn" id="ccRx" title="This report as an Excel file (.xlsx)">&#11015; Excel</button><button class="btn" id="ccCsv">Download CSV</button></div>'
       + docOpen({title: title.charAt(0).toUpperCase() + title.slice(1).replace(/ (\w)/g, (m, c) => ' ' + c.toUpperCase()) + ' &middot; ' + label, sub: (op ? 'Operation ' + esc(op) : 'All my operations') + (R.mode === 'weekly' ? '' : ' &middot; weekly targets counted 1/6 per working day (Mon to Sat)') + ' &middot; Iceman IMS',
           ref: 'IMS/ACC/COL-' + mCode + '/' + refKey, period: perTxt, scope: op ? 'Operation ' + esc(op) : 'All my operations', basis: 'Accountants\' Daily Collection entries, ' + entN + ' of ' + ls.length + ' accounts entered'})
       + docSec(1, 'Summary') + docSum([['Target', am(T)], ['Collected', am(Cc)], ['Achievement', T ? pct(Cc, T) + '%' : '-'], ['Excess / (Short)', T ? am(Cc - T) : '-'], [prevLab, am(P)], ['Change vs ' + prevLab.toLowerCase(), am(Cc - P)]])
@@ -798,6 +847,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     if ($('ccRmo')) $('ccRmo').onchange = e => { if (e.target.value) { R.mo = e.target.value; cReport(); } };
     if ($('ccRf')) $('ccRf').onchange = e => { if (e.target.value) { R.from = e.target.value; if (R.to < R.from) R.to = R.from; cReport(); } };
     if ($('ccRt')) $('ccRt').onchange = e => { if (e.target.value) { R.to = e.target.value; cReport(); } };
+    $('ccRx').onclick = () => { try { ccDomXlsx('Collection ' + file + (op ? ' ' + op : '') + '.xlsx', 'Collection report'); } catch (e) { alert('Excel download failed: ' + e.message); } };
     $('ccCsv').onclick = () => csvDl('Collection ' + file, ['Operation', 'Account', 'Acc No', 'Accountant', 'Target', 'Collected', 'Percent', 'Excess/(Short)', prevLab, 'Change'], all);
     bindTabs();
   }
