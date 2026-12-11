@@ -830,7 +830,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     const entN = ls.filter(l => D.some(k => amt(l, k) != null)).length;
     // v7.27 (2026-12-11, Oshan): "Operation-wise" view = the same period and entries, bank accounts grouped into Oshan's 9 operations.
     // An account whose operation code is in no group (e.g. Jaffna JFN) gets its own row marked "not in the operation list", so totals still tie.
-    const OPW = [['MT - Colombo', ['MT', 'MTH']], ['MT - Kandy', ['MTK']], ['CBL', ['CBL', 'CBK', 'CBG']], ['AMB', ['AMB']], ['IT', ['ICE']], ['PLT', ['PLT']], ['GT - Gothatuwa', ['DEP']], ['GT - Kandy', ['KDY']], ['GT - Madawala', ['MDW']]];
+    const OPW = [['MT - Colombo', ['MT', 'MTH']], ['MT - Kandy', ['MTK']], ['CBL', ['CBL', 'CBK', 'CBG']], ['AMB', ['AMB', 'JFN']], ['IT', ['ICE']], ['PLT', ['PLT']], ['GT - Gothatuwa', ['DEP']], ['GT - Kandy', ['KDY']], ['GT - Madawala', ['MDW']]];
     const opv = R.view === 'op';
     let opRows = [];
     function cOpDoc() {
