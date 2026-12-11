@@ -552,10 +552,10 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   const wk5 = w => { const a = pd(w), e = addD(a, 4); return pad(a.getDate()) + ' to ' + pad(e.getDate()) + ' Week'; };
   function cAccRep() {
     const R = C.ar = C.ar || {sub: 'op'};
-    const tabs = '<div class="subtabs noprint"><button data-ars="op" class="' + (R.sub === 'op' ? 'on' : '') + '">Target vs collection by operation</button><button data-ars="acc" class="' + (R.sub === 'acc' ? 'on' : '') + '">Daily collection by account (week)</button></div>';
+    const tabs = '<div class="subtabs noprint"><button data-ars="op" class="' + (R.sub === 'op' ? 'on' : '') + '">Target vs collection by operation</button><button data-ars="wk" class="' + (R.sub === 'wk' ? 'on' : '') + '">Weekly target vs daily collection</button><button data-ars="acc" class="' + (R.sub === 'acc' ? 'on' : '') + '">Daily collection by account (week)</button></div>';
     $('page').innerHTML = tabs + '<div id="arBody"></div>';
     document.querySelectorAll('[data-ars]').forEach(b => b.onclick = () => { R.sub = b.dataset.ars; cAccRep(); });
-    (R.sub === 'acc' ? arAcc : arOp)();
+    ({acc: arAcc, wk: arWk}[R.sub] || arOp)();
   }
   // ---- report 1 ----
   function arData() {
@@ -568,7 +568,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
       const T = sumA(wt.slice(0, upto + 1).map(v => v || 0)), Cc = sumA(wc.slice(0, upto + 1).map(v => v || 0)), hasT = wt.slice(0, upto + 1).some(v => v != null);
       return {n, gl, wt, wc, T: hasT ? T : null, C: Cc, M: sumA(wt.map(v => v || 0))};
     });
-    return {mo, q, mk, WK, asOf, upto, G, today, col: R.col || 't', mName: new Date(q[0], q[1] - 1, 1).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'})};
+    return {mo, q, mk, WK, asOf, upto, G, today, col: R.col || 'c', mName: new Date(q[0], q[1] - 1, 1).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'})};
   }
   function arOp() {
     const X = arData(), R = C.ar, {WK, G, upto} = X;
@@ -576,7 +576,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     const n0 = v => v == null ? '<span class="hint">-</span>' : money0(v);
     const diffC = (c, t) => t == null ? '<td class="n"><span class="hint">-</span></td><td class="n"><span class="hint">-</span></td>' : '<td class="n"><b class="' + (c - t >= 0 ? 'up' : 'down') + '">' + am(c - t) + '</b></td><td class="n"><b class="' + (c - t >= 0 ? 'up' : 'down') + '">' + (t ? Math.round((c - t) / t * 100) + '%' : '-') + '</b></td>';
     let h = '<div class="wknav noprint" style="flex-wrap:wrap"><button class="btn" id="arPrev">&lsaquo; Previous month</button><button class="btn" id="arNow">This month</button><button class="btn" id="arNext">Next month &rsaquo;</button>'
-      + (WK.length ? '<label class="hint">As at ' + sel('arAs', '', WK.map(w => [w, wk5(w) + ' (' + wkLabel(pd(w)) + ')']), X.asOf) + '</label><label class="hint">Week columns ' + sel('arCol', '', [['t', 'Weekly target'], ['c', 'Weekly collection']], X.col) + '</label>' : '')
+      + (WK.length ? '<label class="hint">As at ' + sel('arAs', '', WK.map(w => [w, wk5(w) + ' (' + wkLabel(pd(w)) + ')']), X.asOf) + '</label><label class="hint">Week columns ' + sel('arCol', '', [['c', 'Weekly collection'], ['t', 'Weekly target']], X.col) + '</label>' : '')
       + '<button class="btn" id="arXl">&#11015; Excel</button><button class="btn p" id="arPr">Print / PDF</button></div>'
       + '<h2 class="pt" style="margin-bottom:2px">Target vs collection by operation &middot; ' + esc(X.mName) + '</h2>'
       + '<div class="hint">' + (WK.length ? WK.length + ' weeks, ' + fmtD(pd(WK[0])) + ' to ' + fmtD(addD(pd(WK[WK.length - 1]), 6)) + ' ' + addD(pd(WK[WK.length - 1]), 6).getFullYear() + ' &middot; as at ' + wk5(X.asOf) + ' (' + wkLabel(pd(X.asOf)) + ') &middot; week columns = ' + (X.col === 'c' ? 'collection' : 'target') : 'no weeks') + (op ? ' &middot; ' + esc(op) : '') + ' &middot; Iceman IMS</div>';
@@ -622,6 +622,75 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
      'Target = weekly targets from the first week to the "as at" week (' + (upto + 1) + ' of ' + nW + '). Collections = Daily Collection entries in the same weeks. Difference = Collections minus Target; % = Difference ÷ Target. Totals and differences are formulas. AMB includes Jaffna (NDB).']
       .forEach((t, i) => { const r = grid.length + 1; grid.push([{t: (i + 1) + '. ' + t, s: 22}]); grid[r - 1].ht = 30; merges.push('A' + r + ':' + L + r); });
     return ccXlsx('Target vs collection by operation ' + X.mo + ' as at ' + X.asOf + '.xlsx', 'Target vs collection', grid, merges, [20].concat(WK.map(() => 15), [16, 15, 15, 15, 8]), 5);
+  }
+  // ---- v7.32 (2026-12-11, Oshan): Weekly target vs daily collection: one week, per operation: what the accountants entered each day
+  // (Daily Collection) against the operation's weekly target (Monthly target by operation); running total vs target pace (1/6 per working day)
+  const grpTgt = (g, k) => g.ot != null ? g.ot : (g.gl.some(l => C.tmap[l.id + '|' + k] != null) ? sumA(g.gl.map(l => C.tmap[l.id + '|' + k] || 0)) : null);
+  function arWkData() {
+    const R = C.ar, ws = R.wws || monday(new Date()), k = ymd(ws), today = new Date(); today.setHours(0, 0, 0, 0);
+    const days = [...Array(7)].map((_, i) => addD(ws, i)), tk = ymd(today), G = opGroups(accLanes(), ws);
+    const rows = G.map(g => { const dv = days.map(d => ymd(d) > tk || !g.gl.length ? null : sumA(g.gl.map(l => amt(l, ymd(d)) || 0)));
+      return {n: g.n, gl: g.gl, dv, tot: sumA(dv.map(v => v || 0)), t: grpTgt(g, k), ent: g.gl.filter(l => amt(l, tk) != null).length}; });
+    const wd = days.filter(d => d.getDay() !== 0), past = wd.filter(d => d <= today).length, cur = days[0] <= today && today <= days[6];
+    const per = C.owper && C.owper[k] ? pd(C.owper[k]).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'}) : null;
+    return {ws, k, days, rows, past, left: 6 - past, cur, tk, per, today};
+  }
+  function arWk() {
+    const X = arWkData(), R = C.ar, {ws, days, rows, past, left, cur} = X, we = days[6];
+    const T = rows.some(r => r.t != null) ? sumA(rows.map(r => r.t || 0)) : null, Cc = sumA(rows.map(r => r.tot)), Ct = sumA(rows.filter(r => r.t != null).map(r => r.tot));
+    const pace = T == null ? null : T * past / 6, D = days.map((d, i) => rows.some(r => r.dv[i] != null) ? sumA(rows.map(r => r.dv[i] || 0)) : null);
+    const run = []; let acc = 0; D.forEach((v, i) => { if (v == null) { run.push(null); return; } acc += v; run.push(acc); });
+    const pc = (c, t) => t ? '<b class="' + (c >= t ? 'up' : 'down') + '">' + pct(c, t) + '%</b>' : '<span class="hint">-</span>';
+    const df = (c, t) => t == null ? '<span class="hint">-</span>' : '<span class="' + (c - t >= 0 ? 'up' : 'down') + '">' + am(c - t) + '</span>';
+    const n0 = v => v == null ? '' : money0(v);
+    let h = '<div class="wknav noprint"><button class="btn" id="awPrev">&lsaquo; Previous week</button><b>' + wkLabel(ws) + ' &middot; ' + fmtD(ws) + ' to ' + fmtD(we) + ' ' + we.getFullYear() + '</b><button class="btn" id="awNext">Next week &rsaquo;</button><button class="btn" id="awNow">This week</button><button class="btn" id="awXl">&#11015; Excel</button><button class="btn p" id="awPr">Print / PDF</button></div>'
+      + '<h2 class="pt" style="margin-bottom:2px">Weekly target vs daily collection &middot; ' + wkLabel(ws) + ' &middot; ' + fmtD(ws) + ' to ' + fmtD(we) + ' ' + we.getFullYear() + '</h2>'
+      + '<div class="hint">' + (X.per ? 'Week of the ' + esc(X.per) + ' targets' : 'No operation weekly targets for this week (account targets used where set)') + (op ? ' &middot; ' + esc(op) : '') + ' &middot; collection = what the accountants entered in Daily Collection &middot; Iceman IMS</div>'
+      + '<div class="grid"><div class="tile"><b>' + n0(T) + '</b><span>Week target</span></div><div class="tile ' + (T && Ct >= (pace || 0) ? 'g' : 'a') + '"><b>' + money0(Cc) + '</b><span>Collected ' + (cur ? 'so far' : 'in the week') + '</span></div>'
+      + '<div class="tile"><b>' + (T ? pct(Ct, T) + '%' : '-') + '</b><span>Achievement</span></div>'
+      + (cur && T ? '<div class="tile"><b>' + money0(pace) + '</b><span>Expected by today (' + past + ' of 6 working days)</span></div><div class="tile ' + (Ct - pace >= 0 ? 'g' : 'r') + '"><b>' + am(Ct - pace) + '</b><span>Ahead / (behind)</span></div><div class="tile a"><b>' + (left ? money0(Math.max(0, T - Ct) / left) : '-') + '</b><span>Needed per working day (' + left + ' left)</span></div>' : '<div class="tile ' + (T == null || Ct - T >= 0 ? 'g' : 'r') + '"><b>' + (T == null ? '-' : am(Ct - T)) + '</b><span>Difference</span></div>') + '</div>'
+      + '<div class="wrap"><table style="min-width:1150px"><thead><tr><th>Operation</th>' + (cur ? '<th class="n" title="Accounts with today\'s amount entered">Entered today</th>' : '') + days.map((d, i) => '<th class="n">' + DOW[i] + ' ' + d.getDate() + '</th>').join('')
+      + '<th class="n">Week total</th><th class="n">Weekly target</th><th class="n">%</th><th class="n">Difference</th></tr></thead><tbody>'
+      + rows.map((r, i) => '<tr' + (i % 2 ? ' class="z"' : '') + '><td><b>' + esc(r.n) + '</b>' + (r.gl.length ? '' : '<div class="hint" style="margin:0">no collection account</div>') + '</td>'
+        + (cur ? '<td class="n">' + (r.gl.length ? '<span class="' + (r.ent === r.gl.length ? 'up' : 'down') + '">' + r.ent + ' of ' + r.gl.length + '</span>' : '') + '</td>' : '')
+        + r.dv.map(v => '<td class="n">' + n0(v) + '</td>').join('') + '<td class="n"><b>' + (r.gl.length ? money0(r.tot) : '-') + '</b></td><td class="n">' + n0(r.t) + '</td><td class="n">' + pc(r.tot, r.t) + '</td><td class="n">' + df(r.tot, r.t) + '</td></tr>').join('')
+      + '<tr class="tot"><td>Total</td>' + (cur ? '<td></td>' : '') + D.map(v => '<td class="n">' + n0(v) + '</td>').join('') + '<td class="n">' + money0(Cc) + '</td><td class="n">' + n0(T) + '</td><td class="n">' + (T ? pct(Ct, T) + '%' : '') + '</td><td class="n">' + (T == null ? '' : am(Ct - T)) + '</td></tr>'
+      + (T ? '<tr class="sub"><td>Running total</td>' + (cur ? '<td></td>' : '') + run.map(v => '<td class="n">' + n0(v) + '</td>').join('') + '<td colspan="4"></td></tr>'
+        + '<tr class="sub"><td>Target pace</td>' + (cur ? '<td></td>' : '') + days.map((d, i) => '<td class="n">' + money0(T * Math.min(6, i + 1) / 6) + '</td>').join('') + '<td colspan="4"></td></tr>'
+        + '<tr class="sub"><td>Ahead / (behind)</td>' + (cur ? '<td></td>' : '') + run.map((v, i) => '<td class="n">' + (v == null ? '' : df(v, T * Math.min(6, i + 1) / 6)) + '</td>').join('') + '<td colspan="4"></td></tr>' : '')
+      + '</tbody></table></div>'
+      + '<div class="hint">Day columns = what the accountants entered in Daily Collection for the operation\'s bank accounts (blank = day still to come). Weekly target = the operation\'s target for this week (Account &rsaquo; Monthly target by operation); where an operation has none, its accounts\' own weekly targets are used. % = week total &divide; weekly target; Difference = week total minus target. '
+      + 'Target pace = weekly target &divide; 6 per working day (Monday to Saturday). Total % and difference count only operations with a target. AMB includes Jaffna (NDB).</div>';
+    $('arBody').innerHTML = h;
+    $('awPrev').onclick = () => { R.wws = addD(ws, -7); arWk(); }; $('awNext').onclick = () => { R.wws = addD(ws, 7); arWk(); }; $('awNow').onclick = () => { R.wws = monday(new Date()); arWk(); };
+    $('awPr').onclick = () => window.print();
+    $('awXl').onclick = () => { try { arWkXlsx(X); } catch (e) { alert('Excel not made: ' + e.message); } };
+  }
+  function arWkXlsx(X) {
+    const {ws, days, rows} = X, we = days[6], D0 = 1, cT = 8, cG = 9, cP = 10, cD = 11, L = xlCol(cD), col = xlCol;
+    const grid = [[{t: 'Weekly target vs daily collection · ' + wkLabel(ws) + ' · ' + fmtD(ws) + ' to ' + fmtD(we) + ' ' + we.getFullYear(), s: 1}],
+      [{t: (X.per ? 'Week of the ' + X.per + ' targets' : 'No operation weekly targets for this week') + (op ? ' · ' + op : '') + ' · collection = Daily Collection entries · downloaded ' + new Date().toLocaleString('en-GB') + ' from Iceman IMS', s: 2}], [],
+      [{t: 'Operation', s: 3}].concat(days.map((d, i) => ({t: DOW[i] + ' ' + d.getDate() + ' ' + fmtD(d).replace(/^\d+\s*/, ''), s: 3})), [{t: 'Week total', s: 3}, {t: 'Weekly target', s: 3}, {t: '%', s: 3}, {t: 'Difference', s: 3}])];
+    grid[3].ht = 30;
+    const f = grid.length + 1;
+    rows.forEach((r, i) => { const R = grid.length + 1, z = i % 2, tx = z ? 6 : 4, nu = z ? 7 : 5, pc = z ? 13 : 12;
+      grid.push([{t: r.n + (r.gl.length ? '' : ' (no collection account)'), s: tx}].concat(r.dv.map(v => v == null ? {s: nu} : {v, s: nu}),
+        [{f: 'SUM(B' + R + ':H' + R + ')', s: nu}, r.t == null ? {s: nu} : {v: r.t, s: nu}, {f: 'IF(N(' + col(cG) + R + ')=0,"",' + col(cT) + R + '/' + col(cG) + R + ')', s: pc}, {f: 'IF(' + col(cG) + R + '="","",' + col(cT) + R + '-' + col(cG) + R + ')', s: nu}])); });
+    const l = grid.length, R = l + 1, rg = c => col(c) + f + ':' + col(c) + l, cWt = 'SUMIF(' + rg(cG) + ',"<>",' + rg(cT) + ')', tr = [{t: 'Total', s: 10}];
+    for (let c = D0; c <= cG; c++) tr.push({f: 'SUM(' + rg(c) + ')', s: 11});
+    tr.push({f: 'IF(' + col(cG) + R + '=0,"",' + cWt + '/' + col(cG) + R + ')', s: 15}, {f: 'IF(' + col(cG) + R + '=0,"",' + cWt + '-' + col(cG) + R + ')', s: 11});
+    grid.push(tr);
+    const merges = ['A1:' + L + '1', 'A2:' + L + '2'];
+    if (rows.some(r => r.t != null)) {
+      const RR = grid.length + 1, RP = RR + 1;
+      grid.push([{t: 'Running total', s: 8}].concat(days.map((d, i) => ymd(d) > X.tk ? {s: 9} : {f: 'SUM($B' + R + ':' + col(D0 + i) + R + ')', s: 9})));
+      grid.push([{t: 'Target pace (1/6 per working day)', s: 8}].concat(days.map((d, i) => ({f: '$' + col(cG) + '$' + R + '*' + Math.min(6, i + 1) + '/6', s: 9}))));
+      grid.push([{t: 'Ahead / (behind)', s: 8}].concat(days.map((d, i) => ymd(d) > X.tk ? {s: 9} : {f: col(D0 + i) + RR + '-' + col(D0 + i) + RP, s: 9})));
+    }
+    grid.push([]);
+    const nt = 'Day columns = Daily Collection entries for the operation\'s bank accounts (blank = day still to come). Weekly target = the operation\'s target for the week (Monthly target by operation), else its accounts\' own targets. % = week total ÷ target; Difference = week total minus target; Total % and difference count only operations with a target. Target pace = weekly target ÷ 6 per working day. All totals are formulas. AMB includes Jaffna (NDB).';
+    const r = grid.length + 1; grid.push([{t: nt, s: 22}]); grid[r - 1].ht = 45; merges.push('A' + r + ':' + L + r);
+    return ccXlsx('Weekly target vs daily collection ' + ymd(ws) + '.xlsx', 'Weekly target vs collection', grid, merges, [30].concat(days.map(() => 13), [15, 15, 8, 15]), 4);
   }
   // ---- report 2 ----
   function arAcc() {
