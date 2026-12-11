@@ -155,6 +155,9 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     const [ln, t, d, fm] = await Promise.all([api('/rest/v1/cc_lanes?select=*&order=sort,name'), api('/rest/v1/cc_targets?select=lane_id,week_start,target&week_start=gte.' + from),
       fetchAll('/rest/v1/cc_daily?select=lane_id,day,amount,customers,note,by_name,updated_at&day=gte.' + from + '&order=lane_id,day'),
       fetchAll('/rest/v1/cc_fm_daily?select=*&day=gte.' + from + '&order=lane_id,day').then(r => { C.hasFm = !FM_OFF; return r; }, () => { C.hasFm = false; return []; })]);
+    // v7.28: monthly collection target per operation (Supabase/62); missing table = no monthly targets yet
+    C.otmap = {}; C.hasOt = false;
+    try { (await api('/rest/v1/cc_op_targets?select=op_group,month,target,by_name&month=gte.' + from.slice(0, 7) + '-01')).forEach(x => { if (x.target != null) C.otmap[x.op_group + '|' + x.month] = Number(x.target); }); C.hasOt = true; } catch (e) {}
     C.lanes = ln;
     C.tmap = {}; t.forEach(x => { if (x.target != null) C.tmap[x.lane_id + '|' + x.week_start] = Number(x.target); });
     C.dmap = {}; d.forEach(x => C.dmap[x.lane_id + '|' + x.day] = x);
@@ -171,6 +174,8 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     F.loaded = true;
   }
   // v7.23 (Oshan, 2026-12-10): accounts grouped by operation (first-appearance order = cc_lanes.sort), for the operation total rows
+  // v7.27 / v7.27.1 (Oshan, 2026-12-11): the 9 operations of the Operation-wise report and the monthly targets; same list as Supabase/62 cc_group_codes()
+  const OPW = [['MT - Colombo', ['MT', 'MTH']], ['MT - Kandy', ['MTK']], ['CBL', ['CBL', 'CBK', 'CBG']], ['AMB', ['AMB', 'JFN']], ['IT', ['ICE']], ['PLT', ['PLT']], ['GT - Gothatuwa', ['DEP']], ['GT - Kandy', ['KDY']], ['GT - Madawala', ['MDW']]];
   const byOp = ls => { const m = new Map(); ls.forEach(l => { if (!m.has(l.operation)) m.set(l.operation, []); m.get(l.operation).push(l); }); return [...m.entries()]; };
   const lanesF = () => C.lanes.filter(l => l.active && (!op || l.operation === op) && (!C.mgr || (l.officer || l.manager || '') === C.mgr) && (!C.lane || String(l.id) === C.lane));
   const amt = (l, day) => { const r = C.dmap[l.id + '|' + day]; return r && r.amount != null ? Number(r.amount) : null; };
@@ -241,7 +246,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     const tg = wkTgt(ls, ws), col = wkSum(ls, ws), entered = ls.filter(l => amt(l, today) != null).length, hp = !!C.hasFm, pay = wkPay(ls, ws);
     let h = fmTabs('acc') + '<h2 class="pt">Daily Collection <span class="hint">enter what each collection account collected today</span></h2><div id="ccSheet">'
       + '<div class="wknav"><button class="btn" id="ccPrev">&lsaquo; Previous week</button><b>' + wkLabel(ws) + ' &middot; ' + fmtD(ws) + ' to ' + fmtD(addD(ws, 6)) + ' ' + addD(ws, 6).getFullYear() + '</b><button class="btn" id="ccNext">Next week &rsaquo;</button><button class="btn" id="ccNow">This week</button>'
-      + (anyFull ? '<button class="btn" id="ccLanes">Manage collection accounts</button><button class="btn" id="ccCopyT" title="Fill this week\'s empty targets with last week\'s targets">Copy last week\'s targets</button>' : '') + '<button class="btn" id="ccUpd" title="One page per day: every account\'s collection, PDF print">Account Update (PDF)</button><button class="btn" id="ccXls" title="This week\'s table as an Excel file (.xlsx)">&#11015; Excel</button><button class="btn p" id="ccPrint" title="This week\'s table on one A4 page (landscape), PDF print">Print A4</button></div>' + cFilters(false)
+      + (anyFull ? '<button class="btn" id="ccLanes">Manage collection accounts</button><button class="btn" id="ccCopyT" title="Fill this week\'s empty targets with last week\'s targets">Copy last week\'s targets</button>' : '') + '<button class="btn" id="ccUpd" title="One page per day: every account\'s collection, PDF print">Account Update (PDF)</button><button class="btn" id="ccXls" title="This week\'s table as an Excel file (.xlsx)">&#11015; Excel</button><button class="btn" id="ccOpr" title="This week\'s collection by operation (MT - Colombo, MT - Kandy, CBL, AMB, IT, PLT, GT): print, Excel or CSV">Operation-wise report</button><button class="btn p" id="ccPrint" title="This week\'s table on one A4 page (landscape), PDF print">Print A4</button></div>' + cFilters(false)
       + '<div class="grid"><div class="tile"><b>' + money0(tg) + '</b><span>Week target</span></div><div class="tile ' + (col >= tg ? 'g' : 'a') + '"><b>' + money0(col) + '</b><span>Collected so far</span></div>'
       + '<div class="tile ' + (col - tg >= 0 ? 'g' : 'r') + '"><b>' + money0(col - tg) + '</b><span>Excess / (Short)</span></div><div class="tile"><b>' + (tg ? pct(col, tg) + '%' : 'no target') + '</b><span>Achievement</span></div>'
       + (hp ? '<div class="tile"><b id="ccPayT">' + money0(pay) + '</b><span>Payments this week (out)</span></div><div class="tile ' + (col - pay >= 0 ? 'g' : 'r') + '" id="ccNetTile"><b id="ccNetT">' + money0(col - pay) + '</b><span>Net (collected - payments)</span></div>' : '')
@@ -265,7 +270,8 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
       h += '<tr class="sub"><td colspan="2">' + esc(o) + ' total</td>' + days.map((d, i) => '<td class="n" id="ccS' + gi + 'D' + i + '"></td>').join('') + '<td class="n" id="ccS' + gi + 'T"></td><td class="n" id="ccS' + gi + 'G"></td><td class="n" id="ccS' + gi + 'X"></td><td class="n" id="ccS' + gi + 'P"></td>' + (hp ? '<td class="n" id="ccS' + gi + 'Pay"></td><td class="n" id="ccS' + gi + 'N"></td>' : '') + '<td class="ccAct"></td></tr>';
     });
     h += '<tr class="tot"><td colspan="2">Total</td>' + days.map((d, i) => '<td class="n" id="ccD' + i + '"></td>').join('') + '<td class="n" id="ccTT"></td><td class="n" id="ccTG"></td><td class="n" id="ccTX"></td><td class="n" id="ccTP"></td>' + (hp ? '<td class="n" id="ccTPay"></td><td class="n" id="ccTN"></td>' : '') + '<td class="ccAct"></td></tr></tbody></table></div></div>'
-      + '<div class="hint noprint">Type the amount and press Tab: it saves at once. Blank = not entered. Future days are locked; entries older than 7 days need Full access. Targets are set by Full access (Financial Controller or Admin): type in the Target column, or use Copy last week\'s targets; use Next week to set the coming week. ' + (hp ? 'Payments (week) = Genuine Suppliers + Fund Transfers out, entered day by day by the Finance Manager (Finance daily entry); Net = collected this week minus those payments. ' : '') + '&#128221; adds the customers collected from.</div><div class="err" id="ccMsg"></div>';
+      + '<div class="hint noprint">Type the amount and press Tab: it saves at once. Blank = not entered. Future days are locked; entries older than 7 days need Full access. Targets are set by Full access (Financial Controller or Admin): type in the Target column, or use Copy last week\'s targets; use Next week to set the coming week. ' + (hp ? 'Payments (week) = Genuine Suppliers + Fund Transfers out, entered day by day by the Finance Manager (Finance daily entry); Net = collected this week minus those payments. ' : '') + '&#128221; adds the customers collected from.</div><div class="err" id="ccMsg"></div>'
+      + '<div class="card noprint" id="ccMoCard" style="margin-top:14px"></div>';
     $('page').innerHTML = h;
     C.pr = {ws, ls};   // what Print A4 prints (ccDocHtml)
     calcRows(ls, days);
@@ -277,11 +283,69 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     $('ccUpd').onclick = () => cUpdate();
     $('ccPrint').onclick = () => window.print();
     $('ccXls').onclick = () => { try { ccExcel(); } catch (e) { alert('Excel download failed: ' + e.message); } };
+    $('ccOpr').onclick = () => { const t = ymd(new Date()); C.rp = Object.assign(C.rp || {d: t, mo: t.slice(0, 7), from: ymd(monday(new Date())), to: t}, {mode: 'weekly', wk: ymd(ws), view: 'op'}); cReport(); window.scrollTo(0, 0); };
+    opMonthCard();
     bindCF(cEntry);
     document.querySelectorAll('#page .cin').forEach(i => i.onchange = () => saveCell(i, ls, days));
     document.querySelectorAll('#page .tin').forEach(i => i.onchange = () => saveTarget(i, ws, ls, days));
     bindTabs();
     document.querySelectorAll('#page [data-cdet]').forEach(b => b.onclick = () => detPanel(Number(b.dataset.cdet), ws));
+  }
+  // v7.28 (2026-12-11, Oshan): monthly collection target per operation on the Daily Collection tab. Full access types the target;
+  // everyone sees month-to-date collection, %, balance, pace (target x working days passed / working days in the month, Mon to Sat)
+  // and what is needed per remaining working day. Saved in cc_op_targets (Supabase/62).
+  function opMonthCard() {
+    const box = $('ccMoCard'); if (!box) return;
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const mo = C.mo || (C.mo = ymd(today).slice(0, 7)), q = mo.split('-').map(Number), a = new Date(q[0], q[1] - 1, 1), b = new Date(q[0], q[1], 0), mk = mo + '-01';
+    const D = []; for (let d = new Date(a); d <= b; d = addD(d, 1)) D.push(d);
+    const W = D.filter(d => d.getDay() !== 0), past = W.filter(d => d <= today).length, left = W.length - past;
+    const act = C.lanes.filter(l => l.active);
+    const G = OPW.filter(([n, cs]) => cs.some(c => canC(c, 'view')) && (!op || cs.includes(op))).map(([n, cs]) => {
+      const gl = act.filter(l => cs.includes(l.operation)), t = C.otmap[n + '|' + mk], c = sumA(D.filter(d => d <= today).map(d => sumA(gl.map(l => amt(l, ymd(d)) || 0))));
+      return {n, cs, gl, t: t == null ? null : t, c, f: cs.some(x => canC(x, 'full'))};
+    });
+    if (!G.length) { box.innerHTML = ''; return; }
+    const anyF = G.some(g => g.f), T = sumA(G.map(g => g.t || 0)), Ca = sumA(G.map(g => g.c)), Cc = sumA(G.filter(g => g.t != null).map(g => g.c)), nT = G.filter(g => g.t != null).length, cur = mo === ymd(today).slice(0, 7), fut = a > today;
+    const pace = t => t == null ? null : W.length ? t * past / W.length : 0;
+    const need = (t, c) => t == null ? null : left ? Math.max(0, t - c) / left : null;
+    const cell = (v, cls) => '<td class="n' + (cls ? ' ' + cls : '') + '">' + (v == null ? '<span class="hint">-</span>' : am(v)) + '</td>';
+    const pc = (c, t) => '<td class="n">' + (t ? '<b class="' + (c >= (pace(t) || 0) ? 'up' : 'down') + '">' + pct(c, t) + '%</b>' : '<span class="hint">-</span>') + '</td>';
+    const rowH = g => { const p = pace(g.t), gap = g.t == null ? null : g.c - p;
+      return '<tr><td><b>' + esc(g.n) + '</b>' + (g.gl.length ? '<div class="hint" style="margin:1px 0 0">' + g.gl.length + ' account' + (g.gl.length > 1 ? 's' : '') + '</div>' : '<div class="hint" style="margin:1px 0 0">no collection account in IMS</div>') + '</td>'
+        + '<td class="n">' + (g.f && C.hasOt ? '<input class="otin" type="number" step="1" min="0" data-g="' + esc(g.n) + '" value="' + (g.t == null ? '' : g.t) + '" placeholder="set target" style="width:130px;text-align:right">' : (g.t == null ? '<span class="hint">not set</span>' : money0(g.t))) + '</td>'
+        + cell(g.gl.length ? g.c : null) + pc(g.c, g.t) + cell(g.t == null ? null : g.t - g.c) + cell(cur ? p : null) + (cur && gap != null ? '<td class="n"><span class="' + (gap >= 0 ? 'up' : 'down') + '">' + (gap >= 0 ? 'ahead ' : 'behind ') + money0(Math.abs(gap)) + '</span></td>' : '<td></td>') + cell(cur || fut ? need(g.t, g.c) : null) + '</tr>'; };
+    const P = pace(T), gapT = Cc - P;
+    box.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Monthly target by operation &middot; ' + a.toLocaleDateString('en-GB', {month: 'long', year: 'numeric'}) + '</h3>'
+      + '<div class="wknav" style="margin:0"><button class="btn" id="ccMoPrev">&lsaquo; Previous month</button><button class="btn" id="ccMoNow">This month</button><button class="btn" id="ccMoNext">Next month &rsaquo;</button>' + (anyF && C.hasOt ? '<button class="btn" id="ccMoCopy" title="Fill this month\'s empty targets with last month\'s targets">Copy last month\'s targets</button>' : '') + '</div></div>'
+      + (C.hasOt ? '' : '<div class="ins a">Monthly targets are not set up in the database yet (Supabase/62).</div>')
+      + '<div class="grid" style="margin-top:8px"><div class="tile"><b>' + money0(T) + '</b><span>Month target (all operations)</span></div><div class="tile ' + (T && Cc >= (P || 0) ? 'g' : 'a') + '"><b>' + money0(Ca) + '</b><span>Collected ' + (cur ? 'month to date' : fut ? '(month not started)' : 'in the month') + (nT && nT < G.length ? '; ' + money0(Cc) + ' in the ' + nT + ' operation' + (nT > 1 ? 's' : '') + ' with a target' : '') + '</span></div>'
+      + '<div class="tile"><b>' + (T ? pct(Cc, T) + '%' : '-') + '</b><span>Achievement</span></div><div class="tile ' + (T - Cc > 0 ? 'r' : 'g') + '"><b>' + am(T - Cc) + '</b><span>Balance to target</span></div>'
+      + '<div class="tile"><b>' + past + ' of ' + W.length + '</b><span>Working days passed (Mon to Sat)</span></div>' + (cur || fut ? '<div class="tile a"><b>' + (left && T ? money0(Math.max(0, T - Cc) / left) : '-') + '</b><span>Needed per working day (' + left + ' left)</span></div>' : '') + '</div>'
+      + '<div class="wrap" style="box-shadow:none"><table><thead><tr><th>Operation</th><th class="n">Monthly target</th><th class="n">Collected</th><th class="n">%</th><th class="n">Balance</th><th class="n">Expected by today</th><th class="n">Ahead / behind</th><th class="n">Needed per working day</th></tr></thead><tbody>'
+      + G.map(rowH).join('')
+      + '<tr class="tot"><td>Total' + (nT && nT < G.length ? '<div style="font-weight:400;font-size:11px">% / balance / pace: the ' + nT + ' operation' + (nT > 1 ? 's' : '') + ' with a target</div>' : '') + '</td>' + cell(T || null) + cell(Ca) + pc(Cc, T) + cell(T ? T - Cc : null) + cell(cur && T ? P : null) + (cur && T ? '<td class="n">' + (gapT >= 0 ? 'ahead ' : 'behind ') + money0(Math.abs(gapT)) + '</td>' : '<td></td>') + cell((cur || fut) && T && left ? Math.max(0, T - Cc) / left : null) + '</tr></tbody></table></div>'
+      + '<div class="hint">Collected = what the accountants entered in Daily Collection for the operation\'s bank accounts' + (cur ? ' up to today' : '') + '. Expected by today = monthly target &times; working days passed &divide; working days in the month (Monday to Saturday). '
+      + (anyF ? 'Type the monthly target and press Tab: it saves at once (Full access). ' : 'Monthly targets are set by Full access (Financial Controller or Admin). ') + 'AMB includes Jaffna (NDB).</div><div class="err" id="ccMoMsg"></div>';
+    const mv = n => { C.mo = ymd(new Date(q[0], q[1] - 1 + n, 1)).slice(0, 7); opMonthCard(); };
+    $('ccMoPrev').onclick = () => mv(-1); $('ccMoNext').onclick = () => mv(1); $('ccMoNow').onclick = () => { C.mo = ymd(today).slice(0, 7); opMonthCard(); };
+    if ($('ccMoCopy')) $('ccMoCopy').onclick = async () => {
+      const pk = ymd(new Date(q[0], q[1] - 2, 1)), rows = G.filter(g => g.f && g.t == null && C.otmap[g.n + '|' + pk] != null).map(g => ({op_group: g.n, month: mk, target: C.otmap[g.n + '|' + pk]}));
+      if (!rows.length) { $('ccMoMsg').textContent = 'Nothing to copy: last month has no targets for the empty operations.'; return; }
+      try { await api('/rest/v1/cc_op_targets?on_conflict=op_group,month', {method: 'POST', body: rows, headers: {Prefer: 'resolution=merge-duplicates,return=minimal'}}); rows.forEach(r => C.otmap[r.op_group + '|' + mk] = r.target); opMonthCard(); }
+      catch (e) { $('ccMoMsg').textContent = e.message; }
+    };
+    box.querySelectorAll('.otin').forEach((i, ix) => i.onchange = async () => {
+      const g = i.dataset.g, v = i.value === '' ? null : Number(i.value);
+      if (v != null && (!isFinite(v) || v < 0)) { i.classList.add('bad'); $('ccMoMsg').textContent = 'Type a target of 0 or more.'; return; }
+      try {
+        await api('/rest/v1/cc_op_targets?on_conflict=op_group,month', {method: 'POST', body: {op_group: g, month: mk, target: v}, headers: {Prefer: 'resolution=merge-duplicates,return=minimal'}});
+        if (v == null) delete C.otmap[g + '|' + mk]; else C.otmap[g + '|' + mk] = v;
+        const wasHere = box.contains(document.activeElement) || document.activeElement === document.body;
+        opMonthCard(); const all = box.querySelectorAll('.otin'), n = all[ix]; if (n) { n.classList.add('ok'); setTimeout(() => n.classList.remove('ok'), 1200); }
+        if (wasHere && all[ix + 1]) all[ix + 1].focus();
+      } catch (e) { i.classList.add('bad'); $('ccMoMsg').textContent = e.message; }
+    });
   }
   // v7.18: the Daily Collection week as an official document (built from the saved figures at print time; one row per collection account)
   function ccDocHtml() {
@@ -830,16 +894,22 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     const entN = ls.filter(l => D.some(k => amt(l, k) != null)).length;
     // v7.27 (2026-12-11, Oshan): "Operation-wise" view = the same period and entries, bank accounts grouped into Oshan's 9 operations.
     // An account whose operation code is in no group (e.g. Jaffna JFN) gets its own row marked "not in the operation list", so totals still tie.
-    const OPW = [['MT - Colombo', ['MT', 'MTH']], ['MT - Kandy', ['MTK']], ['CBL', ['CBL', 'CBK', 'CBG']], ['AMB', ['AMB', 'JFN']], ['IT', ['ICE']], ['PLT', ['PLT']], ['GT - Gothatuwa', ['DEP']], ['GT - Kandy', ['KDY']], ['GT - Madawala', ['MDW']]];
     const opv = R.view === 'op';
     let opRows = [];
     function cOpDoc() {
       const used = new Set(), G = OPW.map(([n, cs]) => { const gl = ls.filter(l => cs.includes(l.operation)); gl.forEach(l => used.add(l.id)); return {n, cs, gl}; });
       byOp(ls.filter(l => !used.has(l.id))).forEach(([o, gl]) => G.push({n: (o === 'JFN' ? 'Jaffna' : o) + ' (not in the operation list)', cs: [o], gl, other: true}));
-      const shown = G.filter(g => g.gl.length), none = G.filter(g => !g.gl.length);
+      const hasMt = g => D.some(k => (C.otmap || {})[g.n + '|' + k.slice(0, 7) + '-01'] != null), shown = G.filter(g => g.gl.length || hasMt(g)), none = G.filter(g => !g.gl.length && !hasMt(g));
       const gD = (g, k) => sumA(g.gl.map(l => amt(l, k) || 0));
+      // v7.28: an operation's target for the period = its monthly target (cc_op_targets) spread over the month's working days (Mon to Sat);
+      // a month without a monthly target falls back to the accounts' weekly targets (1/6 per working day), as before
+      const wdm = {}, wdIn = mk => wdm[mk] || (wdm[mk] = (() => { const y = +mk.slice(0, 4), m = +mk.slice(5, 7), n = new Date(y, m, 0).getDate(); let c = 0; for (let i = 1; i <= n; i++) if (new Date(y, m - 1, i).getDay() !== 0) c++; return c; })());
+      let usedMo = false;
+      const gTgt = g => { let s = 0, viaW = false; D.forEach(k => { const d0 = pd(k); if (d0.getDay() === 0) return; const mt = (C.otmap || {})[g.n + '|' + k.slice(0, 7) + '-01'];
+          if (mt != null) { s += mt / wdIn(k.slice(0, 7)); usedMo = true; } else { viaW = true; s += sumA(g.gl.map(l => (C.tmap[l.id + '|' + ymd(monday(d0))] || 0) / 6)); } }); return Math.round(s * 100) / 100; };
+      const T = sumA(shown.map(gTgt));
       const pc = (x, y) => '<td class="n">' + (y ? pct(x, y) + '%' : '') + '</td>';
-      const st = shown.map(g => ({g, t: sumA(g.gl.map(rTgt)), c: sumA(g.gl.map(l => rSum(l, D))), p: sumA(g.gl.map(l => rSum(l, PD))), n: g.gl.length, e: g.gl.filter(l => D.some(k => amt(l, k) != null)).length}));
+      const st = shown.map(g => ({g, t: gTgt(g), c: sumA(g.gl.map(l => rSum(l, D))), p: sumA(g.gl.map(l => rSum(l, PD))), n: g.gl.length, e: g.gl.filter(l => D.some(k => amt(l, k) != null)).length}));
       opRows = st.map(x => [x.g.n, x.e + ' of ' + x.n, x.t, x.c, x.t ? pct(x.c, x.t) : null, x.t ? x.c - x.t : null, Cc ? Math.round(1000 * x.c / Cc) / 10 : null, x.p, x.c - x.p]);
       const tbl2 = docSec(2, 'Collection by operation') + '<table class="adoc-t"><thead><tr><th>Operation</th><th class="n">Accounts entered</th><th class="n">Target</th><th class="n">Collected</th><th class="n">%</th><th class="n">Excess / (Short)</th><th class="n">Share of total</th><th class="n">' + prevLab + '</th><th class="n">Change</th></tr></thead><tbody>'
         + st.map((x, i) => '<tr' + (i % 2 ? ' class="z"' : '') + '><td><b>' + esc(x.g.n) + '</b></td><td class="n">' + x.e + ' of ' + x.n + '</td>' + (x.t ? tdA(x.t) : '<td class="n">-</td>') + tdA(x.c) + pc(x.c, x.t) + (x.t ? tdA(x.c - x.t) : '<td></td>') + '<td class="n">' + (Cc ? (100 * x.c / Cc).toFixed(1) + '%' : '') + '</td>' + tdA(x.p) + tdA(x.c - x.p) + '</tr>').join('')
@@ -869,6 +939,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
         + '<div class="adoc-n"><b>What the figures say</b><ol>' + says.map(x => '<li>' + x + '</li>').join('') + '</ol></div>'
         + docNotes(['Operations and their bank accounts: ' + G.filter(g => !g.other).map(g => esc(g.n) + ' = ' + (g.gl.length ? g.gl.map(l => esc(l.name)).join(', ') : 'no collection account in IMS')).join('; ') + '.'].concat(G.some(g => g.other) ? ['Rows marked "not in the operation list" (* in the daily table) are accounts outside the 9 operations; they are kept so the total equals all accounts.'] : [])
           .concat(none.length ? [none.map(g => esc(g.n)).join(', ') + ': no collection account in IMS' + (ls.length < C.lanes.filter(l => l.active).length ? ' for your access' : '') + ', so not shown in the tables.'] : [])
+          .concat(usedMo ? ['Targets: each operation\'s monthly target (Daily Collection › Monthly target by operation) spread evenly over the month\'s working days (Monday to Saturday); a month with no monthly target uses the accounts\' weekly targets. Account rows in section 4 show the accounts\' own weekly targets.'] : [])
           .concat(['Figures are the amounts the accountants entered in Account › Daily Collection; "-" = not entered for that day.', prevLab + ' = ' + prevTxt + '. Change = this period minus ' + prevLab.toLowerCase() + '.'])
           .concat(R.mode === 'weekly' ? [] : ['Targets are weekly: each working day (Monday to Saturday) counts one sixth of its week\'s target, Sundays none.']))
         + docSign(SIGN_ACC) + docEnd();
