@@ -350,7 +350,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
       + '<tr class="tot"><td>Total</td>' + WK.map((w, i) => { const t = sumA(G.map(g => g.wt[i] || 0)), c = sumA(G.map(g => g.wc[i])); return '<td class="n">' + money0(t) + '<div style="font-weight:400;font-size:11px">' + (pd(w) > today ? 'not started' : money0(c) + (t ? ' &middot; ' + pct(c, t) + '%' : '')) + '</div></td>'; }).join('')
       + '<td class="n">' + money0(T) + '<div style="font-weight:400;font-size:11px">' + money0(Ca) + (T ? ' &middot; ' + pct(Ca, T) + '%' : '') + '</div></td></tr></tbody></table></div>' : '';
     box.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Monthly target by operation &middot; ' + new Date(q[0], q[1] - 1, 1).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'}) + ' <span class="hint" style="font-weight:400">' + perTxt + '</span></h3>'
-      + '<div class="wknav" style="margin:0"><button class="btn" id="ccMoPrev">&lsaquo; Previous month</button><button class="btn" id="ccMoNow">This month</button><button class="btn" id="ccMoNext">Next month &rsaquo;</button>' + (anyF && C.hasOw ? '<button class="btn p" id="ccMoEdit" title="Set each operation\'s target week by week; the month target is the sum">&#9998; Weekly targets</button>' : '') + '</div></div>'
+      + '<div class="wknav" style="margin:0"><button class="btn" id="ccMoPrev">&lsaquo; Previous month</button><button class="btn" id="ccMoNow">This month</button><button class="btn" id="ccMoNext">Next month &rsaquo;</button><button class="btn" id="ccMoXl" title="Download this panel (month summary and week by week) as an Excel file">&#11015; Excel</button>' + (anyF && C.hasOw ? '<button class="btn p" id="ccMoEdit" title="Set each operation\'s target week by week; the month target is the sum">&#9998; Weekly targets</button>' : '') + '</div></div>'
       + (C.hasOw ? '' : '<div class="ins a">Weekly operation targets are not set up in the database yet (Supabase/63).</div>')
       + (!byW && C.hasOw ? '<div class="ins a">No weekly targets for this month yet.' + (anyF ? ' Click &#9998; Weekly targets to set them.' : ' They are set by Full access (Financial Controller or Admin).') + '</div>' : '')
       + '<div class="grid" style="margin-top:8px"><div class="tile"><b>' + money0(T) + '</b><span>Month target (all operations)</span></div><div class="tile ' + (T && Cc >= (P || 0) ? 'g' : 'a') + '"><b>' + money0(Ca) + '</b><span>Collected ' + (cur ? 'to date' : fut ? '(not started)' : 'in the period') + (nT && nT < G.length ? '; ' + money0(Cc) + ' in the ' + nT + ' operation' + (nT > 1 ? 's' : '') + ' with a target' : '') + '</span></div>'
@@ -364,7 +364,51 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
       + 'The weekly targets also set the week target on this page, the dashboard charts and the Operation-wise report. AMB includes Jaffna (NDB).</div><div class="err" id="ccMoMsg"></div>';
     const mv = n => { C.mo = ymd(new Date(q[0], q[1] - 1 + n, 1)).slice(0, 7); opMonthCard(); };
     $('ccMoPrev').onclick = () => mv(-1); $('ccMoNext').onclick = () => mv(1); $('ccMoNow').onclick = () => { C.mo = null; opMonthCard(); };
+    $('ccMoXl').onclick = () => { try { opMoXlsx({mo, q, WK, G, past, left, W: W.length, cur, fut, perTxt, pace, need, today}); } catch (e) { $('ccMoMsg').textContent = 'Excel not made: ' + e.message; } };
     if ($('ccMoEdit')) $('ccMoEdit').onclick = () => { C.moEdit = true; C.moWeeks = WK.length ? WK.slice() : owDefaultWeeks(mk); opMonthCard(); };
+  }
+  const xlCol = n => { let s = ''; n++; while (n) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = (n - m - 1) / 26; } return s; };
+  // v7.30 (2026-12-11, Oshan): Monthly target panel -> .xlsx: 1. month summary, 2. week by week (target, collected, %).
+  // %, balance, ahead / behind, needed per day and all totals are formulas; total % / balance use only operations with a target (as on screen).
+  function opMoXlsx(X) {
+    const nW = X.WK.length, nc = Math.max(9, 1 + 3 * (nW + 1)), L = xlCol(nc - 1), mName = new Date(X.q[0], X.q[1] - 1, 1).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'});
+    const grid = [[{t: 'Monthly collection target by operation · ' + mName, s: 1}],
+      [{t: 'Period ' + X.perTxt.replace(/&middot;/g, '·') + ' · working days passed ' + X.past + ' of ' + X.W + ' (Monday to Saturday)' + (op ? ' · Operation ' + op : '') + ' · downloaded ' + new Date().toLocaleString('en-GB') + ' from Iceman IMS', s: 2}],
+      [], [{t: '1. Month summary', s: 16}]];
+    const merges = ['A1:' + L + '1', 'A2:' + L + '2'], sty = i => i % 2 ? {tx: 6, nu: 7, pc: 13} : {tx: 4, nu: 5, pc: 12};
+    grid.push(['Operation', 'Accounts', 'Month target', 'Collected', '%', 'Balance', 'Expected by today', 'Ahead / (behind)', 'Needed per working day'].map(t => ({t, s: 3}))); grid[grid.length - 1].ht = 30;
+    const f1 = grid.length + 1, live = X.cur || X.fut;
+    X.G.forEach((g, i) => { const R = grid.length + 1, y = sty(i), has = g.t != null, p = X.pace(g.t);
+      grid.push([{t: g.n, s: y.tx}, {t: g.gl.length ? g.gl.length + ' account' + (g.gl.length > 1 ? 's' : '') : 'no account in IMS', s: y.tx}, has ? {v: g.t, s: y.nu} : {s: y.nu}, g.gl.length ? {v: g.c, s: y.nu} : {s: y.nu},
+        {f: 'IF(N(C' + R + ')=0,"",N(D' + R + ')/C' + R + ')', v: g.t ? g.c / g.t : null, s: y.pc},
+        {f: 'IF(C' + R + '="","",C' + R + '-N(D' + R + '))', v: has ? g.t - g.c : null, s: y.nu},
+        X.cur && has ? {v: p, s: y.nu} : {s: y.nu},
+        {f: 'IF(G' + R + '="","",N(D' + R + ')-G' + R + ')', v: X.cur && has ? g.c - p : null, s: y.nu},
+        live && has && X.left ? {f: 'MAX(0,F' + R + ')/' + X.left, v: X.need(g.t, g.c), s: y.nu} : {s: y.nu}]); });
+    const l1 = grid.length, R1 = l1 + 1, rg = c => xlCol(c) + f1 + ':' + xlCol(c) + l1, cWt = 'SUMIF(' + rg(2) + ',"<>",' + rg(3) + ')';
+    grid.push([{t: 'Total', s: 10}, {s: 10}, {f: 'SUM(' + rg(2) + ')', s: 11}, {f: 'SUM(' + rg(3) + ')', s: 11}, {f: 'IF(C' + R1 + '=0,"",' + cWt + '/C' + R1 + ')', s: 15}, {f: 'IF(C' + R1 + '=0,"",C' + R1 + '-' + cWt + ')', s: 11},
+      X.cur ? {f: 'SUM(' + rg(6) + ')', s: 11} : {s: 11}, X.cur ? {f: 'IF(G' + R1 + '=0,"",' + cWt + '-G' + R1 + ')', s: 11} : {s: 11}, live && X.left ? {f: 'IF(C' + R1 + '=0,"",MAX(0,F' + R1 + ')/' + X.left + ')', s: 11} : {s: 11}]);
+    const notes = ['Month target = the sum of the operation\'s weekly targets' + (nW ? '' : ' (no weekly targets: the monthly figure is used)') + '. Collected = Daily Collection entries for the operation\'s bank accounts in the period' + (X.cur ? ', up to today' : '') + '.',
+      'Expected by today = month target × working days passed ÷ working days in the period. Needed per working day = balance ÷ ' + X.left + ' working days left. Total % and balance count only operations with a target. AMB includes Jaffna (NDB).'];
+    if (nW) {
+      grid.push([], [{t: '2. Week by week · target, collected, %', s: 16}]);
+      const r0 = grid.length + 1, hA = [{t: 'Operation', s: 3}], hB = [{s: 3}];
+      X.WK.concat(['T']).forEach((w, i) => { const c = 1 + 3 * i; hA[c] = {t: w === 'T' ? 'Total (month)' : wkLab(w) + ' (' + wkLabel(pd(w)) + ')', s: 3}; hA[c + 1] = {s: 3}; hA[c + 2] = {s: 3};
+        hB[c] = {t: 'Target', s: 3}; hB[c + 1] = {t: 'Collected', s: 3}; hB[c + 2] = {t: '%', s: 3}; merges.push(xlCol(c) + r0 + ':' + xlCol(c + 2) + r0); });
+      grid.push(hA, hB); merges.push('A' + r0 + ':A' + (r0 + 1)); hA.ht = 22;
+      const f2 = grid.length + 1, pcF = (c, R) => ({f: 'IF(OR(N(' + xlCol(c) + R + ')=0,' + xlCol(c + 1) + R + '=""),"",' + xlCol(c + 1) + R + '/' + xlCol(c) + R + ')'});
+      X.G.forEach((g, i) => { const R = grid.length + 1, y = sty(i), row = [{t: g.n, s: y.tx}];
+        X.WK.forEach((w, j) => { const t = g.wt[j], fu = pd(w) > X.today; row.push(t == null ? {s: y.nu} : {v: t, s: y.nu}, fu || !g.gl.length ? {s: y.nu} : {v: g.wc[j], s: y.nu}, Object.assign(pcF(1 + 3 * j, R), {s: y.pc})); });
+        const c = 1 + 3 * nW; row.push({f: 'SUM(' + X.WK.map((w, j) => xlCol(1 + 3 * j) + R).join(',') + ')', s: y.nu}, {f: 'SUM(' + X.WK.map((w, j) => xlCol(2 + 3 * j) + R).join(',') + ')', s: y.nu}, Object.assign(pcF(c, R), {s: y.pc}));
+        grid.push(row); });
+      const l2 = grid.length, R2 = l2 + 1, tr = [{t: 'Total', s: 10}];
+      for (let j = 0; j <= nW; j++) { const c = 1 + 3 * j; tr.push({f: 'SUM(' + xlCol(c) + f2 + ':' + xlCol(c) + l2 + ')', s: 11}, j < nW && pd(X.WK[j]) > X.today ? {s: 11} : {f: 'SUM(' + xlCol(c + 1) + f2 + ':' + xlCol(c + 1) + l2 + ')', s: 11}, Object.assign(pcF(c, R2), {s: 15})); }
+      grid.push(tr);
+      notes.push('Week by week: blank Collected = the week has not started. Week % = collected ÷ that week\'s target.');
+    }
+    grid.push([], [{t: 'Notes', s: 16}]);
+    notes.forEach((t, i) => { const R = grid.length + 1; grid.push([{t: (i + 1) + '. ' + t, s: 22}]); grid[R - 1].ht = 15 * Math.ceil(t.length / 150) + 4; merges.push('A' + R + ':' + L + R); });
+    return ccXlsx('Collection target by operation ' + X.mo + '.xlsx', 'Monthly target', grid, merges, [22, 15].concat([...Array(nc - 2)].map(() => 14)), 0);
   }
   // v7.29: the weekly target sub form (Full access): rows = operations, columns = the month's weeks, live row / column totals
   function owForm() {
@@ -373,7 +417,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     const other = WK.filter(w => C.owper[w] && C.owper[w] !== mk);
     const val = (g, w) => { const v = C.owmap[g + '|' + w]; return v == null || (C.owper[w] && C.owper[w] !== mk) ? '' : v; };
     box.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">&#9998; Weekly targets &middot; ' + new Date(q[0], q[1] - 1, 1).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'}) + '</h3>'
-      + '<div class="wknav" style="margin:0"><button class="btn" id="owAdd">+ Add week</button><button class="btn" id="owDel"' + (WK.length > 1 ? '' : ' disabled') + '>&minus; Remove last week</button><button class="btn" id="owCopy" title="Fill the empty cells with the previous month\'s weekly figures, week by week">Copy previous month</button><button class="btn" id="owCancel">Cancel</button><button class="btn p" id="owSave">Save</button></div></div>'
+      + '<div class="wknav" style="margin:0"><button class="btn" id="owAdd">+ Add week</button><button class="btn" id="owDel"' + (WK.length > 1 ? '' : ' disabled') + '>&minus; Remove last week</button><button class="btn" id="owCopy" title="Fill the empty cells with the previous month\'s weekly figures, week by week">Copy previous month</button><button class="btn" id="owXl" title="Download the weekly targets as they are in the form now (row and column totals as formulas)">&#11015; Excel</button><button class="btn" id="owCancel">Cancel</button><button class="btn p" id="owSave">Save</button></div></div>'
       + '<div class="hint">Type each operation\'s collection target for each week (Rs). The month target is the row total. Weeks run Monday to Sunday; the heading shows Monday to Friday like the target sheet. Blank = no target for that week.</div>'
       + (other.length ? '<div class="ins a">' + other.map(w => wkLab(w) + ' is in the ' + pd(C.owper[w]).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'}) + ' targets').join('; ') + '. Saving moves it to this month.</div>' : '')
       + '<div class="wrap" style="box-shadow:none"><table id="owT"><thead><tr><th>Operation</th>' + WK.map(w => '<th class="n">' + wkLab(w) + '<div class="hint" style="margin:0;font-weight:400">' + wkLabel(pd(w)) + '</div></th>').join('') + '<th class="n">Total</th></tr></thead><tbody>'
@@ -391,6 +435,19 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     $('owAdd').onclick = () => { keep(); C.moWeeks.push(ymd(addD(pd(WK[WK.length - 1]), 7))); opMonthCard(); };
     $('owDel').onclick = () => { keep(); C.moWeeks.pop(); opMonthCard(); };
     $('owCancel').onclick = () => { C.moEdit = false; C.owDraft = null; opMonthCard(); };
+    $('owXl').onclick = () => {   // v7.30: the form as it is now (saved or not) -> .xlsx
+      const nc = WK.length + 2, L = xlCol(nc - 1), mName = new Date(q[0], q[1] - 1, 1).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'});
+      const grid = [[{t: 'Weekly collection targets by operation · ' + mName, s: 1}], [{t: WK.length + ' weeks, ' + fmtD(pd(WK[0])) + ' to ' + fmtD(addD(pd(WK[WK.length - 1]), 4)) + ' (Monday to Friday headings) · downloaded ' + new Date().toLocaleString('en-GB') + ' from Iceman IMS', s: 2}], [],
+        [{t: 'Operation', s: 3}].concat(WK.map(w => ({t: wkLab(w) + ' (' + wkLabel(pd(w)) + ')', s: 3})), [{t: 'Total (month target)', s: 3}])];
+      grid[3].ht = 30;
+      G.forEach((g, i) => { const R = grid.length + 1, z = i % 2;
+        grid.push([{t: g.n, s: z ? 6 : 4}].concat(WK.map(w => { const i2 = box.querySelector('.owin[data-g="' + g.n + '"][data-w="' + w + '"]'), raw = i2 ? i2.value : String(val(g.n, w)); return raw === '' ? {s: z ? 7 : 5} : {v: Number(raw), s: z ? 7 : 5}; }),
+          [{f: 'SUM(B' + R + ':' + xlCol(WK.length) + R + ')', v: sumA(WK.map(w => cellV(g.n, w))), s: z ? 7 : 5}])); });
+      const R = grid.length + 1, tr = [{t: 'Total', s: 10}];
+      for (let c = 1; c < nc; c++) tr.push({f: 'SUM(' + xlCol(c) + '5:' + xlCol(c) + (R - 1) + ')', s: 11});
+      grid.push(tr, [], [{t: 'Blank = no target for that week. Weeks run Monday to Sunday; the heading shows Monday to Friday like the target sheet. Row and column totals are formulas.', s: 2}]);
+      ccXlsx('Weekly collection targets ' + mo + '.xlsx', 'Weekly targets', grid, ['A1:' + L + '1', 'A2:' + L + '2', 'A' + (R + 2) + ':' + L + (R + 2)], [20].concat(WK.map(() => 17), [19]), 4);
+    };
     $('owCopy').onclick = () => { const pw = owWeeks(ymd(new Date(q[0], q[1] - 2, 1))); if (!pw.length) { $('owMsg').textContent = 'The previous month has no weekly targets to copy.'; return; }
       let n = 0; box.querySelectorAll('.owin').forEach(i => { const ix = WK.indexOf(i.dataset.w), src = pw[Math.min(ix, pw.length - 1)], v = C.owmap[i.dataset.g + '|' + src]; if (i.value === '' && v != null) { i.value = v; n++; } });
       tot(); $('owMsg').textContent = n ? n + ' cells filled from the previous month. Check them, then Save.' : 'No empty cells to fill.'; };
