@@ -251,57 +251,48 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   }
   function bindCF(again) { const m = $('ccMgr'); if (m) m.onchange = () => { C.mgr = m.value; again(); }; const l = $('ccLane'); if (l) l.onchange = () => { C.lane = l.value; again(); }; }
 
+  // v7.31 (2026-12-11, Oshan): Daily Collection = only the accountants' week table (enter the amounts). Targets moved to
+  // Account > Monthly target by operation (cTarget), reports to Account > Account Report (cAccRep).
   function cEntry() {
     const ws = C.wk || monday(new Date()); C.wk = ws;
     const days = [...Array(7)].map((_, i) => addD(ws, i)), today = ymd(new Date()), ls = lanesF();
     const anyFull = C.lanes.some(l => canC(l.operation, 'full'));
-    const tg = wkTgt(ls, ws), col = wkSum(ls, ws), entered = ls.filter(l => amt(l, today) != null).length, hp = !!C.hasFm, pay = wkPay(ls, ws);
-    let h = fmTabs('acc') + '<h2 class="pt">Daily Collection <span class="hint">enter what each collection account collected today</span></h2><div id="ccSheet">'
+    let h = '<h2 class="pt">Daily Collection <span class="hint">accountants enter what each collection account collected, day by day</span></h2><div id="ccSheet">'
       + '<div class="wknav"><button class="btn" id="ccPrev">&lsaquo; Previous week</button><b>' + wkLabel(ws) + ' &middot; ' + fmtD(ws) + ' to ' + fmtD(addD(ws, 6)) + ' ' + addD(ws, 6).getFullYear() + '</b><button class="btn" id="ccNext">Next week &rsaquo;</button><button class="btn" id="ccNow">This week</button>'
-      + (anyFull ? '<button class="btn" id="ccLanes">Manage collection accounts</button><button class="btn" id="ccCopyT" title="Fill this week\'s empty targets with last week\'s targets">Copy last week\'s targets</button>' : '') + '<button class="btn" id="ccUpd" title="One page per day: every account\'s collection, PDF print">Account Update (PDF)</button><button class="btn" id="ccXls" title="This week\'s table as an Excel file (.xlsx)">&#11015; Excel</button><button class="btn" id="ccOpr" title="This week\'s collection by operation (MT - Colombo, MT - Kandy, CBL, AMB, IT, PLT, GT): print, Excel or CSV">Operation-wise report</button><button class="btn p" id="ccPrint" title="This week\'s table on one A4 page (landscape), PDF print">Print A4</button></div>' + cFilters(false)
-      + '<div class="grid"><div class="tile"><b>' + money0(tg) + '</b><span>Week target</span></div><div class="tile ' + (col >= tg ? 'g' : 'a') + '"><b>' + money0(col) + '</b><span>Collected so far</span></div>'
-      + '<div class="tile ' + (col - tg >= 0 ? 'g' : 'r') + '"><b>' + money0(col - tg) + '</b><span>Excess / (Short)</span></div><div class="tile"><b>' + (tg ? pct(col, tg) + '%' : 'no target') + '</b><span>Achievement</span></div>'
-      + (hp ? '<div class="tile"><b id="ccPayT">' + money0(pay) + '</b><span>Payments this week (out)</span></div><div class="tile ' + (col - pay >= 0 ? 'g' : 'r') + '" id="ccNetTile"><b id="ccNetT">' + money0(col - pay) + '</b><span>Net (collected - payments)</span></div>' : '')
-      + (ymd(ws) === ymd(monday(new Date())) ? '<div class="tile a"><b>' + entered + ' of ' + ls.length + '</b><span>Accounts entered today</span></div>' : '') + '</div>'
-      + '<div class="wrap"><table class="ccGrid" data-print-land style="min-width:' + (hp ? 1400 : 1200) + 'px"><thead><tr><th>Collection account</th><th>Accountant</th>' + days.map((d, i) => '<th class="n">' + DOW[i] + ' ' + d.getDate() + '</th>').join('')
-      + '<th class="n">Total</th><th class="n">Target</th><th class="n">Excess/(Short)</th><th class="n">%</th>' + (hp ? '<th class="n" title="Genuine Suppliers + Fund Transfers out, entered daily by the Finance Manager">Payments (week)</th><th class="n" title="Collected this week minus the payments">Net</th>' : '') + '<th class="ccAct"></th></tr></thead><tbody>';
-    if (!ls.length) h += '<tr><td colspan="' + (hp ? 16 : 14) + '" class="hint">No collection accounts for your access. The Admin gives access in Permission (Daily Collection).</td></tr>';
+      + (anyFull ? '<button class="btn" id="ccLanes">Manage collection accounts</button>' : '') + '</div>' + cFilters(false)
+      + '<div class="wrap"><table class="ccGrid" data-print-land style="min-width:1000px"><thead><tr><th>Collection account</th><th>Accountant</th>' + days.map((d, i) => '<th class="n">' + DOW[i] + ' ' + d.getDate() + '</th>').join('')
+      + '<th class="n">Total</th><th class="ccAct"></th></tr></thead><tbody>';
+    if (!ls.length) h += '<tr><td colspan="11" class="hint">No collection accounts for your access. The Admin gives access in Permission (Daily Collection).</td></tr>';
     let zi = 0;
     byOp(ls).forEach(([o, gl], gi) => { gl.forEach(l => {
-      const e = canC(l.operation, 'edit'), f = canC(l.operation, 'full'), t = C.tmap[l.id + '|' + ymd(ws)];
+      const e = canC(l.operation, 'edit'), f = canC(l.operation, 'full');
       h += '<tr' + (zi++ % 2 ? ' class="z"' : '') + '><td><b>' + esc(l.name) + '</b> <span class="tag t-b">' + esc(l.operation) + '</span>' + (accInfo(l) ? '<div class="hint" style="margin:2px 0 0;white-space:nowrap">' + esc(accInfo(l)) + '</div>' : '') + '</td><td>' + esc(l.officer || '') + '</td>'
         + days.map(d => {
           const k = ymd(d), r = C.dmap[l.id + '|' + k], v = r && r.amount != null ? r.amount : '', old = (new Date() - d) / 864e5 > 7.99, lock = k > today || (old && !f);
           return '<td class="n">' + (e && !lock ? '<input class="cin" type="number" step="0.01" min="0" data-l="' + l.id + '" data-d="' + k + '" value="' + v + '"' + (v === '' && k < today ? ' style="background:var(--danger-soft)" placeholder="not entered"' : '') + (r && r.customers ? ' title="' + esc(r.customers) + '"' : '') + '>' : (v === '' ? '<span class="hint">' + (k > today ? '' : '-') + '</span>' : money0(v))) + '</td>';
         }).join('')
-        + '<td class="n"><b id="ccT' + l.id + '"></b></td><td class="n">' + (f ? '<input class="tin" type="number" step="1" min="0" data-l="' + l.id + '" value="' + (t == null ? '' : t) + '">' : (t == null ? '<span class="hint">not set</span>' : money0(t))) + '</td>'
-        + '<td class="n" id="ccX' + l.id + '"></td><td class="n" id="ccP' + l.id + '"></td>'
-        + (hp ? '<td class="n">' + money0(wkPay([l], ws)) + '</td><td class="n" id="ccN' + l.id + '"></td>' : '')
-        + '<td class="ccAct"><button class="btn q" data-cdet="' + l.id + '" title="Customers and notes for the week">&#128221;</button></td></tr>';
+        + '<td class="n"><b id="ccT' + l.id + '"></b></td><td class="ccAct"><button class="btn q" data-cdet="' + l.id + '" title="Customers and notes for the week">&#128221;</button></td></tr>';
     });
-      h += '<tr class="sub"><td colspan="2">' + esc(o) + ' total</td>' + days.map((d, i) => '<td class="n" id="ccS' + gi + 'D' + i + '"></td>').join('') + '<td class="n" id="ccS' + gi + 'T"></td><td class="n" id="ccS' + gi + 'G"></td><td class="n" id="ccS' + gi + 'X"></td><td class="n" id="ccS' + gi + 'P"></td>' + (hp ? '<td class="n" id="ccS' + gi + 'Pay"></td><td class="n" id="ccS' + gi + 'N"></td>' : '') + '<td class="ccAct"></td></tr>';
+      h += '<tr class="sub"><td colspan="2">' + esc(o) + ' total</td>' + days.map((d, i) => '<td class="n" id="ccS' + gi + 'D' + i + '"></td>').join('') + '<td class="n" id="ccS' + gi + 'T"></td><td class="ccAct"></td></tr>';
     });
-    h += '<tr class="tot"><td colspan="2">Total</td>' + days.map((d, i) => '<td class="n" id="ccD' + i + '"></td>').join('') + '<td class="n" id="ccTT"></td><td class="n" id="ccTG"></td><td class="n" id="ccTX"></td><td class="n" id="ccTP"></td>' + (hp ? '<td class="n" id="ccTPay"></td><td class="n" id="ccTN"></td>' : '') + '<td class="ccAct"></td></tr></tbody></table></div></div>'
-      + '<div class="hint noprint">Type the amount and press Tab: it saves at once. Blank = not entered. Future days are locked; entries older than 7 days need Full access. Targets are set by Full access (Financial Controller or Admin): type in the Target column, or use Copy last week\'s targets; use Next week to set the coming week. ' + (hp ? 'Payments (week) = Genuine Suppliers + Fund Transfers out, entered day by day by the Finance Manager (Finance daily entry); Net = collected this week minus those payments. ' : '') + '&#128221; adds the customers collected from.</div><div class="err" id="ccMsg"></div>'
-      + '<div class="card noprint" id="ccMoCard" style="margin-top:14px"></div>';
+    h += '<tr class="tot"><td colspan="2">Total</td>' + days.map((d, i) => '<td class="n" id="ccD' + i + '"></td>').join('') + '<td class="n" id="ccTT"></td><td class="ccAct"></td></tr></tbody></table></div></div>'
+      + '<div class="hint noprint">Type the amount and press Tab: it saves at once. Blank = not entered. Future days are locked; entries older than 7 days need Full access. &#128221; adds the customers collected from. '
+      + 'Targets: Account &rsaquo; Monthly target by operation. Reports and Excel: Account &rsaquo; Account Report.</div><div class="err" id="ccMsg"></div>';
     $('page').innerHTML = h;
-    C.pr = {ws, ls};   // what Print A4 prints (ccDocHtml)
+    C.pr = {ws, ls};
     calcRows(ls, days);
     $('ccPrev').onclick = () => { C.wk = addD(ws, -7); cEntry(); };
     $('ccNext').onclick = () => { C.wk = addD(ws, 7); cEntry(); };
     $('ccNow').onclick = () => { C.wk = monday(new Date()); cEntry(); };
     if ($('ccLanes')) $('ccLanes').onclick = lanesPanel;
-    if ($('ccCopyT')) $('ccCopyT').onclick = () => copyTargets(ws);
-    $('ccUpd').onclick = () => cUpdate();
-    $('ccPrint').onclick = () => window.print();
-    $('ccXls').onclick = () => { try { ccExcel(); } catch (e) { alert('Excel download failed: ' + e.message); } };
-    $('ccOpr').onclick = () => { const t = ymd(new Date()); C.rp = Object.assign(C.rp || {d: t, mo: t.slice(0, 7), from: ymd(monday(new Date())), to: t}, {mode: 'weekly', wk: ymd(ws), view: 'op'}); cReport(); window.scrollTo(0, 0); };
-    opMonthCard();
     bindCF(cEntry);
     document.querySelectorAll('#page .cin').forEach(i => i.onchange = () => saveCell(i, ls, days));
-    document.querySelectorAll('#page .tin').forEach(i => i.onchange = () => saveTarget(i, ws, ls, days));
-    bindTabs();
     document.querySelectorAll('#page [data-cdet]').forEach(b => b.onclick = () => detPanel(Number(b.dataset.cdet), ws));
+  }
+  // v7.31: Account > Monthly target by operation (the v7.28-v7.30 panel, now its own page)
+  function cTarget() {
+    $('page').innerHTML = '<h2 class="pt">Monthly target by operation <span class="hint">each operation\'s collection target, week by week, and the month\'s progress</span></h2><div class="card" id="ccMoCard"></div>';
+    opMonthCard();
   }
   // v7.28 / v7.29 (2026-12-11, Oshan): monthly collection target per operation on the Daily Collection tab.
   // v7.29: the target is set WEEK BY WEEK in a sub form (Weekly targets; cc_op_week_targets, Supabase/63). A target month (period)
@@ -462,7 +453,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
         for (const w of gone) await api('/rest/v1/cc_op_week_targets?period=eq.' + mk + '&week_start=eq.' + w + '&op_group=in.' + encodeURIComponent('(' + eg.map(g => '"' + g + '"').join(',') + ')'), {method: 'DELETE', headers: {Prefer: 'return=minimal'}});
         rows.forEach(r => { C.owper[r.week_start] = mk; if (r.target == null) delete C.owmap[r.op_group + '|' + r.week_start]; else C.owmap[r.op_group + '|' + r.week_start] = r.target; });
         gone.forEach(w => { eg.forEach(g => delete C.owmap[g + '|' + w]); if (!Object.keys(C.owmap).some(k => k.endsWith('|' + w))) delete C.owper[w]; });
-        C.moEdit = false; C.owDraft = null; cEntry();
+        C.moEdit = false; C.owDraft = null; cTarget();
       } catch (e) { $('owSave').disabled = false; $('owMsg').textContent = 'Not saved: ' + e.message; }
     };
   }
@@ -547,45 +538,146 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
     return z;
   }
-  function ccExcel() {
-    const ws = C.pr.ws, ls = C.pr.ls, hp = !!C.hasFm, we = addD(ws, 6), days = [...Array(7)].map((_, i) => addD(ws, i));
-    const col = n => { let s = ''; n++; while (n) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = (n - m - 1) / 26; } return s; };
-    const head = ['Collection account', 'A/C No', 'Company / bank', 'Operation', 'Accountant'].concat(days.map((d, i) => DOW[i] + ' ' + d.getDate() + ' ' + fmtD(d).replace(/^\d+\s*/, '')), ['Total', 'Target', 'Excess / (Short)', '%'], hp ? ['Payments (week)', 'Net'] : []);
-    const D0 = 5, cT = D0 + 7, cG = cT + 1, cX = cT + 2, cP = cT + 3, cPay = cT + 4, cN = cT + 5, nc = head.length;
-    const scope = (op ? 'Operation ' + op : 'All operations') + (C.mgr ? ' · Accountant ' + C.mgr : '');
-    const grid = [[{t: 'Daily Collection · ' + wkLabel(ws) + ' · ' + fmtD(ws) + ' to ' + fmtD(we) + ' ' + we.getFullYear(), s: 1}], [{t: scope + ' · downloaded ' + new Date().toLocaleString('en-GB') + ' from Iceman IMS', s: 2}], [], head.map(t => ({t, s: 3}))];
+  // v7.31 (2026-12-11, Oshan): Account > Account Report. Two reports from Daily Collection + Monthly target by operation:
+  //  1. Target vs collection by operation (Oshan's layout: one column per week of the target month, Total, Target, Collections, Difference value / %)
+  //  2. Daily collection by account for a week (the Daily Collection Excel layout), grouped into the 9 operations with their weekly targets
+  const accLanes = () => C.lanes.filter(l => l.active && (!op || l.operation === op));
+  function opGroups(ls, ws) {   // the 9 operations (+ any other code), accounts in ls, the operation's weekly target for week ws
+    const k = ws ? ymd(ws) : null, G = OPW.filter(([n, cs]) => cs.some(c => canC(c, 'view')) && (!op || cs.includes(op))).map(([n, cs]) => {
+      const ot = k && C.owmap ? C.owmap[n + '|' + k] : undefined; return {n, cs, gl: ls.filter(l => cs.includes(l.operation)), ot: ot == null ? null : ot}; });
+    const known = [].concat(...OPW.map(x => x[1]));
+    byOp(ls.filter(l => !known.includes(l.operation))).forEach(([o, gl]) => G.push({n: o + ' (not in the operation list)', cs: [o], gl, ot: null}));
+    return G.filter(g => g.gl.length || g.ot != null);
+  }
+  const wk5 = w => { const a = pd(w), e = addD(a, 4); return pad(a.getDate()) + ' to ' + pad(e.getDate()) + ' Week'; };
+  function cAccRep() {
+    const R = C.ar = C.ar || {sub: 'op'};
+    const tabs = '<div class="subtabs noprint"><button data-ars="op" class="' + (R.sub === 'op' ? 'on' : '') + '">Target vs collection by operation</button><button data-ars="acc" class="' + (R.sub === 'acc' ? 'on' : '') + '">Daily collection by account (week)</button></div>';
+    $('page').innerHTML = tabs + '<div id="arBody"></div>';
+    document.querySelectorAll('[data-ars]').forEach(b => b.onclick = () => { R.sub = b.dataset.ars; cAccRep(); });
+    (R.sub === 'acc' ? arAcc : arOp)();
+  }
+  // ---- report 1 ----
+  function arData() {
+    const R = C.ar, today = new Date(); today.setHours(0, 0, 0, 0);
+    const mo = R.mo || ymd(today).slice(0, 7), q = mo.split('-').map(Number), mk = mo + '-01', WK = owWeeks(mk);
+    const started = WK.filter(w => pd(w) <= today), asOf = R.as && WK.includes(R.as) ? R.as : (started.length ? started[started.length - 1] : WK[0]), upto = WK.indexOf(asOf);
+    const act = accLanes();
+    const G = OPW.filter(([n, cs]) => cs.some(c => canC(c, 'view')) && (!op || cs.includes(op))).map(([n, cs]) => {
+      const gl = act.filter(l => cs.includes(l.operation)), wt = WK.map(w => C.owmap[n + '|' + w]), wc = WK.map(w => pd(w) > today || !gl.length ? null : wkSum(gl, pd(w)));
+      const T = sumA(wt.slice(0, upto + 1).map(v => v || 0)), Cc = sumA(wc.slice(0, upto + 1).map(v => v || 0)), hasT = wt.slice(0, upto + 1).some(v => v != null);
+      return {n, gl, wt, wc, T: hasT ? T : null, C: Cc, M: sumA(wt.map(v => v || 0))};
+    });
+    return {mo, q, mk, WK, asOf, upto, G, today, col: R.col || 't', mName: new Date(q[0], q[1] - 1, 1).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'})};
+  }
+  function arOp() {
+    const X = arData(), R = C.ar, {WK, G, upto} = X;
+    const wv = (g, j) => X.col === 'c' ? g.wc[j] : g.wt[j];
+    const n0 = v => v == null ? '<span class="hint">-</span>' : money0(v);
+    const diffC = (c, t) => t == null ? '<td class="n"><span class="hint">-</span></td><td class="n"><span class="hint">-</span></td>' : '<td class="n"><b class="' + (c - t >= 0 ? 'up' : 'down') + '">' + am(c - t) + '</b></td><td class="n"><b class="' + (c - t >= 0 ? 'up' : 'down') + '">' + (t ? Math.round((c - t) / t * 100) + '%' : '-') + '</b></td>';
+    let h = '<div class="wknav noprint" style="flex-wrap:wrap"><button class="btn" id="arPrev">&lsaquo; Previous month</button><button class="btn" id="arNow">This month</button><button class="btn" id="arNext">Next month &rsaquo;</button>'
+      + (WK.length ? '<label class="hint">As at ' + sel('arAs', '', WK.map(w => [w, wk5(w) + ' (' + wkLabel(pd(w)) + ')']), X.asOf) + '</label><label class="hint">Week columns ' + sel('arCol', '', [['t', 'Weekly target'], ['c', 'Weekly collection']], X.col) + '</label>' : '')
+      + '<button class="btn" id="arXl">&#11015; Excel</button><button class="btn p" id="arPr">Print / PDF</button></div>'
+      + '<h2 class="pt" style="margin-bottom:2px">Target vs collection by operation &middot; ' + esc(X.mName) + '</h2>'
+      + '<div class="hint">' + (WK.length ? WK.length + ' weeks, ' + fmtD(pd(WK[0])) + ' to ' + fmtD(addD(pd(WK[WK.length - 1]), 6)) + ' ' + addD(pd(WK[WK.length - 1]), 6).getFullYear() + ' &middot; as at ' + wk5(X.asOf) + ' (' + wkLabel(pd(X.asOf)) + ') &middot; week columns = ' + (X.col === 'c' ? 'collection' : 'target') : 'no weeks') + (op ? ' &middot; ' + esc(op) : '') + ' &middot; Iceman IMS</div>';
+    if (!WK.length) { $('arBody').innerHTML = h + '<div class="card">No weekly targets for ' + esc(X.mName) + ' yet. They are set in Account &rsaquo; Monthly target by operation &rsaquo; &#9998; Weekly targets.</div>'; arOpBind(X); return; }
+    h += '<div class="wrap"><table style="min-width:1100px"><thead><tr><th rowspan="2">Operation</th>' + WK.map((w, j) => '<th rowspan="2" class="n"' + (j > upto ? ' style="opacity:.75"' : '') + '>' + wk5(w) + '<div style="font-weight:400;font-size:11px">' + wkLabel(pd(w)) + '</div></th>').join('')
+      + '<th rowspan="2" class="n">Total</th><th rowspan="2" class="n">Target</th><th rowspan="2" class="n">Collections</th><th colspan="2" style="text-align:center">Difference</th></tr><tr><th class="n">Value</th><th class="n">%</th></tr></thead><tbody>'
+      + G.map((g, i) => '<tr' + (i % 2 ? ' class="z"' : '') + '><td><b>' + esc(g.n) + '</b>' + (g.gl.length ? '' : '<div class="hint" style="margin:0">no collection account</div>') + '</td>' + WK.map((w, j) => '<td class="n">' + n0(wv(g, j)) + '</td>').join('')
+        + '<td class="n"><b>' + money0(sumA(WK.map((w, j) => wv(g, j) || 0))) + '</b></td><td class="n">' + n0(g.T) + '</td><td class="n">' + (g.gl.length ? money0(g.C) : '<span class="hint">-</span>') + '</td>' + diffC(g.C, g.T) + '</tr>').join('');
+    const TT = G.some(g => g.T != null) ? sumA(G.map(g => g.T || 0)) : null, CC = sumA(G.map(g => g.C));
+    h += '<tr class="tot"><td>Total</td>' + WK.map((w, j) => '<td class="n">' + (G.some(g => wv(g, j) != null) ? money0(sumA(G.map(g => wv(g, j) || 0))) : '-') + '</td>').join('') + '<td class="n">' + money0(sumA(G.map(g => sumA(WK.map((w, j) => wv(g, j) || 0))))) + '</td><td class="n">' + n0(TT) + '</td><td class="n">' + money0(CC) + '</td>'
+      + (TT == null ? '<td></td><td></td>' : '<td class="n">' + am(CC - TT) + '</td><td class="n">' + (TT ? Math.round((CC - TT) / TT * 100) + '%' : '-') + '</td>') + '</tr></tbody></table></div>'
+      + '<div class="hint">Week columns: ' + (X.col === 'c' ? 'what the accountants entered in Daily Collection for the operation\'s bank accounts in each week (blank = week not started); Total = collected in the month so far.' : 'the operation\'s weekly targets (Monthly target by operation); Total = the month target.')
+      + ' Target = the weekly targets from the first week to the "as at" week (' + (upto + 1) + ' of ' + WK.length + ' weeks). Collections = Daily Collection entries in the same weeks' + (pd(X.asOf) <= X.today && X.today <= addD(pd(X.asOf), 6) ? ', up to today' : '') + '. Difference = Collections minus Target; % = Difference &divide; Target. AMB includes Jaffna (NDB). GT - Madawala has no collection account in IMS yet.</div>';
+    $('arBody').innerHTML = h; arOpBind(X);
+  }
+  function arOpBind(X) {
+    const R = C.ar, mv = n => { R.mo = ymd(new Date(X.q[0], X.q[1] - 1 + n, 1)).slice(0, 7); R.as = null; arOp(); };
+    $('arPrev').onclick = () => mv(-1); $('arNext').onclick = () => mv(1); $('arNow').onclick = () => { R.mo = null; R.as = null; arOp(); };
+    if ($('arAs')) $('arAs').onchange = e => { R.as = e.target.value; arOp(); };
+    if ($('arCol')) $('arCol').onchange = e => { R.col = e.target.value; arOp(); };
+    $('arPr').onclick = () => window.print();
+    $('arXl').onclick = () => { try { if (!X.WK.length) throw new Error('no weekly targets for this month'); arOpXlsx(X); } catch (e) { alert('Excel not made: ' + e.message); } };
+  }
+  function arOpXlsx(X) {
+    const {WK, G, upto} = X, nW = WK.length, cT = nW + 1, cG = nW + 2, cC = nW + 3, cD = nW + 4, cP = nW + 5, L = xlCol(cP), wv = (g, j) => X.col === 'c' ? g.wc[j] : g.wt[j];
+    const grid = [[{t: 'Target vs collection by operation · ' + X.mName, s: 1}],
+      [{t: nW + ' weeks, ' + fmtD(pd(WK[0])) + ' to ' + fmtD(addD(pd(WK[nW - 1]), 6)) + ' · as at ' + wk5(X.asOf) + ' (' + wkLabel(pd(X.asOf)) + ') · week columns = weekly ' + (X.col === 'c' ? 'collection' : 'target') + (op ? ' · ' + op : '') + ' · downloaded ' + new Date().toLocaleString('en-GB') + ' from Iceman IMS', s: 2}], []];
+    const hA = [{t: 'Operation', s: 3}].concat(WK.map(w => ({t: wk5(w) + ' (' + wkLabel(pd(w)) + ')', s: 3})), [{t: 'Total', s: 3}, {t: 'Target', s: 3}, {t: 'Collections', s: 3}, {t: 'Difference', s: 3}, {s: 3}]);
+    const hB = [...Array(cP + 1)].map(() => ({s: 3})); hB[cD] = {t: 'Value', s: 3}; hB[cP] = {t: '%', s: 3};
+    grid.push(hA, hB); hA.ht = 30;
+    const merges = ['A1:' + L + '1', 'A2:' + L + '2', xlCol(cD) + '4:' + xlCol(cP) + '4'];
+    for (let c = 0; c < cD; c++) merges.push(xlCol(c) + '4:' + xlCol(c) + '5');
+    const f = grid.length + 1;
+    G.forEach((g, i) => { const R = grid.length + 1, z = i % 2, tx = z ? 6 : 4, nu = z ? 7 : 5, pc = z ? 13 : 12;
+      grid.push([{t: g.n, s: tx}].concat(WK.map((w, j) => wv(g, j) == null ? {s: nu} : {v: wv(g, j), s: nu}),
+        [{f: 'SUM(B' + R + ':' + xlCol(nW) + R + ')', s: nu}, g.T == null ? {s: nu} : {v: g.T, s: nu}, g.gl.length ? {v: g.C, s: nu} : {s: nu},
+         {f: 'IF(' + xlCol(cG) + R + '="","",N(' + xlCol(cC) + R + ')-' + xlCol(cG) + R + ')', s: nu}, {f: 'IF(N(' + xlCol(cG) + R + ')=0,"",' + xlCol(cD) + R + '/' + xlCol(cG) + R + ')', s: pc}])); });
+    const l = grid.length, R = l + 1, tr = [{t: 'Total', s: 10}];
+    for (let c = 1; c <= cC; c++) tr.push({f: 'SUM(' + xlCol(c) + f + ':' + xlCol(c) + l + ')', s: 11});
+    tr.push({f: 'IF(' + xlCol(cG) + R + '=0,"",SUMIF(' + xlCol(cG) + f + ':' + xlCol(cG) + l + ',"<>",' + xlCol(cC) + f + ':' + xlCol(cC) + l + ')-' + xlCol(cG) + R + ')', s: 11}, {f: 'IF(' + xlCol(cG) + R + '=0,"",' + xlCol(cD) + R + '/' + xlCol(cG) + R + ')', s: 15});
+    grid.push(tr, []);
+    ['Week columns: ' + (X.col === 'c' ? 'collection entered in Daily Collection for each week (blank = not started); Total = collected in the month so far.' : 'the operation\'s weekly targets; Total = the month target.'),
+     'Target = weekly targets from the first week to the "as at" week (' + (upto + 1) + ' of ' + nW + '). Collections = Daily Collection entries in the same weeks. Difference = Collections minus Target; % = Difference ÷ Target. Totals and differences are formulas. AMB includes Jaffna (NDB).']
+      .forEach((t, i) => { const r = grid.length + 1; grid.push([{t: (i + 1) + '. ' + t, s: 22}]); grid[r - 1].ht = 30; merges.push('A' + r + ':' + L + r); });
+    return ccXlsx('Target vs collection by operation ' + X.mo + ' as at ' + X.asOf + '.xlsx', 'Target vs collection', grid, merges, [20].concat(WK.map(() => 15), [16, 15, 15, 15, 8]), 5);
+  }
+  // ---- report 2 ----
+  function arAcc() {
+    const R = C.ar, ws = R.ws || monday(new Date()); R.ws = ws;
+    const days = [...Array(7)].map((_, i) => addD(ws, i)), we = addD(ws, 6), ls = accLanes(), G = opGroups(ls, ws), k = ymd(ws), tk = ymd(new Date());
+    const gT = g => g.ot != null ? g.ot : (g.gl.some(l => C.tmap[l.id + '|' + k] != null) ? sumA(g.gl.map(l => C.tmap[l.id + '|' + k] || 0)) : null);
+    const xs = (c, t) => t ? '<td class="n"><span class="' + (c - t >= 0 ? 'up' : 'down') + '">' + am(c - t) + '</span></td><td class="n">' + pct(c, t) + '%</td>' : '<td></td><td></td>';
+    const dayV = (l, d) => { const v = amt(l, ymd(d)); return v == null ? '<span class="hint">' + (ymd(d) > tk ? '' : '-') + '</span>' : money0(v); };
+    let h = '<div class="wknav noprint"><button class="btn" id="aaPrev">&lsaquo; Previous week</button><b>' + wkLabel(ws) + ' &middot; ' + fmtD(ws) + ' to ' + fmtD(we) + ' ' + we.getFullYear() + '</b><button class="btn" id="aaNext">Next week &rsaquo;</button><button class="btn" id="aaNow">This week</button><button class="btn" id="aaXl">&#11015; Excel</button><button class="btn p" id="aaPr">Print / PDF</button></div>'
+      + '<h2 class="pt" style="margin-bottom:2px">Daily collection by account &middot; ' + wkLabel(ws) + ' &middot; ' + fmtD(ws) + ' to ' + fmtD(we) + ' ' + we.getFullYear() + '</h2><div class="hint">' + (op ? 'Operation ' + esc(op) : 'All operations') + ' &middot; Iceman IMS</div>'
+      + '<div class="wrap"><table style="min-width:1250px"><thead><tr><th>Collection account</th><th>A/C No</th><th>Company / bank</th><th>Operation</th><th>Accountant</th>' + days.map((d, i) => '<th class="n">' + DOW[i] + ' ' + d.getDate() + '</th>').join('') + '<th class="n">Total</th><th class="n">Target</th><th class="n">Excess / (Short)</th><th class="n">%</th></tr></thead><tbody>';
+    let zi = 0, TT = 0, TG = 0, anyT = false; const DT = days.map(() => 0);
+    G.forEach(g => {
+      g.gl.forEach(l => { const tot = wkSum([l], ws), t = g.ot == null ? C.tmap[l.id + '|' + k] : null;
+        h += '<tr' + (zi++ % 2 ? ' class="z"' : '') + '><td>' + esc(l.name) + '</td><td>' + esc(l.acc_no || '') + '</td><td>' + esc(l.department || '') + '</td><td>' + esc(l.operation || '') + '</td><td>' + esc(l.officer || '') + '</td>' + days.map(d => '<td class="n">' + dayV(l, d) + '</td>').join('')
+          + '<td class="n"><b>' + money0(tot) + '</b></td><td class="n">' + (t == null ? '' : money0(t)) + '</td>' + xs(tot, t) + '</tr>'; });
+      const ds = days.map(d => sumA(g.gl.map(l => amt(l, ymd(d)) || 0))), tot = sumA(ds), t = gT(g);
+      ds.forEach((v, i) => DT[i] += v); TT += tot; if (t != null) { TG += t; anyT = true; }
+      h += '<tr class="sub"><td colspan="5">' + esc(g.n) + ' total' + (g.gl.length ? '' : ' <span style="font-weight:400">(no collection account)</span>') + '</td>' + ds.map(v => '<td class="n">' + money0(v) + '</td>').join('') + '<td class="n">' + money0(tot) + '</td><td class="n">' + (t == null ? '' : money0(t)) + '</td>' + xs(tot, t) + '</tr>';
+    });
+    h += '<tr class="tot"><td colspan="5">Total</td>' + DT.map(v => '<td class="n">' + money0(v) + '</td>').join('') + '<td class="n">' + money0(TT) + '</td><td class="n">' + (anyT ? money0(TG) : '') + '</td>' + (anyT && TG ? '<td class="n">' + am(TT - TG) + '</td><td class="n">' + pct(TT, TG) + '%</td>' : '<td></td><td></td>') + '</tr></tbody></table></div>'
+      + '<div class="hint">Blank day = no amount entered (or a day still to come). Operation total target = the operation\'s weekly target (Monthly target by operation); where an operation has none, its accounts\' own weekly targets are used. Excess / (Short) = week total minus the target. AMB includes Jaffna (NDB).</div>';
+    $('arBody').innerHTML = h;
+    $('aaPrev').onclick = () => { R.ws = addD(ws, -7); arAcc(); }; $('aaNext').onclick = () => { R.ws = addD(ws, 7); arAcc(); }; $('aaNow').onclick = () => { R.ws = monday(new Date()); arAcc(); };
+    $('aaPr').onclick = () => window.print();
+    $('aaXl').onclick = () => { try { ccExcel(ws); } catch (e) { alert('Excel download failed: ' + e.message); } };
+  }
+  // v7.31: the week by account Excel (Daily Collection layout), grouped into the 9 operations; operation total target = its weekly target
+  function ccExcel(ws) {
+    ws = ws || (C.pr && C.pr.ws) || monday(new Date());
+    const ls = accLanes(), G = opGroups(ls, ws), k = ymd(ws), we = addD(ws, 6), days = [...Array(7)].map((_, i) => addD(ws, i));
+    const col = xlCol, head = ['Collection account', 'A/C No', 'Company / bank', 'Operation', 'Accountant'].concat(days.map((d, i) => DOW[i] + ' ' + d.getDate() + ' ' + fmtD(d).replace(/^\d+\s*/, '')), ['Total', 'Target', 'Excess / (Short)', '%']);
+    const D0 = 5, cT = D0 + 7, cG = cT + 1, nc = head.length;
+    const grid = [[{t: 'Daily collection by account · ' + wkLabel(ws) + ' · ' + fmtD(ws) + ' to ' + fmtD(we) + ' ' + we.getFullYear(), s: 1}], [{t: (op ? 'Operation ' + op : 'All operations') + ' · downloaded ' + new Date().toLocaleString('en-GB') + ' from Iceman IMS', s: 2}], [], head.map(t => ({t, s: 3}))];
     grid[3].ht = 30;
     const merges = ['A1:' + col(nc - 1) + '1', 'A2:' + col(nc - 1) + '2'], subRows = [];
+    const xP = (R, s1, s2) => [{f: 'IF(' + col(cG) + R + '="","",' + col(cT) + R + '-' + col(cG) + R + ')', s: s1}, {f: 'IF(N(' + col(cG) + R + ')=0,"",' + col(cT) + R + '/' + col(cG) + R + ')', s: s2}];
     let zi = 0;
-    byOp(ls).forEach(([o, gl]) => {
+    G.forEach(g => {
       const first = grid.length + 1;
-      gl.forEach(l => {
-        const z = zi++ % 2, tx = z ? 6 : 4, nu = z ? 7 : 5, pc = z ? 13 : 12, R = grid.length + 1, t = C.tmap[l.id + '|' + ymd(ws)];
-        const vals = days.map(d => amt(l, ymd(d))), tot = sumA(vals.map(v => v || 0)), p = hp ? wkPay([l], ws) : 0;
-        const row = [{t: l.name, s: tx}, {t: l.acc_no || '', s: tx}, {t: l.department || '', s: tx}, {t: l.operation || '', s: tx}, {t: l.officer || '', s: tx}]
-          .concat(vals.map(v => v == null ? {s: nu} : {v, s: nu}),
-            [{f: 'SUM(' + col(D0) + R + ':' + col(D0 + 6) + R + ')', v: tot, s: nu}, t == null ? {s: nu} : {v: Number(t), s: nu},
-             {f: 'IF(' + col(cG) + R + '="","",' + col(cT) + R + '-' + col(cG) + R + ')', v: t == null ? null : tot - t, s: nu},
-             {f: 'IF(N(' + col(cG) + R + ')=0,"",' + col(cT) + R + '/' + col(cG) + R + ')', v: t ? tot / t : null, s: pc}],
-            hp ? [{v: p, s: nu}, {f: col(cT) + R + '-' + col(cPay) + R, v: tot - p, s: nu}] : []);
-        grid.push(row);
-      });
-      const last = grid.length, R = last + 1, sumC = c => ({f: 'SUM(' + col(c) + first + ':' + col(c) + last + ')', s: 9});
-      const row = [{t: o + ' total', s: 8}, {s: 8}, {s: 8}, {s: 8}, {s: 8}];
-      for (let c = D0; c <= cG; c++) row.push(sumC(c));
-      row.push({f: col(cT) + R + '-' + col(cG) + R, s: 9}, {f: 'IF(' + col(cG) + R + '=0,"",' + col(cT) + R + '/' + col(cG) + R + ')', s: 14});
-      if (hp) row.push(sumC(cPay), {f: col(cT) + R + '-' + col(cPay) + R, s: 9});
-      grid.push(row); merges.push('A' + R + ':E' + R); subRows.push(R);
+      g.gl.forEach(l => { const z = zi++ % 2, tx = z ? 6 : 4, nu = z ? 7 : 5, pc = z ? 13 : 12, R = grid.length + 1, t = g.ot == null ? C.tmap[l.id + '|' + k] : null, vals = days.map(d => amt(l, ymd(d)));
+        grid.push([{t: l.name, s: tx}, {t: l.acc_no || '', s: tx}, {t: l.department || '', s: tx}, {t: l.operation || '', s: tx}, {t: l.officer || '', s: tx}]
+          .concat(vals.map(v => v == null ? {s: nu} : {v, s: nu}), [{f: 'SUM(' + col(D0) + R + ':' + col(D0 + 6) + R + ')', v: sumA(vals.map(v => v || 0)), s: nu}, t == null ? {s: nu} : {v: Number(t), s: nu}], xP(R, nu, pc))); });
+      const last = grid.length, R = last + 1, has = g.gl.length > 0;
+      const row = [{t: g.n + ' total' + (has ? '' : ' (no collection account)'), s: 8}, {s: 8}, {s: 8}, {s: 8}, {s: 8}];
+      for (let c = D0; c <= cT; c++) row.push(has ? {f: 'SUM(' + col(c) + first + ':' + col(c) + last + ')', s: 9} : {v: 0, s: 9});
+      row.push(g.ot != null ? {v: g.ot, s: 9} : has ? {f: 'IF(COUNT(' + col(cG) + first + ':' + col(cG) + last + ')=0,"",SUM(' + col(cG) + first + ':' + col(cG) + last + '))', s: 9} : {s: 9});
+      grid.push(row.concat(xP(R, 9, 14))); merges.push('A' + R + ':E' + R); subRows.push(R);
     });
-    const R = grid.length + 1, tot = [{t: 'Total', s: 10}, {s: 10}, {s: 10}, {s: 10}, {s: 10}], sumS = c => ({f: subRows.length ? subRows.map(r => col(c) + r).join('+') : '0', s: 11});
-    for (let c = D0; c <= cG; c++) tot.push(sumS(c));
+    const R = grid.length + 1, tot = [{t: 'Total', s: 10}, {s: 10}, {s: 10}, {s: 10}, {s: 10}];
+    for (let c = D0; c <= cG; c++) tot.push({f: subRows.length ? 'SUM(' + subRows.map(r => col(c) + r).join(',') + ')' : '0', s: 11});
     tot.push({f: col(cT) + R + '-' + col(cG) + R, s: 11}, {f: 'IF(' + col(cG) + R + '=0,"",' + col(cT) + R + '/' + col(cG) + R + ')', s: 15});
-    if (hp) tot.push(sumS(cPay), {f: col(cT) + R + '-' + col(cPay) + R, s: 11});
     grid.push(tot); merges.push('A' + R + ':E' + R);
-    grid.push([], [{t: 'Blank day = no amount entered (or a day still to come). Excess / (Short) = week total minus the week target. Totals, excess and % are formulas.', s: 2}]);
-    merges.push('A' + (R + 2) + ':' + col(nc - 1) + (R + 2));
-    const widths = [30, 19, 20, 12, 13].concat(days.map(() => 12.5), [14, 13, 14, 8], hp ? [14, 14] : []);
-    return ccXlsx('Daily Collection ' + ymd(ws) + ' to ' + ymd(we) + (op ? ' ' + op : '') + '.xlsx', 'Daily Collection', grid, merges, widths, 4);
+    grid.push([], [{t: 'Blank day = no amount entered (or a day still to come). Operation total target = the operation\'s weekly target (Monthly target by operation); where an operation has none, its accounts\' own targets are used. Excess / (Short) = week total minus the target. Totals, excess and % are formulas. AMB includes Jaffna (NDB).', s: 22}]);
+    grid[grid.length - 1].ht = 30; merges.push('A' + (R + 2) + ':' + col(nc - 1) + (R + 2));
+    return ccXlsx('Daily collection by account ' + ymd(ws) + ' to ' + ymd(we) + (op ? ' ' + op : '') + '.xlsx', 'Daily Collection', grid, merges, [30, 19, 20, 12, 13].concat(days.map(() => 12.5), [14, 13, 14, 8]), 4);
   }
   // v7.26 (2026-12-11): a report document on the page (.adoc: title, meta, numbered sections, tables, notes) -> .xlsx, as shown on screen;
   // amounts come from data-v (exact, with cents) where the cell has it, else from the text. Row colours: header navy, group blue-grey, sub amber, Total navy, striped.
@@ -739,6 +831,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     bindTabs();
   }
   function calcRows(ls, days) {
+    const $ = id => document.getElementById(id) || {};   // v7.31: the entry table no longer has the target / excess / % cells
     const ws = days[0];
     ls.forEach(l => {
       const tot = sumA(days.map(d => amt(l, ymd(d)) || 0)), t = C.tmap[l.id + '|' + ymd(ws)];
@@ -1094,7 +1187,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   function cCard(m) {
     setTimeout(async () => { try { await cLoad(); const ls = C.lanes.filter(l => l.active), ws = monday(new Date()), c = wkSum(ls, ws), t = wkTgt(ls, ws), el = document.getElementById('card-collection');
       if (el) el.innerHTML = '<b>Account &middot; ' + esc(m.name) + '</b> <span class="badge b-live">Live</span><div class="hint">' + esc(isBoard() ? 'Admin & Director Board dashboard · all operations' : m.sub) + '</div><div style="font-size:20px;font-weight:700;margin-top:6px">' + money0(c) + '</div><div class="hint">this week of ' + money0(t) + ' target' + (t ? ' (' + pct(c, t) + '%)' : '') + ' &middot; ' + ls.length + ' accounts</div>'; } catch (e) {} }, 0);
-    return '<div class="card mcard" data-mod="collection" data-go="' + (isBoard() ? 'dash' : 'items') + '" id="card-collection"><b>Account &middot; ' + esc(m.name) + '</b> <span class="badge b-live">Live</span><div class="hint">Loading...</div></div>';
+    return '<div class="card mcard" data-mod="collection" data-go="' + (isBoard() ? 'report' : 'items') + '" id="card-collection"><b>Account &middot; ' + esc(m.name) + '</b> <span class="badge b-live">Live</span><div class="hint">Loading...</div></div>';
   }
 
   // ================= CASH FLOW =================
@@ -1210,6 +1303,8 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
 
   window.MODULE_PAGES = {
     // v5.7: Full access (Finance Manager / Financial Controller, Admin) opens on the Finance daily entry, today's date; others on the accountants' entry
-    collection: {items: () => run(cLoad, cEntry), dash: () => run(cLoad, cDash), report: () => run(cLoad, cReport), card: cCard}
+    // v7.31: items = Daily Collection (entry only), dash = Monthly target by operation, report = Account Report. The old Dashboard (cDash) and
+    // Reports (cReport, Finance) pages are no longer reachable (code kept).
+    collection: {items: () => run(cLoad, cEntry), dash: () => run(cLoad, cTarget), report: () => run(cLoad, cAccRep), card: cCard}
   };
 })();
