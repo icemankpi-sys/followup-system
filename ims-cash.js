@@ -415,6 +415,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
       if (cell.dataset && cell.dataset.v != null && cell.dataset.v !== '' && isFinite(cell.dataset.v)) return {v: Number(cell.dataset.v)};
       const m = s.replace(/^Rs\.?\s*/i, '').match(/^(\()?(-)?([\d,]*\d(?:\.\d+)?)\)?(%)?$/);
       if (!m || (m[1] && !s.endsWith(')') && !m[4])) return null;
+      if (!m[4] && /^0\d|^\d{7,}$/.test(m[3])) return null;   // v7.27: bank account numbers (no commas, 7+ digits or leading 0) stay text
       const n = Number(m[3].replace(/,/g, '')) * (m[1] || m[2] ? -1 : 1);
       return m[4] ? {v: n / 100, pct: 1} : {v: n};
     };
@@ -427,7 +428,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     [...doc.children].forEach(el => {
       if (el.classList.contains('adoc-h') || el.classList.contains('adoc-sign')) return;
       if (el.matches('h3, .adoc-s')) { grid.push([]); line(txt(el), 16); return; }
-      if (el.classList.contains('adoc-n')) { grid.push([]); line('Notes', 16); el.querySelectorAll('li').forEach((li, i) => line((i + 1) + '. ' + txt(li), 2)); return; }
+      if (el.classList.contains('adoc-n')) { grid.push([]); line((el.querySelector('b') ? txt(el.querySelector('b')) : '') || 'Notes', 16); el.querySelectorAll('li').forEach((li, i) => line((i + 1) + '. ' + txt(li), 2)); return; }
       if (el.classList.contains('adoc-f')) { grid.push([]); line(txt(el), 2); return; }
       if (el.tagName !== 'TABLE') return;
       const occ = {}, r0 = grid.length;
@@ -705,6 +706,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   function dGo(k) {
     const t = document.querySelector('#tabs [data-page="report"]');
     if (t) t.click();
+    if (k === 'rep' || k === 'opr') { C.rp = C.rp || null; if (C.rp) C.rp.view = k === 'opr' ? 'op' : 'acc'; else C.rpView = k === 'opr' ? 'op' : 'acc'; k = 'rep'; }
     setTimeout(() => ({rep: cReport, wk: fmWeek, fm: fmEntry})[k](), 120);
   }
   function lastWorkDay(d) { let x = addD(d, -1); while (x.getDay() === 0) x = addD(x, -1); return x; }
@@ -732,7 +734,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
       + '<h2 class="pt">' + (main ? (isBoard() ? 'Admin &amp; Director Board dashboard &middot; Account' : 'Main dashboard &middot; all my operations') : 'Operation dashboard &middot; ' + esc(opName || 'my operation')) + '</h2><div class="hint">Account &rsaquo; Daily Collection &middot; figures come from what each operation enters &middot; period figures use full weeks only</div>'
       + '<div class="filters">' + sel('ccN', '', pOpts, C.n) + '<button class="btn noprint" id="ccUpd" title="One page per day: every account\'s collection, PDF print">Account Update (PDF)</button>'
       // v5.9.2: the reports one click away from the dashboard
-      + '<button class="btn noprint" data-dgo="rep">Collection report</button>' + (fmFull() && !FM_OFF ? '<button class="btn noprint" data-dgo="wk">Finance week report</button><button class="btn noprint" data-dgo="fm">Finance daily entry</button>' : '') + '</div>' + (main ? '' : cFilters(true))
+      + '<button class="btn noprint" data-dgo="rep">Collection report</button><button class="btn noprint" data-dgo="opr">Operation-wise report</button>' + (fmFull() && !FM_OFF ? '<button class="btn noprint" data-dgo="wk">Finance week report</button><button class="btn noprint" data-dgo="fm">Finance daily entry</button>' : '') + '</div>' + (main ? '' : cFilters(true))
       + '<div class="grid"><div class="tile"><b>' + money0(pCol) + '</b><span>Collected (' + full.length + ' full weeks)</span></div><div class="tile"><b>' + money0(pTgt) + '</b><span>Target (same weeks)</span></div>'
       + '<div class="tile ' + (pCol >= pTgt ? 'g' : 'r') + '"><b>' + (pTgt ? Math.round(100 * pCol / pTgt) + '%' : '-') + '</b><span>Achievement</span></div><div class="tile ' + (pCol - pTgt >= 0 ? 'g' : 'r') + '"><b>' + am(pCol - pTgt) + '</b><span>Excess / (Short)</span></div>'
       + '<div class="tile ' + (curCol >= pace ? 'g' : 'a') + '"><b>' + money0(curCol) + '</b><span>This week so far (pace ' + money0(pace) + ' of ' + money0(curTgt) + ')</span></div>'
@@ -778,7 +780,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     // outside Weekly each working day (Mon to Sat) counts 1/6 of its week's target and Sundays none: the same
     // rule as the dashboard's pace. "Prev" column = the previous day / week / calendar month / equal-length period.
     const ls = lanesF(), W = weeksBack(26), today = new Date(); today.setHours(0, 0, 0, 0);
-    const R = C.rp || (C.rp = {mode: 'weekly', wk: '', d: ymd(today), mo: ymd(today).slice(0, 7), from: ymd(monday(today)), to: ymd(today)});
+    const R = C.rp || (C.rp = {mode: 'weekly', wk: '', d: ymd(today), mo: ymd(today).slice(0, 7), from: ymd(monday(today)), to: ymd(today), view: C.rpView || 'acc'});
     // v5.9.1: the weekly report opens on the same week as the accountants' entry page (this week), not last week
     if (!R.wk) R.wk = ymd(monday(today));
     let a, b, pa, pb, title, label, prevLab, file;
@@ -826,13 +828,58 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     const custSec = n => custRows.length ? docSec(n, 'Customers collected from') + '<table class="adoc-t"><thead><tr><th>Date</th><th>Bank account</th><th>Operation</th><th class="n">Amount</th><th>Customers / note</th><th>Entered by</th></tr></thead><tbody>'
       + custRows.map(x => { const d0 = pd(x[0]); return '<tr><td>' + DOW[(d0.getDay() + 6) % 7] + ' ' + fmtD(d0) + '</td><td>' + esc(x[1].name) + '</td><td>' + esc(x[1].operation) + '</td><td class="n">' + (x[2].amount == null ? '' : am(x[2].amount)) + '</td><td class="sm">' + esc([x[2].customers, x[2].note].filter(Boolean).join(' · ')) + '</td><td class="sm">' + esc(x[2].by_name || '') + '</td></tr>'; }).join('') + '</tbody></table>' : '';
     const entN = ls.filter(l => D.some(k => amt(l, k) != null)).length;
-    $('page').innerHTML = fmTabs('rep') + '<div class="noprint row2">' + sel('ccRm', '', [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['custom', 'Custom date / range']], R.mode)
+    // v7.27 (2026-12-11, Oshan): "Operation-wise" view = the same period and entries, bank accounts grouped into Oshan's 9 operations.
+    // An account whose operation code is in no group (e.g. Jaffna JFN) gets its own row marked "not in the operation list", so totals still tie.
+    const OPW = [['MT - Colombo', ['MT', 'MTH']], ['MT - Kandy', ['MTK']], ['CBL', ['CBL', 'CBK', 'CBG']], ['AMB', ['AMB']], ['IT', ['ICE']], ['PLT', ['PLT']], ['GT - Gothatuwa', ['DEP']], ['GT - Kandy', ['KDY']], ['GT - Madawala', ['MDW']]];
+    const opv = R.view === 'op';
+    let opRows = [];
+    function cOpDoc() {
+      const used = new Set(), G = OPW.map(([n, cs]) => { const gl = ls.filter(l => cs.includes(l.operation)); gl.forEach(l => used.add(l.id)); return {n, cs, gl}; });
+      byOp(ls.filter(l => !used.has(l.id))).forEach(([o, gl]) => G.push({n: (o === 'JFN' ? 'Jaffna' : o) + ' (not in the operation list)', cs: [o], gl, other: true}));
+      const shown = G.filter(g => g.gl.length), none = G.filter(g => !g.gl.length);
+      const gD = (g, k) => sumA(g.gl.map(l => amt(l, k) || 0));
+      const pc = (x, y) => '<td class="n">' + (y ? pct(x, y) + '%' : '') + '</td>';
+      const st = shown.map(g => ({g, t: sumA(g.gl.map(rTgt)), c: sumA(g.gl.map(l => rSum(l, D))), p: sumA(g.gl.map(l => rSum(l, PD))), n: g.gl.length, e: g.gl.filter(l => D.some(k => amt(l, k) != null)).length}));
+      opRows = st.map(x => [x.g.n, x.e + ' of ' + x.n, x.t, x.c, x.t ? pct(x.c, x.t) : null, x.t ? x.c - x.t : null, Cc ? Math.round(1000 * x.c / Cc) / 10 : null, x.p, x.c - x.p]);
+      const tbl2 = docSec(2, 'Collection by operation') + '<table class="adoc-t"><thead><tr><th>Operation</th><th class="n">Accounts entered</th><th class="n">Target</th><th class="n">Collected</th><th class="n">%</th><th class="n">Excess / (Short)</th><th class="n">Share of total</th><th class="n">' + prevLab + '</th><th class="n">Change</th></tr></thead><tbody>'
+        + st.map((x, i) => '<tr' + (i % 2 ? ' class="z"' : '') + '><td><b>' + esc(x.g.n) + '</b></td><td class="n">' + x.e + ' of ' + x.n + '</td>' + (x.t ? tdA(x.t) : '<td class="n">-</td>') + tdA(x.c) + pc(x.c, x.t) + (x.t ? tdA(x.c - x.t) : '<td></td>') + '<td class="n">' + (Cc ? (100 * x.c / Cc).toFixed(1) + '%' : '') + '</td>' + tdA(x.p) + tdA(x.c - x.p) + '</tr>').join('')
+        + '<tr class="tot"><td>Total</td><td class="n">' + entN + ' of ' + ls.length + '</td>' + tdA(T) + tdA(Cc) + pc(Cc, T) + (T ? tdA(Cc - T) : '<td></td>') + '<td class="n">' + (Cc ? '100.0%' : '') + '</td>' + tdA(P) + tdA(Cc - P) + '</tr></tbody></table>';
+      let tbl3;
+      if (D.length <= 7) {
+        tbl3 = docSec(3, 'Daily collection by operation') + '<table class="adoc-t"><thead><tr><th>Operation</th>' + D.map(k => { const d0 = pd(k); return '<th class="n">' + DOW[(d0.getDay() + 6) % 7] + ' ' + d0.getDate() + '</th>'; }).join('') + '<th class="n">Total</th></tr></thead><tbody>'
+          + st.map((x, i) => '<tr' + (i % 2 ? ' class="z"' : '') + '><td>' + esc(x.g.n) + '</td>' + D.map(k => x.g.gl.some(l => amt(l, k) != null) ? tdA(gD(x.g, k)) : '<td class="n">' + (k > ymd(today) ? '' : '-') + '</td>').join('') + tdA(x.c) + '</tr>').join('')
+          + '<tr class="tot"><td>Total</td>' + D.map(k => k > ymd(today) ? '<td class="n"></td>' : tdA(sumA(ls.map(l => amt(l, k) || 0)))).join('') + tdA(Cc) + '</tr></tbody></table>';
+      } else {
+        tbl3 = docSec(3, 'Daily collection by operation') + '<table class="adoc-t"><thead><tr><th>Date</th>' + st.map(x => '<th class="n">' + esc(x.g.n.replace(' (not in the operation list)', ' *')) + '</th>').join('') + '<th class="n">Total</th></tr></thead><tbody>'
+          + D.map((k, i) => { const d0 = pd(k); return '<tr' + (i % 2 ? ' class="z"' : '') + '><td>' + DOW[(d0.getDay() + 6) % 7] + ' ' + fmtD(d0) + '</td>' + st.map(x => x.g.gl.some(l => amt(l, k) != null) ? tdA(gD(x.g, k)) : '<td class="n">' + (k > ymd(today) ? '' : '-') + '</td>').join('') + (ls.some(l => amt(l, k) != null) ? tdA(sumA(ls.map(l => amt(l, k) || 0))) : '<td class="n">' + (k > ymd(today) ? '' : '-') + '</td>') + '</tr>'; }).join('')
+          + '<tr class="tot"><td>Total</td>' + st.map(x => tdA(x.c)).join('') + tdA(Cc) + '</tr></tbody></table>';
+      }
+      const tbl4 = docSec(4, 'Bank accounts under each operation') + '<table class="adoc-t"><thead><tr><th>Operation / bank account</th><th>Acc No</th><th>Accountant</th><th class="n">Target</th><th class="n">Collected</th><th class="n">%</th><th class="n">Excess / (Short)</th><th class="n">' + prevLab + '</th><th class="n">Change</th></tr></thead><tbody>'
+        + st.map(x => '<tr class="grp"><td colspan="3">' + esc(x.g.n) + '</td>' + tdA(x.t) + tdA(x.c) + pc(x.c, x.t) + (x.t ? tdA(x.c - x.t) : '<td></td>') + tdA(x.p) + tdA(x.c - x.p) + '</tr>'
+          + x.g.gl.map((l, i) => { const t = rTgt(l), c = rSum(l, D), p = rSum(l, PD); return '<tr' + (i % 2 ? ' class="z"' : '') + '><td>' + esc(l.name) + '</td><td>' + esc(l.acc_no || '') + '</td><td>' + esc(l.officer || '') + '</td>' + (t ? tdA(t) : '<td class="n">-</td>') + tdA(c) + pc(c, t) + (t ? tdA(c - t) : '<td></td>') + tdA(p) + tdA(c - p) + '</tr>'; }).join('')).join('')
+        + '<tr class="tot"><td colspan="3">Total</td>' + tdA(T) + tdA(Cc) + pc(Cc, T) + (T ? tdA(Cc - T) : '<td></td>') + tdA(P) + tdA(Cc - P) + '</tr></tbody></table>';
+      const wt = st.filter(x => x.t), low = wt.filter(x => pct(x.c, x.t) < 80), best = wt.slice().sort((p, q) => q.c / q.t - p.c / p.t)[0], miss = st.filter(x => x.e < x.n);
+      const says = ['Highest collection: ' + (st.length ? esc(st.slice().sort((p, q) => q.c - p.c)[0].g.n) + ' (' + am(st.slice().sort((p, q) => q.c - p.c)[0].c) + ')' : '-') + (best ? '; best achievement: ' + esc(best.g.n) + ' (' + pct(best.c, best.t) + '%)' : '') + '.',
+        low.length ? 'Below 80% of target: ' + low.map(x => esc(x.g.n) + ' ' + pct(x.c, x.t) + '%').join(', ') + '.' : (wt.length ? 'No operation is below 80% of its target.' : 'No targets set for this period.'),
+        miss.length ? 'Accounts with no entry in the period: ' + miss.map(x => esc(x.g.n) + ' (' + (x.n - x.e) + ' of ' + x.n + ')').join(', ') + '.' : 'Every account has at least one entry in the period.'];
+      return docOpen({title: title.charAt(0).toUpperCase() + title.slice(1).replace(/ (\w)/g, (m, c) => ' ' + c.toUpperCase()) + ' by Operation &middot; ' + label, sub: (op ? 'Operation ' + esc(op) : 'All my operations') + ' &middot; bank accounts grouped by operation' + (R.mode === 'weekly' ? '' : ' &middot; weekly targets counted 1/6 per working day (Mon to Sat)') + ' &middot; Iceman IMS',
+          ref: 'IMS/ACC/COL-OP' + mCode + '/' + refKey, period: perTxt, scope: op ? 'Operation ' + esc(op) : 'All my operations', basis: 'Accountants\' Daily Collection entries, ' + entN + ' of ' + ls.length + ' accounts entered'})
+        + docSec(1, 'Summary') + docSum([['Target', am(T)], ['Collected', am(Cc)], ['Achievement', T ? pct(Cc, T) + '%' : '-'], ['Excess / (Short)', T ? am(Cc - T) : '-'], [prevLab, am(P)], ['Change vs ' + prevLab.toLowerCase(), am(Cc - P)]])
+        + tbl2 + tbl3 + tbl4
+        + '<div class="adoc-n"><b>What the figures say</b><ol>' + says.map(x => '<li>' + x + '</li>').join('') + '</ol></div>'
+        + docNotes(['Operations and their bank accounts: ' + G.filter(g => !g.other).map(g => esc(g.n) + ' = ' + (g.gl.length ? g.gl.map(l => esc(l.name)).join(', ') : 'no collection account in IMS')).join('; ') + '.'].concat(G.some(g => g.other) ? ['Rows marked "not in the operation list" (* in the daily table) are accounts outside the 9 operations; they are kept so the total equals all accounts.'] : [])
+          .concat(none.length ? [none.map(g => esc(g.n)).join(', ') + ': no collection account in IMS' + (ls.length < C.lanes.filter(l => l.active).length ? ' for your access' : '') + ', so not shown in the tables.'] : [])
+          .concat(['Figures are the amounts the accountants entered in Account › Daily Collection; "-" = not entered for that day.', prevLab + ' = ' + prevTxt + '. Change = this period minus ' + prevLab.toLowerCase() + '.'])
+          .concat(R.mode === 'weekly' ? [] : ['Targets are weekly: each working day (Monday to Saturday) counts one sixth of its week\'s target, Sundays none.']))
+        + docSign(SIGN_ACC) + docEnd();
+    }
+    $('page').innerHTML = fmTabs('rep') + '<div class="noprint row2">' + sel('ccRv', '', [['acc', 'By bank account'], ['op', 'Operation-wise']], opv ? 'op' : 'acc') + sel('ccRm', '', [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly'], ['custom', 'Custom date / range']], R.mode)
       + (R.mode === 'daily' ? '<input type="date" id="ccRd" value="' + R.d + '" max="' + ymd(today) + '">'
         : R.mode === 'monthly' ? '<input type="month" id="ccRmo" value="' + R.mo + '" max="' + ymd(today).slice(0, 7) + '">'
         : R.mode === 'custom' ? '<input type="date" id="ccRf" value="' + ymd(a) + '" max="' + ymd(today) + '"><span class="hint">to</span><input type="date" id="ccRt" value="' + ymd(b) + '" max="' + ymd(today) + '">'
         : sel('ccRw', '', W.slice().reverse().map(w => [ymd(w), wkLabel(w) + ' (' + fmtD(w) + ' to ' + fmtD(addD(w, 6)) + ')']), ymd(a)))
       + '<button class="btn p" id="rPrint">Print / Save as PDF</button><button class="btn" id="ccRx" title="This report as an Excel file (.xlsx)">&#11015; Excel</button><button class="btn" id="ccCsv">Download CSV</button></div>'
-      + docOpen({title: title.charAt(0).toUpperCase() + title.slice(1).replace(/ (\w)/g, (m, c) => ' ' + c.toUpperCase()) + ' &middot; ' + label, sub: (op ? 'Operation ' + esc(op) : 'All my operations') + (R.mode === 'weekly' ? '' : ' &middot; weekly targets counted 1/6 per working day (Mon to Sat)') + ' &middot; Iceman IMS',
+      + (opv ? cOpDoc() : docOpen({title: title.charAt(0).toUpperCase() + title.slice(1).replace(/ (\w)/g, (m, c) => ' ' + c.toUpperCase()) + ' &middot; ' + label, sub: (op ? 'Operation ' + esc(op) : 'All my operations') + (R.mode === 'weekly' ? '' : ' &middot; weekly targets counted 1/6 per working day (Mon to Sat)') + ' &middot; Iceman IMS',
           ref: 'IMS/ACC/COL-' + mCode + '/' + refKey, period: perTxt, scope: op ? 'Operation ' + esc(op) : 'All my operations', basis: 'Accountants\' Daily Collection entries, ' + entN + ' of ' + ls.length + ' accounts entered'})
       + docSec(1, 'Summary') + docSum([['Target', am(T)], ['Collected', am(Cc)], ['Achievement', T ? pct(Cc, T) + '%' : '-'], ['Excess / (Short)', T ? am(Cc - T) : '-'], [prevLab, am(P)], ['Change vs ' + prevLab.toLowerCase(), am(Cc - P)]])
       + detail
@@ -840,15 +887,17 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
       + '<tr class="tot"><td colspan="4">Total</td>' + tdA(T) + tdA(Cc) + '<td class="n">' + (T ? pct(Cc, T) + '%' : '') + '</td>' + (T ? tdA(Cc - T) : '<td></td>') + tdA(P) + tdA(Cc - P) + '</tr></tbody></table>'
       + custSec(4)
       + docNotes(['Figures are the amounts the accountants entered in Account › Daily Collection; "-" = not entered for that day.', 'Excess / (Short) = collected minus target; a shortfall is shown in brackets.', prevLab + ' = ' + prevTxt + '. Change = this period minus ' + prevLab.toLowerCase() + '.'].concat(R.mode === 'weekly' ? [] : ['Targets are weekly: each working day (Monday to Saturday) counts one sixth of its week\'s target, Sundays none.']))
-      + docSign(SIGN_ACC) + docEnd();
+      + docSign(SIGN_ACC) + docEnd());
+    $('ccRv').onchange = e => { R.view = e.target.value; cReport(); };
     $('ccRm').onchange = e => { R.mode = e.target.value; cReport(); };
     if ($('ccRw')) $('ccRw').onchange = e => { R.wk = e.target.value; cReport(); };
     if ($('ccRd')) $('ccRd').onchange = e => { if (e.target.value) { R.d = e.target.value; cReport(); } };
     if ($('ccRmo')) $('ccRmo').onchange = e => { if (e.target.value) { R.mo = e.target.value; cReport(); } };
     if ($('ccRf')) $('ccRf').onchange = e => { if (e.target.value) { R.from = e.target.value; if (R.to < R.from) R.to = R.from; cReport(); } };
     if ($('ccRt')) $('ccRt').onchange = e => { if (e.target.value) { R.to = e.target.value; cReport(); } };
-    $('ccRx').onclick = () => { try { ccDomXlsx('Collection ' + file + (op ? ' ' + op : '') + '.xlsx', 'Collection report'); } catch (e) { alert('Excel download failed: ' + e.message); } };
-    $('ccCsv').onclick = () => csvDl('Collection ' + file, ['Operation', 'Account', 'Acc No', 'Accountant', 'Target', 'Collected', 'Percent', 'Excess/(Short)', prevLab, 'Change'], all);
+    $('ccRx').onclick = () => { try { ccDomXlsx('Collection ' + (opv ? 'by Operation ' : '') + file + (op ? ' ' + op : '') + '.xlsx', opv ? 'By operation' : 'Collection report'); } catch (e) { alert('Excel download failed: ' + e.message); } };
+    $('ccCsv').onclick = () => opv ? csvDl('Collection by Operation ' + file, ['Operation', 'Accounts entered', 'Target', 'Collected', 'Percent', 'Excess/(Short)', 'Share of total %', prevLab, 'Change'], opRows)
+      : csvDl('Collection ' + file, ['Operation', 'Account', 'Acc No', 'Accountant', 'Target', 'Collected', 'Percent', 'Excess/(Short)', prevLab, 'Change'], all);
     bindTabs();
   }
   function cCard(m) {
