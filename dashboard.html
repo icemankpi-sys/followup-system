@@ -76,6 +76,8 @@ td.c.dr{cursor:zoom-in} td.c.dr:hover{text-decoration:underline;color:var(--acce
 .drbar button,.drbar input{font:inherit;font-size:15px;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
 .drbar button{cursor:pointer} .drbar button.back{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
 :root[data-theme="dark"] .drbar button.back{color:#0b1220}
+.drbar button.on{background:#f9a825;border-color:#f9a825;color:#1b1b1b;font-weight:700} .drbar b.lb{font-size:14px;color:var(--mute);font-weight:600}
+.drbar i.sep{width:1px;height:24px;background:var(--line);margin:0 4px}
 .drbar input{width:320px} .drbar span{font-size:13px;color:var(--mute)}
 table.drt th[data-ds]{cursor:pointer} table.drt th[data-ds]:hover{filter:brightness(1.25)} table.drt th.on{box-shadow:inset 0 -4px 0 #f9a825}
 table.drt td.cu{text-align:left;font-weight:600} table.drt td.rk{color:var(--mute);text-align:right;width:40px}
@@ -886,6 +888,15 @@ document.addEventListener('click', e => {
 // C40 B2011 (Open Invoice) lines by the class summary rule: Remaining > 0, Journal lines left out, banded by Days
 // (C40 counts Days from the invoice date: <=0 Current, 1-30 ... >120 Over 120). Click a customer = its invoices.
 let DR = null, DRSORT = 'total', DRQ = '', DRL = [], DRN = 30;   // DRN = customers shown (top 30 first; Show more / Show all)   // DR = {rk, company, cls}; DRL = customers as shown (index = data-cu)
+let DRB = new Set();   // v7.34 age band filter (Oshan 2026-12-12): bands chosen, empty = all bands
+const DRBG = [['o30', 'Over 30', ['d31_60', 'd61_90', 'd91_120', 'over120']], ['o60', 'Over 60', ['d61_90', 'd91_120', 'over120']], ['o90', 'Over 90', ['d91_120', 'over120']]];
+const drbIs = a => DRB.size === a.length && a.every(k => DRB.has(k));
+const drbLabel = () => { if (!DRB.size) return ''; const g = DRBG.find(x => drbIs(x[2])); return g ? g[1] : BANDS.filter(b => DRB.has(b[0])).map(b => b[1]).join(' + '); };
+function drBandSet(k) {   // a band button switches that band on / off (several can be on); Over 30 / 60 / 90 choose their bands together; '' = all
+  const g = DRBG.find(x => x[0] === k);
+  if (!k || (g && drbIs(g[2]))) DRB = new Set(); else if (g) DRB = new Set(g[2]); else if (DRB.has(k)) DRB.delete(k); else DRB.add(k);
+  DRE = null; DRT = ''; DRD = null; DRN = 30; render();
+}
 const DRC = new Map(), DRX = new Set();   // lines per view|date|company|class; opened customers
 const drBand = d => { d = Number(d || 0); return d <= 0 ? 'cur' : d <= 30 ? 'd1_30' : d <= 60 ? 'd31_60' : d <= 90 ? 'd61_90' : d <= 120 ? 'd91_120' : 'over120'; };
 async function apiAll(path) {   // the database gives at most 1000 rows per request: read page by page
@@ -895,7 +906,7 @@ async function apiAll(path) {   // the database gives at most 1000 rows per requ
 }
 function openDrill(rk) {
   const i = rk.indexOf('|'); DR = {rk, company: rk.slice(0, i), cls: rk.slice(i + 1)};
-  DRX.clear(); DRQ = ''; DRSORT = 'total'; DRN = 30; DRE = null; DRT = ''; DRD = null; loadDrill();
+  DRX.clear(); DRB = new Set(); DRQ = ''; DRSORT = 'total'; DRN = 30; DRE = null; DRT = ''; DRD = null; loadDrill();
 }
 // ---------- Invoice comments (v7.20, Oshan 2026-12-07: click any invoice and save a comment) ----------
 // Table c40_invoice_comments (Supabase/61): key company + customer + ref_no, so a comment stays with the invoice on later dates.
@@ -986,15 +997,18 @@ function renderDrill() {
   const d = $('dsel').value, nc = $('oNoCg').checked, heat = $('oHeat').checked, showCur = $('oCur').checked;
   const L0 = DRC.get(d + '|' + DR.rk);
   if (!L0) { $('board').innerHTML = `<div class="ttl"><div class="t1">${esc(DR.cls)} · CUSTOMER DETAILS</div><div class="t3">Loading…</div></div>`; fit(); return; }
-  const L = L0.filter(r => !nc || !CGRX.test(r.customer || ''));
-  const BK = BANDS.map(b => b[0]), cols = BANDS.filter(b => showCur || b[0] !== 'cur');
+  const LA = L0.filter(r => !nc || !CGRX.test(r.customer || ''));   // the whole operation (tiles, check against the main table)
+  const bf = DRB.size > 0, bl = drbLabel(), L = bf ? LA.filter(r => DRB.has(drBand(r.days))) : LA;   // age band filter: only the invoices in the chosen bands
+  // with a filter: the chosen bands only (one band = just its total column), no Over 30 column
+  const BK = BANDS.map(b => b[0]), cols = bf ? (DRB.size > 1 ? BANDS.filter(b => DRB.has(b[0])) : []) : BANDS.filter(b => showCur || b[0] !== 'cur');
+  if (bf && !['name', 'total', 'n', 'old'].includes(DRSORT) && !cols.some(b => b[0] === DRSORT)) DRSORT = 'total';
   const agg = (name, ls) => { const o = {name, lines: ls, n: ls.length, total: 0, old: 0}; BK.forEach(b => o[b] = 0);
     ls.forEach(r => { const v = Number(r.remaining); o[drBand(r.days)] += v; o.total += v; o.old = Math.max(o.old, Number(r.days || 0)); });
     o.o30 = o.d31_60 + o.d61_90 + o.d91_120 + o.over120; o.o60 = o.o30 - o.d31_60; o.o90 = o.o60 - o.d61_90; return o; };
   const byC = new Map(); L.forEach(r => { const c = r.customer || '(no name)'; if (!byC.has(c)) byC.set(c, []); byC.get(c).push(r); });
-  const all = [...byC.entries()].map(([c, ls]) => agg(c, ls)), T = agg('Total', L);
+  const all = [...byC.entries()].map(([c, ls]) => agg(c, ls)), T = agg('Total', L), TA = bf ? agg('All', LA) : T, nAll = new Set(LA.map(r => r.customer || '(no name)')).size;
   const q = DRQ.trim().toUpperCase();
-  const SK = {name: ['Customer', null], ...Object.fromEntries(BANDS.map(b => [b[0], [b[1]]])), o30: ['Over 30'], o60: ['Over 60'], total: ['Total'], n: ['Invoices'], old: ['Oldest (days)']};
+  const SK = {name: ['Customer', null], ...Object.fromEntries(BANDS.map(b => [b[0], [b[1]]])), o30: ['Over 30'], o60: ['Over 60'], total: [bf ? bl : 'Total'], n: ['Invoices'], old: ['Oldest (days)']};
   DRL = all.filter(c => !q || c.name.toUpperCase().includes(q))
     .sort((a, b) => DRSORT === 'name' ? a.name.localeCompare(b.name) : (b[DRSORT] - a[DRSORT]) || (b.total - a.total));
   const S = DRL.length === all.length ? T : agg('Shown', DRL.flatMap(c => c.lines));
@@ -1004,14 +1018,14 @@ function renderDrill() {
   const rs = v => Math.round(v).toLocaleString('en-US');
   const maxT = Math.max(1, ...DRL.map(c => c.total));
   const th = (k, label, extra) => `<th data-ds="${k}" class="${DRSORT === k ? 'on' : ''}" title="Click: sort by ${esc(label)}${k === 'name' ? '' : ' (largest first)'}"${extra || ''}>${label}${DRSORT === k ? ' ▼' : ''}</th>`;
-  const NC = cols.length + 6;
+  const NC = cols.length + (bf ? 5 : 6);
   let body = '';
   const VIS = q ? DRL : DRL.slice(0, DRN), cut = DRL.length - VIS.length;   // a search shows every match
   VIS.forEach((c, i) => {
     const open = DRX.has(c.name), id = 'c|' + c.name;
     body += `<tr data-cu="${i}"${open ? ' class="rx"' : ''}><td class="rk">${i + 1}</td><td class="cu"><span class="tw">${open ? '▼' : '▶'}</span>${esc(c.name)}${icBadge(icCount(DR.company, c.name, c.lines))}</td>` +
       cols.map(b => num(id, b[0], c[b[0]])).join('') +
-      `<td class="n o30${cs(id + '|o30')}"${ck(id + '|o30', c.o30)} style="font-weight:700">${money(c.o30)}</td>` +
+      (bf ? '' : `<td class="n o30${cs(id + '|o30')}"${ck(id + '|o30', c.o30)} style="font-weight:700">${money(c.o30)}</td>`) +
       `<td class="n tt${cs(id + '|total')}" style="--w:${(c.total / maxT * 100).toFixed(1)}%"${ck(id + '|total', c.total)}>${money(c.total)}</td>` +
       `<td class="n">${c.n}</td><td class="n${shade(drBand(c.old), 1)}">${c.old}</td></tr>`;
     if (open) body += `<tr class="bd"><td colspan="${NC}"><table class="bdt"><thead><tr><th>Ref No</th><th>Type</th><th>Invoice date</th><th>Due date</th><th>Days</th><th>Age band</th><th>Amount</th><th>Paid / credited</th><th>Remaining</th><th>Comment</th></tr></thead><tbody>` +
@@ -1022,24 +1036,25 @@ function renderDrill() {
           `<td class="n${CS.has('#dr|' + DR.rk + '|' + iid) ? ' cs' : ''}"${ck(iid, v)}>${rs(v)}</td>${cmCell}</tr>${box}`; }).join('') + '</tbody></table></td></tr>';
   });
   const totRow = (label, o, id) => `<tr class="total"><td></td><td>${label}</td>${cols.map(b => num(id, b[0], o[b[0]])).join('')}` +
-    `<td class="n${cs(id + '|o30')}"${ck(id + '|o30', o.o30)}>${money(o.o30)}</td><td class="n${cs(id + '|total')}"${ck(id + '|total', o.total)}>${money(o.total)}</td><td class="n">${o.n}</td><td class="n">${o.old}</td></tr>`;
-  const pct = v => T.total ? (v / T.total * 100).toFixed(1) + '% of ' + esc(DR.cls) : '';
+    (bf ? '' : `<td class="n${cs(id + '|o30')}"${ck(id + '|o30', o.o30)}>${money(o.o30)}</td>`) + `<td class="n${cs(id + '|total')}"${ck(id + '|total', o.total)}>${money(o.total)}</td><td class="n">${o.n}</td><td class="n">${o.old}</td></tr>`;
+  const pct = v => TA.total ? (v / TA.total * 100).toFixed(1) + '% of ' + esc(DR.cls) : '';
   const tile = (k, v, c, p) => `<div class="tile" style="--c:${c}"><div class="k">${k}</div><div class="v">Rs ${money(v)}${$('units').value === 'mn' ? ' Mn' : ''}</div><div class="p">${p}</div></div>`;
   const tiles = !$('oTiles').checked ? '' : `<div class="tiles">
-    ${tile('Total outstanding', T.total, 'var(--head)', `${all.length} customers · ${T.n} invoices`)}
-    ${tile('Over 30 days', T.o30, '#f9a825', pct(T.o30))}${tile('Over 60 days', T.o60, '#ef6c00', pct(T.o60))}
-    ${tile('Over 90 days', T.o90, '#d84315', pct(T.o90))}${tile('Over 120 days', T.over120, '#c62828', pct(T.over120))}</div>`;
+    ${tile('Total outstanding', TA.total, 'var(--head)', `${nAll} customers · ${TA.n} invoices`)}
+    ${tile('Over 30 days', TA.o30, '#f9a825', pct(TA.o30))}${tile('Over 60 days', TA.o60, '#ef6c00', pct(TA.o60))}
+    ${tile('Over 90 days', TA.o90, '#d84315', pct(TA.o90))}${tile('Over 120 days', TA.over120, '#c62828', pct(TA.over120))}</div>`;
   // the class line on the main table (B2001 summary, or B2011 rebuilt) vs these B2011 lines: say so when they differ
   const src = (nc ? [] : rows).find(r => r.company + '|' + r.class === DR.rk), notes = [];
-  if (src && Math.abs(Number(src.total) - T.total) >= 1)
-    notes.push(`<b>Main table shows ${esc(DR.cls)} Rs ${rs(Number(src.total))} (${src.src === 'summary' ? 'C40 B2001 class summary' : 'B2011'}); these B2011 lines add up to Rs ${rs(T.total)}, difference Rs ${rs(Number(src.total) - T.total)} (B2011 is exported a few minutes after the summary)</b>`);
-  if (!showCur && T.cur >= 0.5) notes.push(`Total includes Current Rs ${rs(T.cur)} (column hidden; tick "Current column" to show it)`);
+  if (src && Math.abs(Number(src.total) - TA.total) >= 1)
+    notes.push(`<b>Main table shows ${esc(DR.cls)} Rs ${rs(Number(src.total))} (${src.src === 'summary' ? 'C40 B2001 class summary' : 'B2011'}); these B2011 lines add up to Rs ${rs(TA.total)}, difference Rs ${rs(Number(src.total) - TA.total)} (B2011 is exported a few minutes after the summary)</b>`);
+  if (bf) notes.push(`<b>Age band filter: ${bl}</b> (only the invoices in this band; the tiles show the whole operation)`);
+  if (!bf && !showCur && T.cur >= 0.5) notes.push(`Total includes Current Rs ${rs(T.cur)} (column hidden; tick "Current column" to show it)`);
   if (nc) notes.push('<b>Without Cargills</b>');
   if (curReport === 'lw') notes.push(`Details are for ${fmtD(d)} only (this week)`);
   notes.push('Days and age bands count from the invoice date, as in C40');
   const u = ups.find(x => x.company === DR.company) || {};
   $('board').innerHTML = `
-    <div class="ttl"><div class="t0">Iceman · Main Dashboard · Operation details</div><div class="t1">${esc(DR.cls)} · CUSTOMER DETAILS${nc ? ' · WITHOUT CARGILLS' : ''}</div>
+    <div class="ttl"><div class="t0">Iceman · Main Dashboard · Operation details</div><div class="t1">${esc(DR.cls)} · CUSTOMER DETAILS${bf ? ' · ' + bl.toUpperCase() + ' DAYS' : ''}${nc ? ' · WITHOUT CARGILLS' : ''}</div>
       <div class="t2">Open invoices as at ${fmtD(d)} ${day0(d).toLocaleString('en-US', {weekday: 'short'})} · ${DR.company === 'CCS' ? 'Iceman Cold Chain Services' : 'Iceman Distributors'}</div>
       <div class="t3">${u.exported_at ? 'Export Date and Time ' + fmtT(u.exported_at) + ' · ' : ''}${$('units').value === 'mn' ? 'customer figures in Rs Mn · invoices in Rs' : 'Rounded to whole rupees'}</div></div>
     <div class="drbar"><button class="back" onclick="closeDrill()" title="Back to all operations (Esc)">← All operations</button>
@@ -1047,12 +1062,16 @@ function renderDrill() {
       <button onclick="drAll(true)">Open all</button><button onclick="drAll(false)">Close all</button>
       ${DRN < 1e9 && !q && DRL.length > 30 ? `<button onclick="drMore(1e9)">Show all ${DRL.length}</button>` : !q && DRL.length > 30 ? '<button onclick="drMore(30)">Top 30 only</button>' : ''}
       <span>${DRL.length === all.length ? all.length + ' customers' : DRL.length + ' of ' + all.length + ' customers'} · click a customer for its invoices · click a heading to sort</span></div>
+    <div class="drbar"><b class="lb">Age band (days):</b><button class="${bf ? '' : 'on'}" onclick="drBandSet('')" title="All age bands">All</button>
+      ${BANDS.filter(b => b[0] !== 'cur' || showCur || DRB.has('cur')).map(b => `<button class="${DRB.has(b[0]) ? 'on' : ''}" onclick="drBandSet('${b[0]}')" title="Click: show / hide this band (several can be chosen)">${b[1]}</button>`).join('')}<i class="sep"></i>
+      ${DRBG.map(g => `<button class="${drbIs(g[2]) ? 'on' : ''}" onclick="drBandSet('${g[0]}')" title="Click: only the invoices ${g[1].toLowerCase()} days">${g[1]}</button>`).join('')}
+      ${bf ? `<span>${bl}: Rs ${rs(T.total)} · ${all.length} of ${nAll} customers · ${T.n} invoices · ${TA.total ? (T.total / TA.total * 100).toFixed(1) : 0}% of ${esc(DR.cls)}</span>` : ''}</div>
     ${tiles}
-    ${DRL.length ? `<table class="drt"><thead><tr><th>#</th>${th('name', 'Customer', ' style="text-align:left"')}${cols.map(b => th(b[0], b[1])).join('')}${th('o30', 'Over 30')}${th('total', 'Total')}${th('n', 'Invoices')}${th('old', 'Oldest (days)')}</tr></thead>
-      <tbody>${body}${cut ? totRow(`Top ${VIS.length} shown`, agg('Top', VIS.flatMap(c => c.lines)), 'top') + totRow(`Other ${cut} customers`, agg('Other', DRL.slice(VIS.length).flatMap(c => c.lines)), 'oth') : ''}${DRL.length === all.length ? '' : totRow('Shown (search)', S, 'shown')}${totRow('Total ' + esc(DR.cls), T, 'tot')}</tbody></table>
+    ${DRL.length ? `<table class="drt"><thead><tr><th>#</th>${th('name', 'Customer', ' style="text-align:left"')}${cols.map(b => th(b[0], b[1])).join('')}${bf ? '' : th('o30', 'Over 30')}${th('total', bf ? bl : 'Total')}${th('n', 'Invoices')}${th('old', 'Oldest (days)')}</tr></thead>
+      <tbody>${body}${cut ? totRow(`Top ${VIS.length} shown`, agg('Top', VIS.flatMap(c => c.lines)), 'top') + totRow(`Other ${cut} customers`, agg('Other', DRL.slice(VIS.length).flatMap(c => c.lines)), 'oth') : ''}${DRL.length === all.length ? '' : totRow('Shown (search)', S, 'shown')}${totRow('Total ' + esc(DR.cls) + (bf ? ' · ' + bl : ''), T, 'tot')}</tbody></table>
       ${cut ? `<div class="drmore">Top ${VIS.length} of ${DRL.length} customers shown (by ${esc((SK[DRSORT] || ['Total'])[0])})<button onclick="drMore(${DRN + 30})">Show 30 more</button><button onclick="drMore(1e9)">Show all ${DRL.length}</button></div>`
         : DRN < 1e9 || DRL.length <= 30 ? '' : `<div class="drmore"><button onclick="drMore(30)">Show top 30 only</button></div>`}`
-      : `<div style="text-align:center;padding:30px;color:var(--mute);font-size:18px">${all.length ? 'No customer matches the search.' : 'No open invoices for this operation on this date.'}</div>`}
+      : `<div style="text-align:center;padding:30px;color:var(--mute);font-size:18px">${all.length ? 'No customer matches the search.' : bf ? 'No open invoices in this age band.' : 'No open invoices for this operation on this date.'}</div>`}
     <div class="foot"><div></div><div>${notes.join(' · ')} · Source: C40 B2011 (Open Invoice) · IMS</div></div>`;
   const live = new Map([...$('board').querySelectorAll('td[data-cell]')].map(td => [td.dataset.cell, Number(td.dataset.v)]));
   [...CS.keys()].forEach(k => { if (live.has(k)) CS.set(k, live.get(k)); else CS.delete(k); });
