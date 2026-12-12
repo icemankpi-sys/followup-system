@@ -507,7 +507,7 @@ function render() {
       `<td class="n chg${c}${csc(rk, k + '~')}"${cd(rk, k + '~', d)}>${sg(d)}${money(Math.abs(d))}</td>` +
       `<td class="n chg pc${c}">${p === null ? (now ? 'new' : '') : sp(p) + Math.abs(p).toFixed(1) + '%'}</td>`;
   };
-  const GR0 = LW ? [...cols, ['o30', 'Over 30'], ['total', 'Total']] : null;
+  const GR0 = LW ? [...cols, ['total', 'Total']] : null;   // v7.39 (Oshan, 2026-12-12): no Over 30 column in any table
   if (LW) BFL = GR0.map(b => [b[0], b[1]]);
   const GR = LW && bfOn() ? GR0.filter(b => b[0] === BF.key) : GR0;   // band focus: only the clicked band
   const line = (r, cls) => { const rk = rkey(r);
@@ -658,13 +658,13 @@ function renderTrend() {
     const o = {d, total: s('total'), cur: s('cur'), d1_30: s('d1_30'), d31_60: s('d31_60'), d61_90: s('d61_90'), d91_120: s('d91_120'), over120: s('over120')};
     o.o90 = o.d91_120 + o.over120; o.o60 = o.o90 + o.d61_90; o.o30 = o.o60 + o.d31_60; o.a = o.cur + o.d1_30; return o; };
   const all = days.map(agg), pts = all.filter(p => !mon || p.d.startsWith(mon));
-  CSVX = [{title: 'Daily figures · ' + opName, head: ['Date', 'Total', 'Current', '1-30', '31-60', '61-90', '91-120', 'Over 120', 'Over 30', 'Over 60', 'Over 90'],
-    rows: pts.map(p => [p.d, p.total, p.cur, p.d1_30, p.d31_60, p.d61_90, p.d91_120, p.over120, p.o30, p.o60, p.o90].map((v, i) => i ? Math.round(v * 100) / 100 : v))}];
+  CSVX = [{title: 'Daily figures · ' + opName, head: ['Date', 'Total', 'Current', '1-30', '31-60', '61-90', '91-120', 'Over 120', 'Over 60', 'Over 90'],
+    rows: pts.map(p => [p.d, p.total, p.cur, p.d1_30, p.d31_60, p.d61_90, p.d91_120, p.over120, p.o60, p.o90].map((v, i) => i ? Math.round(v * 100) / 100 : v))}];
 
-  // ---- line charts: one small panel per measure (Total / Over 30 / Over 60 / Over 90), each zoomed to its own range ----
+  // ---- line charts: one small panel per measure (Total / Over 60 / Over 90; Over 30 taken out in v7.39), each zoomed to its own range ----
   // Oshan (2026-12-02): grid every 5 Mn so day-to-day movement shows. One shared 0-based axis cannot do that (Total ~800 Mn,
   // Over 90 ~50 Mn), so each measure gets its own panel and scale; a small operation falls back to a finer step.
-  const SER = [['total', 'Total', 'var(--s1)'], ['o30', 'Over 30', 'var(--s2)'], ['o60', 'Over 60', 'var(--s3)'], ['o90', 'Over 90', 'var(--s4)']];
+  const SER = [['total', 'Total', 'var(--s1)'], ['o60', 'Over 60', 'var(--s3)'], ['o90', 'Over 90', 'var(--s4)']];
   const W = 760, MH = 196, L = 78, R = 112, MT = 30, MB = 24, pw = W - L - R, mph = MH - MT - MB;
   const t0 = day0(pts[0].d).getTime(), t1 = day0(pts[pts.length - 1].d).getTime();
   const X = d => pts.length < 2 ? L + pw / 2 : L + (day0(d).getTime() - t0) / (t1 - t0) * pw;
@@ -692,7 +692,7 @@ function renderTrend() {
   const wAll = [...wk.entries()].map(([w, p]) => ({w, p}));
   wAll.forEach((x, i) => { x.prev = wAll[i - 1] || null; });   // last week is kept for the change even when the month filter hides it
   const weeks = wAll.filter(x => !mon || x.p.d.startsWith(mon));
-  const T = 16, H = SER.length * MH - 8, ph = H - T - 44;   // as tall as the four trend panels beside it
+  const T = 16, H = SER.length * MH - 8, ph = H - T - 44;   // as tall as the trend panels beside it
   const CB = 52, cw = W - L - 20, wmax = niceMax(Math.max(...weeks.map(x => x.p.total)) * 1.08), CY = v => T + ph - v / wmax * ph;
   const slot = cw / weeks.length, bw = Math.min(96, slot * 0.56);
   let c = '';
@@ -709,7 +709,7 @@ function renderTrend() {
   const cols = `<svg class="tc" id="trCol" viewBox="0 0 ${W} ${H + CB - 44}" role="img" aria-label="Weekly outstanding by band">${c}</svg>`;
 
   // ---- table: week close values by band (right-click a cell to add it to the sum) ----
-  const RW = [...BND.map(b => [b[0], b[1], b[2]]), ['o30', 'Over 30', ''], ['total', 'Total', '']];
+  const RW = [...BND.map(b => [b[0], b[1], b[2]]), ['total', 'Total', '']];
   const tab = `<table class="ttab"><thead><tr><th>Band</th>${weeks.map(x => `<th>${day0(x.w).toLocaleString('en-US', {month: 'short'})} W${Math.floor((day0(x.w).getDate() - 1) / 7) + 1} · ${fmtD(x.p.d).slice(0, 5)}</th>`).join('')}</tr></thead><tbody>` +
     RW.map(r => `<tr${r[0] === 'total' ? ' class="total"' : ''}><td class="k">${r[2] ? `<i style="background:${r[2]}"></i>` : ''}${r[1]}</td>${weeks.map((x, i) => `<td class="n${CS.has('#tr|' + r[0] + '|' + i) ? ' cs' : ''}" data-cell="#tr|${r[0]}|${i}" data-v="${x.p[r[0]]}">${money(x.p[r[0]])}${x.prev ? `<div style="font-size:12px">${chgTxt(x.p[r[0]], x.prev.p[r[0]])}</div>` : ''}</td>`).join('')}</tr>`).join('') + '</tbody></table>';
 
@@ -731,7 +731,7 @@ function renderTrend() {
   [...CS.keys()].forEach(k => { if (live.has(k)) CS.set(k, live.get(k)); else CS.delete(k); });
   showSum(); fit();
 }
-// hover: crosshair + all four values on the line chart, one block on the column chart
+// hover: crosshair + every value on the line chart, one block on the column chart
 document.addEventListener('mousemove', e => {
   if (!TRD || curReport !== 'trend') return;
   const hit = e.target.closest && e.target.closest('rect.trHit, #trCol path.seg');
@@ -741,7 +741,7 @@ document.addEventListener('mousemove', e => {
   if (hit.classList.contains('trHit')) {
     const r = hit.ownerSVGElement.getBoundingClientRect(), vx = (e.clientX - r.left) / r.width * TRD.W;
     let bi = 0; TRD.pts.forEach((p, i) => { if (Math.abs(TRD.X(p.d) - vx) < Math.abs(TRD.X(TRD.pts[bi].d) - vx)) bi = i; });
-    const p = TRD.pts[bi], q = TRD.pts[bi - 1];   // the same day is marked on all four panels
+    const p = TRD.pts[bi], q = TRD.pts[bi - 1];   // the same day is marked on every panel
     xhs.forEach(x => { x.setAttribute('x1', TRD.X(p.d)); x.setAttribute('x2', TRD.X(p.d)); x.setAttribute('visibility', 'visible'); });
     tip(e, `<b>${fmtD(p.d)} ${day0(p.d).toLocaleString('en-US', {weekday: 'short'})}</b>` + TRD.SER.map(s => `<div class="r"><span><i style="background:${s[2]}"></i>${s[1]}</span><span>${rs(p[s[0]])}${q ? chgTxt(p[s[0]], q[s[0]]) : ''}</span></div>`).join('') + (q ? `<div style="color:var(--mute);font-size:12px">change vs ${fmtD(q.d)}</div>` : ''));
   } else {
@@ -999,7 +999,7 @@ function renderDrill() {
   if (!L0) { $('board').innerHTML = `<div class="ttl"><div class="t1">${esc(DR.cls)} · CUSTOMER DETAILS</div><div class="t3">Loading…</div></div>`; fit(); return; }
   const LA = L0.filter(r => !nc || !CGRX.test(r.customer || ''));   // the whole operation (tiles, check against the main table)
   const bf = DRB.size > 0, bl = drbLabel(), L = bf ? LA.filter(r => DRB.has(drBand(r.days))) : LA;   // age band filter: only the invoices in the chosen bands
-  // with a filter: the chosen bands only (one band = just its total column), no Over 30 column
+  // with a filter: the chosen bands only (one band = just its total column)
   const BK = BANDS.map(b => b[0]), cols = bf ? (DRB.size > 1 ? BANDS.filter(b => DRB.has(b[0])) : []) : BANDS.filter(b => showCur || b[0] !== 'cur');
   if (bf && !['name', 'total', 'n', 'old'].includes(DRSORT) && !cols.some(b => b[0] === DRSORT)) DRSORT = 'total';
   const agg = (name, ls) => { const o = {name, lines: ls, n: ls.length, total: 0, old: 0}; BK.forEach(b => o[b] = 0);
@@ -1008,7 +1008,7 @@ function renderDrill() {
   const byC = new Map(); L.forEach(r => { const c = r.customer || '(no name)'; if (!byC.has(c)) byC.set(c, []); byC.get(c).push(r); });
   const all = [...byC.entries()].map(([c, ls]) => agg(c, ls)), T = agg('Total', L), TA = bf ? agg('All', LA) : T, nAll = new Set(LA.map(r => r.customer || '(no name)')).size;
   const q = DRQ.trim().toUpperCase();
-  const SK = {name: ['Customer', null], ...Object.fromEntries(BANDS.map(b => [b[0], [b[1]]])), o30: ['Over 30'], o60: ['Over 60'], total: [bf ? bl : 'Total'], n: ['Invoices'], old: ['Oldest (days)']};
+  const SK = {name: ['Customer', null], ...Object.fromEntries(BANDS.map(b => [b[0], [b[1]]])), total: [bf ? bl : 'Total'], n: ['Invoices'], old: ['Oldest (days)']};
   DRL = all.filter(c => !q || c.name.toUpperCase().includes(q))
     .sort((a, b) => DRSORT === 'name' ? a.name.localeCompare(b.name) : (b[DRSORT] - a[DRSORT]) || (b.total - a.total));
   const S = DRL.length === all.length ? T : agg('Shown', DRL.flatMap(c => c.lines));
@@ -1018,14 +1018,13 @@ function renderDrill() {
   const rs = v => Math.round(v).toLocaleString('en-US');
   const maxT = Math.max(1, ...DRL.map(c => c.total));
   const th = (k, label, extra) => `<th data-ds="${k}" class="${DRSORT === k ? 'on' : ''}" title="Click: sort by ${esc(label)}${k === 'name' ? '' : ' (largest first)'}"${extra || ''}>${label}${DRSORT === k ? ' ▼' : ''}</th>`;
-  const NC = cols.length + (bf ? 5 : 6);
+  const NC = cols.length + 5;
   let body = '';
   const VIS = q ? DRL : DRL.slice(0, DRN), cut = DRL.length - VIS.length;   // a search shows every match
   VIS.forEach((c, i) => {
     const open = DRX.has(c.name), id = 'c|' + c.name;
     body += `<tr data-cu="${i}"${open ? ' class="rx"' : ''}><td class="rk">${i + 1}</td><td class="cu"><span class="tw">${open ? '▼' : '▶'}</span>${esc(c.name)}${icBadge(icCount(DR.company, c.name, c.lines))}</td>` +
-      cols.map(b => num(id, b[0], c[b[0]])).join('') +
-      (bf ? '' : `<td class="n o30${cs(id + '|o30')}"${ck(id + '|o30', c.o30)} style="font-weight:700">${money(c.o30)}</td>`) +
+      cols.map(b => num(id, b[0], c[b[0]])).join('') +
       `<td class="n tt${cs(id + '|total')}" style="--w:${(c.total / maxT * 100).toFixed(1)}%"${ck(id + '|total', c.total)}>${money(c.total)}</td>` +
       `<td class="n">${c.n}</td><td class="n${shade(drBand(c.old), 1)}">${c.old}</td></tr>`;
     if (open) body += `<tr class="bd"><td colspan="${NC}"><table class="bdt"><thead><tr><th>Ref No</th><th>Type</th><th>Invoice date</th><th>Due date</th><th>Days</th><th>Age band</th><th>Amount</th><th>Paid / credited</th><th>Remaining</th><th>Comment</th></tr></thead><tbody>` +
@@ -1036,7 +1035,7 @@ function renderDrill() {
           `<td class="n${CS.has('#dr|' + DR.rk + '|' + iid) ? ' cs' : ''}"${ck(iid, v)}>${rs(v)}</td>${cmCell}</tr>${box}`; }).join('') + '</tbody></table></td></tr>';
   });
   const totRow = (label, o, id) => `<tr class="total"><td></td><td>${label}</td>${cols.map(b => num(id, b[0], o[b[0]])).join('')}` +
-    (bf ? '' : `<td class="n${cs(id + '|o30')}"${ck(id + '|o30', o.o30)}>${money(o.o30)}</td>`) + `<td class="n${cs(id + '|total')}"${ck(id + '|total', o.total)}>${money(o.total)}</td><td class="n">${o.n}</td><td class="n">${o.old}</td></tr>`;
+    `<td class="n${cs(id + '|total')}"${ck(id + '|total', o.total)}>${money(o.total)}</td><td class="n">${o.n}</td><td class="n">${o.old}</td></tr>`;
   const pct = v => TA.total ? (v / TA.total * 100).toFixed(1) + '% of ' + esc(DR.cls) : '';
   const tile = (k, v, c, p) => `<div class="tile" style="--c:${c}"><div class="k">${k}</div><div class="v">Rs ${money(v)}${$('units').value === 'mn' ? ' Mn' : ''}</div><div class="p">${p}</div></div>`;
   const tiles = !$('oTiles').checked ? '' : `<div class="tiles">
@@ -1067,7 +1066,7 @@ function renderDrill() {
       ${DRBG.map(g => `<button class="${drbIs(g[2]) ? 'on' : ''}" onclick="drBandSet('${g[0]}')" title="Click: only the invoices ${g[1].toLowerCase()} days">${g[1]}</button>`).join('')}
       ${bf ? `<span>${bl}: Rs ${rs(T.total)} · ${all.length} of ${nAll} customers · ${T.n} invoices · ${TA.total ? (T.total / TA.total * 100).toFixed(1) : 0}% of ${esc(DR.cls)}</span>` : ''}</div>
     ${tiles}
-    ${DRL.length ? `<table class="drt"><thead><tr><th>#</th>${th('name', 'Customer', ' style="text-align:left"')}${cols.map(b => th(b[0], b[1])).join('')}${bf ? '' : th('o30', 'Over 30')}${th('total', bf ? bl : 'Total')}${th('n', 'Invoices')}${th('old', 'Oldest (days)')}</tr></thead>
+    ${DRL.length ? `<table class="drt"><thead><tr><th>#</th>${th('name', 'Customer', ' style="text-align:left"')}${cols.map(b => th(b[0], b[1])).join('')}${th('total', bf ? bl : 'Total')}${th('n', 'Invoices')}${th('old', 'Oldest (days)')}</tr></thead>
       <tbody>${body}${cut ? totRow(`Top ${VIS.length} shown`, agg('Top', VIS.flatMap(c => c.lines)), 'top') + totRow(`Other ${cut} customers`, agg('Other', DRL.slice(VIS.length).flatMap(c => c.lines)), 'oth') : ''}${DRL.length === all.length ? '' : totRow('Shown (search)', S, 'shown')}${totRow('Total ' + esc(DR.cls) + (bf ? ' · ' + bl : ''), T, 'tot')}</tbody></table>
       ${cut ? `<div class="drmore">Top ${VIS.length} of ${DRL.length} customers shown (by ${esc((SK[DRSORT] || ['Total'])[0])})<button onclick="drMore(${DRN + 30})">Show 30 more</button><button onclick="drMore(1e9)">Show all ${DRL.length}</button></div>`
         : DRN < 1e9 || DRL.length <= 30 ? '' : `<div class="drmore"><button onclick="drMore(30)">Show top 30 only</button></div>`}`

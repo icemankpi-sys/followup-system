@@ -1,4 +1,4 @@
-// Iceman IMS - Stocks > Purchase Orders (v7.35 to v7.38, 2026-12-12, Oshan)
+// Iceman IMS - Stocks > Purchase Orders (v7.35 to v7.40, 2026-12-12, Oshan)
 // Every month CBL Colombo, Kandy and Galle give a demand plan (Excel). The month's orders go to Iceman Stores by purchase order (C40 PDF).
 // This section keeps both and shows, item by item, how much of the plan is ordered and where a PO goes above the plan.
 // A PO raised in the middle of the month outside the plan is saved as a special order (kind 'extra', with who approved it): shown apart, not counted against the plan.
@@ -150,7 +150,7 @@
   function sheet(po) {
     const d = po.doc || {}, sl = v => dmy(v).replace(/-/g, '/'), ln = (a, b) => '<div class="ln"><span>' + a + '</span><span>:</span><span>' + esc(b || '') + '</span></div>', r = (a, b) => '<div class="r"><span>' + a + '</span><span>' + esc(b == null ? '' : b) + '</span></div>', sg = (n, t) => '<div><div>' + esc(n || '') + '</div><span>' + t + '</span></div>', rate = Number(po.sub_total) ? Math.round(Number(po.vat || 0) / Number(po.sub_total) * 1000) / 10 : 0;
     return '<div class="po-sc"><div class="posheet" id="poSheet"><h1>' + esc(d.company || 'ICEMAN') + '</h1><div class="ad">' + (d.address || []).map(esc).join('<br>') + '</div><div class="tt"><span></span><b>Purchase Order</b><u>' + esc(po.location || '') + '</u></div>'
-      + '<div class="hd"><div><div class="bx"><small>Supplier</small>' + esc(po.supplier || '') + '</div><div class="bx"><small>Terms of Delivery</small>' + esc(d.delivery || '') + '</div></div><div>' + ln('Date', sl(po.po_date)) + ln('P.O Number', po.po_no) + ln('Terms', d.terms) + ln('Due Date', sl(po.due_date)) + ln('Other Reference (s)', d.other_ref) + ln('Contact Number', d.contact) + ln('Ship Via', d.ship_via) + ln('Location', po.location) + '</div></div>'
+      + '<div class="hd"><div><div class="bx"><small>Supplier</small>' + [po.supplier || ''].concat(d.supplier_address || []).map(esc).join('<br>') + '</div><div class="bx"><small>Terms of Delivery</small>' + esc(d.delivery || '') + '</div></div><div>' + ln('Date', sl(po.po_date)) + ln('P.O Number', po.po_no) + ln('Terms', d.terms) + ln('Due Date', sl(po.due_date)) + ln('Other Reference (s)', d.other_ref) + ln('Contact Number', d.contact) + ln('Ship Via', d.ship_via) + ln('Location', po.location) + '</div></div>'
       + '<table class="it"><thead><tr><th>Item</th><th>Description</th><th>Master Carton</th><th>Type Of MC</th><th>UOM</th><th title="Current PO request">Quantity</th><th>Rate</th><th>Amount</th><th class="ap ap1" title="Stock in the location now, without expired and short expiry stock">Current Stock</th><th class="ap" title="40% of the sales of the last 2 months">Buffer Stock</th><th class="ap">Status for Approve</th><th class="ap">Decision</th></tr></thead><tbody id="poB"></tbody></table>'
       + '<div class="ft"><div>' + r('Memo', d.memo) + r('Supplier Message', d.message) + '</div><div class="tot">' + r('Sub Total', money(po.sub_total)) + r('Net Amount', money(d.net == null ? po.sub_total : d.net)) + r('VAT' + (rate ? ' ' + rate + '%' : ''), money(po.vat)) + r('Total', money(po.total)) + '</div></div>'
       + '<div class="sg">' + sg(d.prepared, 'Prepared By') + sg(d.approved, 'Approved By') + sg(d.authorised, 'Authorised Signature') + '</div><div class="nt" id="poNt"></div></div></div>';
@@ -332,7 +332,8 @@
       let r = null; it.forEach(i => { if (!r || Math.abs(r.y - i.y) > 4) { r = {y: i.y, p, i: []}; L.push(r); } r.i.push(i); });
     }
     L.forEach(r => { r.i.sort((a, b) => a.x - b.x); r.t = r.i.map(i => i.t).join(' ').replace(/\s+/g, ' '); }); all = L.map(r => r.t).join('\n');
-    const RE = /^(\S+) (.+?) ([\d,]+(?:\.\d+)?) ([A-Za-z]+) (?:([A-Za-z]+) )?([\d,]+(?:\.\d+)?) ([\d,]+(?:\.\d+)?) ([\d,]+\.\d{2})$/;
+    const IMS = /Approval check \(Iceman IMS\)/.test(all);   // the IMS's own PO Approval print: same PO columns, then the approval columns
+    const RE = new RegExp('^(\\S+) (.+?) ([\\d,]+(?:\\.\\d+)?) ([A-Za-z]+\\.?) (?:([A-Za-z]+\\.?) )?([\\d,]+(?:\\.\\d+)?) ([\\d,]+(?:\\.\\d+)?) ([\\d,]+\\.\\d{2})' + (IMS ? '(?= |$)' : '$'));
     let last = null;
     L.forEach(r => { const m = RE.exec(r.t);
       if (m && /\d/.test(m[1])) { last = {row_no: P.lines.length + 1, code: m[1], description: m[2], cases: num(m[3]), case_type: m[4], uom: m[5] || '', qty: num(m[6]), rate: num(m[7]), amount: num(m[8])}; P.lines.push(last); last._x = (r.i[1] || r.i[0]).x; last._y = r.y; last._p = r.p; return; }
@@ -342,15 +343,19 @@
     const A = re => { const m = re.exec(all); return m ? num(m[1]) : null; };
     P.po_no = ((/\bPO[A-Z]*-\d+\b/.exec(all)) || [''])[0]; P.po_date = D('Date'); P.due_date = D('Due Date');
     P.sub_total = A(/Sub Total[ :]*([\d,]+\.\d{2})/i); P.vat = A(/VAT[^\n]*? ([\d,]+\.\d{2})/i); P.total = A(/(?<!Sub )\bTotal[ :]*([\d,]+\.\d{2})$/m);
-    P.location = ((/\bCBL (?:COLOMBO|KANDY|GALLE)\b/i.exec(all)) || [''])[0]; P.supplier = ((/(CBL Foods[^\n]*?(?:Ltd|Limited))/i.exec(all)) || [''])[0];
+    P.location = ((/\bCBL (?:COLOMBO|KANDY|GALLE)\b/i.exec(all)) || [''])[0]; P.ims = IMS;
+    // supplier: the first text under the word Supplier, in the left box (CBL Foods, Ceylon Biscuits, Plenty Foods ...); the rest of the box is its address
+    const sr = L.find(r => r.i.some(i => /^supplier$/i.test(i.t.replace(/[\s:]+$/, '')))), tr = L.find(r => r.i.some(i => /^terms of delivery/i.test(i.t))), dr = L.find(r => r.i.some(i => /^date\b/i.test(i.t)));
+    const rx = dr ? dr.i.find(i => /^date\b/i.test(i.t)).x - 5 : 300, box = sr && tr ? L.filter(r => r.p === sr.p && r.y < sr.y - 4 && r.y > tr.y + 4).map(r => r.i.filter(i => i.x < rx).map(i => i.t).join(' ').trim()).filter(Boolean) : [];
+    P.supplier = box[0] || '';
     const clean = i => i.t.replace(/[\s:]+$/, ''), LAB = ['Supplier', 'Terms of Delivery', 'Date', 'P.O Number', 'Terms', 'Due Date', 'Other Reference (s)', 'Contact Number', 'Ship Via', 'Location', 'Memo', 'Supplier Message', 'Sub Total', 'Net Amount', 'Total'];
     // the text to the right of a label, up to the next label
     const V = lab => { for (const r of L) { const k = r.i.findIndex(i => clean(i) === lab); if (k < 0) continue; const o = []; for (const i of r.i.slice(k + 1)) { if (LAB.includes(clean(i)) || /^VAT\b/.test(i.t)) break; if (clean(i)) o.push(i.t.replace(/^[\s:]+/, '')); } return o.join(' ').trim(); } return ''; };
     const t0 = L.findIndex(r => r.p === 1 && r.i.some(i => /^purchase order$/i.test(i.t))), top = t0 > 0 ? L.slice(0, t0).map(r => r.t) : [], lo = L.find(r => r.i.some(i => clean(i) === 'Location')), mid = i => i.x + i.w / 2;
     const G = lab => { for (const r of L.slice().reverse()) { const a = r.i.find(i => clean(i) === lab); if (!a) continue; const c = [].concat(...L.filter(y => y.p === r.p && y.y > r.y && y.y - r.y < 40).map(y => y.i)).filter(i => Math.abs(mid(i) - mid(a)) < 60 && /[A-Za-z]/.test(i.t)); return c.length ? c[c.length - 1].t : ''; } return ''; };
-    P.doc = {company: top[0] || '', address: top.slice(1), terms: V('Terms'), other_ref: V('Other Reference (s)'), contact: V('Contact Number'), ship_via: V('Ship Via'), delivery: lo && clean(lo.i[0]) !== 'Location' ? lo.i.slice(0, lo.i.findIndex(i => clean(i) === 'Location')).map(i => i.t).join(' ') : '', memo: V('Memo'), message: V('Supplier Message'), net: num(V('Net Amount')) || null, prepared: G('Prepared By'), approved: G('Approved By'), authorised: G('Authorised Signature')};
+    P.doc = {supplier_address: box.slice(1), company: top[0] || '', address: top.slice(1), terms: V('Terms'), other_ref: V('Other Reference (s)'), contact: V('Contact Number'), ship_via: V('Ship Via'), delivery: lo && clean(lo.i[0]) !== 'Location' ? lo.i.slice(0, lo.i.findIndex(i => clean(i) === 'Location')).map(i => i.t).join(' ') : '', memo: V('Memo'), message: V('Supplier Message'), net: num(V('Net Amount')) || null, prepared: G('Prepared By'), approved: G('Approved By'), authorised: G('Authorised Signature')};
     const s = P.lines.reduce((a, l) => a + l.amount, 0); P.sum = s; P.stop = []; P.warn = [];
-    if (!P.lines.length) P.stop.push('No items could be read. Use the PDF printed from C40, not a scan or photo.');
+    if (!P.lines.length) P.stop.push('No items could be read. Use the purchase order PDF from C40, or the PO Approval print of this system; a scan or photo cannot be read.');
     if (!P.po_no) P.stop.push('PO number not found.');
     if (P.sub_total == null) P.stop.push('Sub Total not found.'); else if (Math.abs(s - P.sub_total) > 0.05) P.stop.push('The items add to ' + money(s) + ' but Sub Total is ' + money(P.sub_total) + ', so a line was not read correctly.');
     P.lines.forEach(l => { if (Math.abs(l.qty * l.rate - l.amount) > Math.max(0.05, l.qty * 0.00001)) P.warn.push(l.description + ': quantity x rate is not the amount'); });
@@ -379,7 +384,7 @@
       const fs = [...e.target.files]; if (!fs.length) return; $('poUV').innerHTML = '<div class="hint">Reading...</div>'; $('poErr').textContent = ''; UP = [];
       try { await pdfLib(); } catch (x) { $('poUV').innerHTML = ''; $('poErr').textContent = x.message; return; }
       for (const f of fs) { let P; try { P = await readPo(f); } catch (x) { P = {file_name: f.name, lines: [], stop: ['Could not read this file: ' + x.message], warn: []}; }
-        P.op = guessOp(P.location) || S.op; P.month = P.po_date ? P.po_date.slice(0, 7) : S.month; if (P.po_no && UP.some(y => y.po_no === P.po_no)) P.stop.push('The same PO is in this upload twice.'); UP.push(P); }
+        P.op = guessOp(P.location) || S.op; P.month = P.po_date ? P.po_date.slice(0, 7) : S.month; if (P.doc && /\bsp\w*al\b/i.test(P.doc.memo)) P.kind = 'extra'; if (P.po_no && UP.some(y => y.po_no === P.po_no)) P.stop.push('The same PO is in this upload twice.'); UP.push(P); }
       if ($('poUV')) paintUp();
     };
     if (UP.length && $('poUV')) paintUp();
@@ -391,17 +396,18 @@
       return '<div class="card" style="margin:8px 0;box-shadow:none;border:1px solid var(--line)"><b>' + esc(P.po_no || P.file_name) + '</b> <span class="hint">' + dmy(P.po_date) + ' &middot; ' + esc(P.file_name) + '</span>'
         + (P.lines.length ? '<div>' + P.lines.length + ' items &middot; ' + q(P.lines.reduce((s, l) => s + l.qty, 0)) + ' pcs &middot; items add to ' + money(P.sum) + (P.stop.length ? '' : ' = Sub Total &#10003;') + ' &middot; with VAT ' + money(P.total) + '</div>' : '')
         + P.stop.map(t => '<div class="err">' + esc(t) + '</div>').join('') + P.warn.map(t => '<div class="hint" style="color:#8a5a00">' + esc(t) + '</div>').join('')
-        + (P.saved ? '<div><span class="po-st po-ok">Saved</span></div>' : P.stop.length ? '' : '<div class="row2" style="margin-top:6px"><select data-uo="' + i + '"><option value="">Choose the operation</option>' + mine.map(o => '<option value="' + o[0] + '"' + (o[0] === P.op ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select><label>Plan month <input type="month" data-um="' + i + '" value="' + P.month + '"></label><select data-uk="' + i + '">' + kindO(P.kind) + '</select>' + (P.kind === 'extra' ? '<input data-ua="' + i + '" placeholder="Approved by (name)" value="' + esc(P.by || '') + '">' : '') + '<input data-un="' + i + '" placeholder="Note (optional)" value="' + esc(P.note || '') + '"><button class="btn p" data-us="' + i + '">' + (ex ? 'Replace the saved PO' : 'Save PO') + '</button></div>' + (ex ? '<div class="hint">This PO number is already saved (' + dmy(ex.updated_at) + ', ' + money(ex.total) + (ex.status === 'cancelled' ? ', cancelled' : '') + ').</div>' : '')) + '</div>'; }).join('');
+        + (P.supplier ? '<div class="hint">' + esc(P.supplier) + (P.doc && P.doc.memo ? ' &middot; memo: <b>' + esc(P.doc.memo) + '</b>' : '') + '</div>' : '') + (P.saved ? '<div><span class="po-st po-ok">Saved</span></div>' : P.ims && ex ? '<div>This is the PO Approval print of a PO that is already saved, so there is nothing to upload. Its decisions are kept.</div><div class="row2" style="margin-top:6px"><button class="btn p" data-ug="' + i + '">Open ' + esc(P.po_no) + '</button></div>' : P.stop.length ? '' : '<div class="row2" style="margin-top:6px"><select data-uo="' + i + '"><option value="">Choose the operation</option>' + mine.map(o => '<option value="' + o[0] + '"' + (o[0] === P.op ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select><label>Plan month <input type="month" data-um="' + i + '" value="' + P.month + '"></label><select data-uk="' + i + '">' + kindO(P.kind) + '</select>' + (P.kind === 'extra' ? '<input data-ua="' + i + '" placeholder="Approved by (name)" value="' + esc(P.by || '') + '">' : '') + '<input data-un="' + i + '" placeholder="Note (optional)" value="' + esc(P.note || '') + '"><button class="btn p" data-us="' + i + '">' + (ex ? 'Replace the saved PO' : 'Save PO') + '</button></div>' + (ex ? '<div class="hint">This PO number is already saved (' + dmy(ex.updated_at) + ', ' + money(ex.total) + (ex.status === 'cancelled' ? ', cancelled' : '') + ').</div>' : '')) + '</div>'; }).join('');
     const on = (a, f) => document.querySelectorAll('#poUV [data-' + a + ']').forEach(x => f(x, UP[Number(x.getAttribute('data-' + a))]));
     on('uo', (x, P) => x.onchange = () => P.op = x.value); on('um', (x, P) => x.onchange = () => P.month = x.value); on('un', (x, P) => x.onchange = () => P.note = x.value);
     on('uk', (x, P) => x.onchange = () => { P.kind = x.value; paintUp(); }); on('ua', (x, P) => x.onchange = () => P.by = x.value.trim());
+    on('ug', (x, P) => x.onclick = () => { const e = S.orders.find(y => y.po_no === P.po_no); S.op = e.operation; S.month = e.month.slice(0, 7); S.po = e.id; UP = UP.filter(y => y !== P); go('items', 'po'); });
     on('us', (x, P) => x.onclick = async () => {
       if (!P.op || !/^\d{4}-\d\d$/.test(P.month)) { $('poErr').textContent = 'Choose the operation and the plan month'; return; }
       if (P.kind === 'extra' && !P.by) { $('poErr').textContent = P.po_no + ': type who approved this special order'; return; }
       const ex = S.orders.find(y => y.po_no === P.po_no); if (ex && !confirm('Replace the saved ' + P.po_no + ' with this file? Its decisions are cleared.')) return;
       x.disabled = true; $('poErr').textContent = '';
       try { await rpc('po_put_order', {p_operation: P.op, p_month: P.month + '-01', p_head: {po_no: P.po_no, po_date: P.po_date, due_date: P.due_date, supplier: P.supplier, location: P.location, sub_total: P.sub_total, vat: P.vat, total: P.total, file_name: P.file_name, note: P.note || '', kind: P.kind || 'plan', approved_by: P.kind === 'extra' ? P.by : '', doc: P.doc}, p_lines: P.lines, p_replace: !!ex});
-        P.saved = true; S.op = P.op; S.month = P.month; S.po = 0; await load(true); if (here('dash')) await pgOrders(); if (UP.every(y => y.saved || y.stop.length)) UP = UP.filter(y => !y.saved); }
+        P.saved = true; S.op = P.op; S.month = P.month; S.po = 0; await load(true); if (here('dash')) await pgOrders(); if (UP.every(y => y.saved || y.stop.length || (y.ims && S.orders.some(z => z.po_no === y.po_no)))) UP = UP.filter(y => !y.saved); }
       catch (e) { x.disabled = false; if ($('poErr')) $('poErr').textContent = e.message; } });
   }
 
