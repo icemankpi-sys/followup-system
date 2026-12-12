@@ -231,6 +231,7 @@ body.present .tls{font-size:13.5px}body.present .tld{font-size:13px}body.present
 <script src="ims-cash.js?v=33"></script>
 <script src="ims-calendar.js?v=9"></script>
 <script src="ims-stock.js?v=2"></script>
+<script src="ims-po.js?v=1"></script>
 <script src="ims-rep.js?v=9"></script>
 <script src="ims-outlet.js?v=8"></script>
 <script src="ims-handover.js?v=2"></script>
@@ -267,6 +268,8 @@ const MODS = [
   {id:'collection', name:'Daily Collection', sub:'Daily collection vs weekly target', ic:'DC', ready:true, grp:'Account', views:[['items','Daily Collection','Accountants enter the week','DC'],['dash','Monthly target by operation','Weekly targets, month progress','MT'],['report','Account Report','Target vs collection, week by account','AR']]},   // v7.31: three sub items under Account
   // v5.8: main category 'Stocks'; Daily ICE Stock = stock points enter Main Stores / Outside, Impulse / Bulk every day (ims-stock.js, Supabase/42)
   {id:'stock', name:'Daily ICE Stock', sub:'Main Stores / Outside · Impulse / Bulk', ic:'IS', ready:true, grp:'Stocks'},
+  // v7.35: Purchase Orders = CBL demand plans (Colombo / Kandy / Galle) and the POs raised against them (ims-po.js, Supabase/64)
+  {id:'po', name:'Purchase Orders', sub:'CBL demand plan vs purchase orders', ic:'PO', ready:true, grp:'Stocks'},
   // v5.4: main category "Calendar". One module (one permission, per operation); `views` = its sub items in the left menu (page, name, text, icon). items = Month, dash = Week, report = Day.
   {id:'calendar', name:'Calendar', sub:'Events by date and time, print', ic:'CA', ready:true, grp:'Calendar', views:[['items','Month Calendar','Main calendar, events by date','MC'],['dash','Week View','Seven days with time slots','WK'],['report','Day Schedule','Events by time, print','DS']]}];
 // v5.1: every module sits under a main category (grp). MGRP = the order of the main categories in the left menu;
@@ -462,9 +465,9 @@ function go(p, m) {
   if ((page === 'perm' || page === 'ctrl') && me.role !== 'admin') page = 'home';
   $('panel').classList.remove('open'); if (page === 'record') $('panel').innerHTML = '';
   document.querySelector('aside').classList.toggle('col', sbCol); $('sbToggle').innerHTML = sbCol ? '&rsaquo;' : '&lsaquo;'; $('sbToggle').title = sbCol ? 'Expand menu' : 'Collapse menu';
-  $('tabs').innerHTML = PAGES.filter(x => ((x[0] !== 'perm' && x[0] !== 'ctrl') || me.role === 'admin') && !(mod === 'receivable' && page !== 'home' && page !== 'perm' && (x[0] === 'dash' || x[0] === 'report'))).map(x => '<button data-page="' + x[0] + '" class="' + (x[0] === (page === 'record' || page === 'outlet' ? 'items' : page) ? 'on' : '') + '">' + ((mod === 'receivable' && page !== 'home' && page !== 'perm' && x[0] === 'items' && 'Dashboards') ||(mod === 'team' && ['items', 'dash', 'report'].includes(page) && {items: 'Team', dash: 'Rep Day', report: 'Coverage'}[x[0]]) || (mod === 'calendar' && ['items', 'dash', 'report'].includes(page) && {items: 'Month', dash: 'Week', report: 'Day'}[x[0]]) || (mod === 'stock' && ['items', 'dash', 'report'].includes(page) && {items: 'Daily entry', dash: 'Last 14 days', report: 'Week report'}[x[0]]) || (mod === 'collection' && ['items', 'dash', 'report'].includes(page) && {items: 'Daily Collection', dash: 'Monthly target', report: 'Account Report'}[x[0]]) || x[1]) +(x[0] === 'home' && window.MY_MENTIONS && MY_MENTIONS.length ? ' <span class="nbadge" title="My to-do">' + MY_MENTIONS.length + '</span>' : '') + '</button>').join('');
+  $('tabs').innerHTML = PAGES.filter(x => ((x[0] !== 'perm' && x[0] !== 'ctrl') || me.role === 'admin') && !(mod === 'receivable' && page !== 'home' && page !== 'perm' && (x[0] === 'dash' || x[0] === 'report'))).map(x => '<button data-page="' + x[0] + '" class="' + (x[0] === (page === 'record' || page === 'outlet' ? 'items' : page) ? 'on' : '') + '">' + ((mod === 'receivable' && page !== 'home' && page !== 'perm' && x[0] === 'items' && 'Dashboards') ||(mod === 'team' && ['items', 'dash', 'report'].includes(page) && {items: 'Team', dash: 'Rep Day', report: 'Coverage'}[x[0]]) || (mod === 'calendar' && ['items', 'dash', 'report'].includes(page) && {items: 'Month', dash: 'Week', report: 'Day'}[x[0]]) || (mod === 'stock' && ['items', 'dash', 'report'].includes(page) && {items: 'Daily entry', dash: 'Last 14 days', report: 'Week report'}[x[0]]) || (mod === 'po' && ['items', 'dash', 'report'].includes(page) && {items: 'Plan vs PO', dash: 'Purchase Orders', report: 'Demand Plans'}[x[0]]) || (mod === 'collection' && ['items', 'dash', 'report'].includes(page) && {items: 'Daily Collection', dash: 'Monthly target', report: 'Account Report'}[x[0]]) || x[1]) +(x[0] === 'home' && window.MY_MENTIONS && MY_MENTIONS.length ? ' <span class="nbadge" title="My to-do">' + MY_MENTIONS.length + '</span>' : '') + '</button>').join('');
   paintMods(true);
-  const needOp = ['items', 'dash', 'report'].includes(page) && modOf(mod).ready && mod !== 'receivable';   // v7.0: Outstanding dashboards show all operations
+  const needOp = ['items', 'dash', 'report'].includes(page) && modOf(mod).ready && mod !== 'receivable' && mod !== 'po';   // v7.0: Outstanding dashboards show all operations
   const my = mod === 'rep' ? opsFor('rep') : REP_SUB.includes(mod) ? repTeamOps() : opsFor(mod);
   if (needOp && my.length === 1) op = my[0].code; else if (!needOp || my.length > 1) { if (!my.some(o => o.code === op)) op = ''; }
   $('bar').innerHTML = needOp && my.length > 1 ? '<select id="opSel"><option value="">All my operations</option>' + my.map(o => '<option value="' + o.code + '"' + (o.code === op ? ' selected' : '') + '>' + esc(o.code + ' - ' + o.name) + '</option>').join('') + '</select>' : '';
@@ -1007,5 +1010,5 @@ window.addEventListener('hashchange', () => { if (!location.hash.startsWith('#it
 window.addEventListener('hashchange', () => { if (me) route(); });
 if (sess) start();
 </script>
-<script src="ims-perm.js?v=10"></script>
+<script src="ims-perm.js?v=11"></script>
 <script src="ims-mobile.js?v=3"></script></body></html>
