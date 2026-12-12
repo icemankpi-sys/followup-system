@@ -2,22 +2,23 @@
 // One access editor per user (side drawer): pick a role template, tick operations, set a level per module, Save once.
 // Saving sends ONE upsert (all rows) + ONE delete + ONE profile patch, then reloads the list once.
 // Replaces renderUsers / permClick from index.html (same data: fu_access rows user_id + module + operation + level).
+// v8.4 (2026-12-12): Outstanding has its own box (5) in the editor: a level per operation, apart from the operations ticked for the other modules.
 (function () {
   const LV = ['none', 'view', 'edit', 'full'];
   const LVTXT = {none: 'None', view: 'View', edit: 'Edit', full: 'Full'};
   const ROLES = [
     {k: 'rep', name: 'Sales Rep', job: 'Sales Rep', hint: 'Own outstanding and to-do (phone app)', m: {rep: 'edit'}, needRep: true},
-    {k: 'ophead', name: 'Operation Head', job: 'Operation Head', hint: 'Outstanding, reps, team, expiry', m: {receivable: 'edit', rep: 'view', team: 'full', collection: 'view', short_expiry: 'edit'}},
+    {k: 'ophead', name: 'Operation Head', job: 'Operation Head', hint: 'Reps, team, expiry (give Outstanding in box 5)', m: {rep: 'view', team: 'full', collection: 'view', short_expiry: 'edit'}},
     {k: 'officer', name: 'Operation Officer', job: 'Operation Officer', hint: 'Daily collection entry', m: {collection: 'edit'}},
     {k: 'accountant', name: 'Accountant', job: 'Accountant', hint: 'Account: Daily Collection entry for the ticked operations', m: {collection: 'edit'}},
     {k: 'fc', name: 'Financial Controller', job: 'Financial Controller', hint: 'Daily Collection for all operations: set weekly targets, manage accounts, see every dashboard', m: {collection: 'full'}, allOps: true},
-    {k: 'finance', name: 'Finance', job: 'Accounts', hint: 'Collection, FOC, outstanding view', m: {collection: 'full', receivable: 'view', short_expiry: 'view', foc: 'full'}},
+    {k: 'finance', name: 'Finance', job: 'Accounts', hint: 'Collection, FOC (give Outstanding in box 5)', m: {collection: 'full', short_expiry: 'view', foc: 'full'}},
     {k: 'stores', name: 'Stores', job: 'Stores Officer', hint: 'Short expiry upload', m: {short_expiry: 'full'}},
     // v5.8: Stocks > Daily ICE Stock. Stock Officer = enters the day's stock for the ticked operations; Stock Controller = all operations, also manages stock points / persons
     {k: 'stock', name: 'Stock Officer', job: 'Stock Officer', hint: 'Stocks: Daily ICE Stock entry for the ticked operations', m: {stock: 'edit'}},
     {k: 'stockfull', name: 'Stock Controller', job: 'Stock Controller', hint: 'Daily ICE Stock for all operations: see all, change the person in charge, add stock points', m: {stock: 'full'}, allOps: true},
-    {k: 'director', name: 'Director', job: 'Director', hint: 'Everything, view + remarks', m: {'*': 'view'}, allOps: true},
-    {k: 'legal', name: 'Legal Officer', job: 'Legal Officer', hint: 'Outstanding view + remarks', m: {receivable: 'view'}, allOps: true}];
+    {k: 'director', name: 'Director', job: 'Director', hint: 'Everything of all operations, view only', m: {'*': 'view'}, allOps: true},
+    {k: 'legal', name: 'Legal Officer', job: 'Legal Officer', hint: 'Outstanding of all operations + remarks', m: {}, os: {'*': 'edit'}}];
   // only these modules can be given in fu_access (fu_access_module_check, Supabase/33 added 'team'); Outlets / Visit History / Running Chart come with Sales Reps or Rep Team
   const GRANT = ['receivable', 'rep', 'team', 'collection', 'stock', 'po', 'calendar', 'foc', 'short_expiry', 'grn', 'kpi'];   // 'stock' needs Supabase/42
   // v4.8: Accountant = job title "Accountant" with Daily Collection edit / full; assigned per operation by ticking operations in the editor
@@ -30,7 +31,7 @@
       + '<div class="wrap" style="box-shadow:none"><table><thead><tr><th>Operation</th><th>Accountant</th></tr></thead><tbody>' + rowsH + '</tbody></table></div></div>';
   }
   const SUBS = {po: 'Purchase Orders (CBL Colombo / Kandy / Galle only) · View = see · Edit = upload demand plans, POs, stock and sales · Full = also approve a PO, finish it, confirmation email, cancel', stock: 'Stocks · Daily ICE Stock (Main Stores / Outside, Impulse / Bulk) · View = see · Edit = enter the day\'s stock for the operation · Full = also change the person in charge and add stock points', calendar: 'Calendar · events by date and time · View = see the events of the operation · Edit = add events, change / delete your own · Full = change / delete anyone events, add events for all operations', collection: 'Account · Daily collection vs weekly target · Edit = enter own operation, Full = also set weekly targets and manage accounts (Financial Controller)', team: 'Manage reps · View = see reps, outlets, Rep Day · Edit = add reps, add / assign outlets · Full = also make rep app logins'};
-  const MODLIST = () => [{id: '*', name: 'All modules', sub: 'Every module, now and later'}].concat(MODS.filter(m => GRANT.includes(m.id)).map(m => ({id: m.id, name: m.name, sub: (SUBS[m.id] || m.sub) + (m.ready ? '' : ' (coming)')})));
+  const MODLIST = () => [{id: '*', name: 'All modules', sub: 'Every module, now and later'}].concat(MODS.filter(m => GRANT.includes(m.id) && m.id !== 'receivable').map(m => ({id: m.id, name: m.name, sub: (SUBS[m.id] || m.sub) + (m.ready ? '' : ' (coming)')})));
   const rk = l => ({none: 0, view: 1, edit: 2, full: 3}[l] || 0);
   let F = {q: '', show: 'all', newOpen: false}, E = null;   // E = editor state
 
@@ -88,28 +89,41 @@
   const opName = c => c === '*' ? 'All operations' : ((ops.find(o => o.code === c) || {}).name || c);
   const initials = n => String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
   const accOf = id => uData.access.filter(a => a.user_id === id);
+  // Outstanding: one level per operation (View = see it, Edit = also write remarks and deadlines)
+  const osOps = () => ops.filter(o => o.code !== 'MNG');   // Management has no outstanding in C40
+  const osOf = id => { const m = {}; accOf(id).forEach(a => { if (a.module === 'receivable') m[a.operation] = a.level; }); return m; };
+  const osLv = (id, o) => Math.max(0, ...accOf(id).filter(a => ['receivable', '*'].includes(a.module) && [o, '*'].includes(a.operation)).map(a => rk(a.level)));
+  function osCard() {
+    const us = uData.users.filter(u => u.active && u.role !== 'admin'), nm = l => l.length ? l.map(u => '<a data-uact="acc" data-id="' + u.id + '" style="cursor:pointer">' + esc(u.full_name || u.username) + '</a>').join(', ') : '<span class="hint">nobody</span>';
+    const all = u => osLv(u.id, '*') > 0, line = (t, f) => '<tr><td>' + t + '</td><td>' + nm(us.filter(u => f(u) === 1)) + '</td><td>' + nm(us.filter(u => f(u) >= 2)) + '</td></tr>';
+    return '<div class="card" style="margin-top:12px"><h3>Outstanding: who can open which operation</h3><div class="hint">View = see that operation only. Edit = also write remarks and deadlines. To change: press the name (or the user in the list below), box 5 "Outstanding", Save. Admins see everything and are not listed.</div>'
+      + '<div class="wrap" style="box-shadow:none"><table><thead><tr><th>Operation</th><th>View</th><th>Edit</th></tr></thead><tbody>' + line('<b>All operations</b>', u => osLv(u.id, '*'))
+      + osOps().map(o => line('<b>' + esc(o.code) + '</b> ' + esc(o.name), u => all(u) && osLv(u.id, o.code) === osLv(u.id, '*') ? 0 : osLv(u.id, o.code))).join('') + '</tbody></table></div></div>';
+  }
   function summary(u) {
     if (u.role === 'admin') return '<span class="pm-tag full">Admin<i>everything</i></span>';
     const ac = accOf(u.id); if (!ac.length) return '<span class="pm-tag" style="color:var(--danger)">No access yet</span>';
-    const by = {}; ac.forEach(a => { (by[a.module] = by[a.module] || {l: a.level, o: []}); if (rk(a.level) > rk(by[a.module].l)) by[a.module].l = a.level; by[a.module].o.push(a.operation); });
+    const by = {}; ac.forEach(a => { const k = a.module === 'receivable' ? 'receivable ' + a.level : a.module; (by[k] = by[k] || {l: a.level, o: []}); if (rk(a.level) > rk(by[k].l)) by[k].l = a.level; by[k].o.push(a.operation); });
     return Object.keys(by).map(m => { const x = by[m], o = x.o.includes('*') ? 'all ops' : x.o.join(', ');
-      return '<span class="pm-tag ' + x.l + '" title="' + esc(o) + '">' + esc(pmName(m)) + ' · ' + esc(o.length > 22 ? x.o.length + ' ops' : o) + '<i>' + x.l + '</i></span>'; }).join('');
+      return '<span class="pm-tag ' + x.l + '" title="' + esc(o) + '">' + esc(pmName(m.split(' ')[0])) + ' · ' + esc(o.length > 22 ? x.o.length + ' ops' : o) + '<i>' + x.l + '</i></span>'; }).join('');
   }
 
+  const hasOs = u => accOf(u.id).some(a => ['receivable', '*'].includes(a.module));
   // ---------- users page ----------
   renderUsers = function (msg) {
     const list = uData.users.filter(u => {
       const q = F.q.toLowerCase(), hit = !q || [u.full_name, u.username, u.rep_name, u.job_title].some(v => String(v || '').toLowerCase().includes(q));
       const s = F.show, ac = accOf(u.id).length;
-      return hit && (s === 'all' || (s === 'admin' && u.role === 'admin') || (s === 'none' && u.role !== 'admin' && !ac && u.active) || (s === 'off' && !u.active) || (s === 'reps' && (u.rep_name || /rep/i.test(u.job_title || ''))) || (s === 'acct' && isAcct(u)));
+      return hit && (s === 'all' || (s === 'admin' && u.role === 'admin') || (s === 'none' && u.role !== 'admin' && !ac && u.active) || (s === 'off' && !u.active) || (s === 'reps' && (u.rep_name || /rep/i.test(u.job_title || ''))) || (s === 'acct' && isAcct(u)) || (s === 'os' && u.role !== 'admin' && hasOs(u)));
     });
-    const cnt = k => uData.users.filter(u => k === 'acct' ? isAcct(u) : k === 'admin' ? u.role === 'admin' : k === 'none' ? u.role !== 'admin' && !accOf(u.id).length && u.active : k === 'off' ? !u.active : k === 'reps' ? (u.rep_name || /rep/i.test(u.job_title || '')) : true).length;
+    const cnt = k => uData.users.filter(u => k === 'os' ? u.role !== 'admin' && hasOs(u) : k === 'acct' ? isAcct(u) : k === 'admin' ? u.role === 'admin' : k === 'none' ? u.role !== 'admin' && !accOf(u.id).length && u.active : k === 'off' ? !u.active : k === 'reps' ? (u.rep_name || /rep/i.test(u.job_title || '')) : true).length;
     let h = '<div class="card"><div class="pm-top"><h2 class="pt" style="margin:0">Permission</h2><input id="pmQ" class="pm-search" placeholder="Search name, username, rep, job title" value="' + esc(F.q) + '"><button class="btn p" data-uact="newtoggle">+ New user</button></div>'
-      + '<div class="pm-chips" style="margin-top:10px">' + [['all', 'All'], ['reps', 'Sales reps'], ['acct', 'Accountants'], ['none', 'No access'], ['admin', 'Admins'], ['off', 'Switched off']].map(c => '<button class="pm-chip' + (F.show === c[0] ? ' on' : '') + '" data-uact="show" data-id="' + c[0] + '">' + c[1] + ' (' + cnt(c[0]) + ')</button>').join('') + '</div>'
+      + '<div class="pm-chips" style="margin-top:10px">' + [['all', 'All'], ['reps', 'Sales reps'], ['acct', 'Accountants'], ['os', 'Outstanding'], ['none', 'No access'], ['admin', 'Admins'], ['off', 'Switched off']].map(c => '<button class="pm-chip' + (F.show === c[0] ? ' on' : '') + '" data-uact="show" data-id="' + c[0] + '">' + c[1] + ' (' + cnt(c[0]) + ')</button>').join('') + '</div>'
       + '<div class="err" id="uMsg" style="margin-top:6px">' + esc(msg || '') + '</div>'
       + (F.newOpen ? '<div class="pm-new"><input id="nName" placeholder="Full name"><input id="nUser" placeholder="Username or email"><input id="nPass" type="password" placeholder="Password (8+ characters)" autocomplete="new-password"><select id="nRole"><option value="user">User</option><option value="admin">Admin</option></select><button class="btn p" data-uact="create">Create and set access</button></div>' : '')
       + '</div>';
     if (F.show === 'acct') h += acctCard();
+    if (F.show === 'os') h += osCard();
     h += '<div class="pm-list">' + (list.map(u => '<div class="pm-user' + (u.active ? '' : ' off') + '" data-uact="acc" data-id="' + u.id + '"><div class="pm-av">' + esc(initials(u.full_name || u.username)) + '</div>'
       + '<div class="pm-who"><b>' + esc(u.full_name || u.username) + (u.active ? '' : ' <span class="tag t-b">off</span>') + '</b><span class="pm-un">@' + esc(String(u.username || '').replace(/@iceman-followup\.local$/i, '')) + '</span><small>' + esc([u.job_title, u.rep_name ? 'rep: ' + u.rep_name : ''].filter(Boolean).join(' · ')) + '</small></div>'
       + '<div class="pm-acc">' + summary(u) + '</div>'
@@ -145,16 +159,16 @@
 
   // ---------- editor ----------
   function fromAccess(u) {
-    const ac = accOf(u.id), opsSet = [...new Set(ac.map(a => a.operation))], lv = {};
+    const ac = accOf(u.id).filter(a => a.module !== 'receivable'), opsSet = [...new Set(ac.map(a => a.operation))], lv = {};
     ac.forEach(a => { if (rk(a.level) > rk(lv[a.module] || 'none')) lv[a.module] = a.level; });
     // mixed = the rows are not one block (some module missing an operation, or a different level per operation)
     const mixed = Object.keys(lv).some(m => opsSet.some(o => { const r = ac.find(a => a.module === m && a.operation === o); return !r || r.level !== lv[m]; }));
-    return {ops: opsSet, lv, mixed};
+    return {ops: opsSet, lv, mixed, os: osOf(u.id)};
   }
   function openEditor(id) {
     const u = uData.users.find(x => x.id === id); if (!u) return;
     uSel = id; const s = fromAccess(u);
-    E = {id, u, ops: s.ops, lv: s.lv, mixed: s.mixed, role: '', job: u.job_title || '', rep: u.rep_name || '', msg: ''};
+    E = {id, u, ops: s.ops, lv: s.lv, os: s.os, mixed: s.mixed, role: '', job: u.job_title || '', rep: u.rep_name || '', msg: ''};
     paintDrawer();
   }
   function closeEditor() { E = null; uSel = null; const d = $('pmDrawer'), b = $('pmBack'); if (d) d.remove(); if (b) b.remove(); }
@@ -163,13 +177,16 @@
     Object.keys(E.lv).forEach(m => { if (E.lv[m] && E.lv[m] !== 'none' && (m === '*' || GRANT.includes(m))) opsL.forEach(o => out.push({module: m, operation: o, level: E.lv[m]})); });
     return out;
   }
+  function osRows() {   // "All operations" covers the rest; a higher level on one operation is kept
+    const a = rk(E.os['*']); return Object.keys(E.os).filter(o => rk(E.os[o]) > (o === '*' ? 0 : a)).map(o => ({module: 'receivable', operation: o, level: E.os[o]}));
+  }
   function diff() {
-    const want = desired(), have = accOf(E.id), key = r => r.module + '|' + r.operation;
+    const have = accOf(E.id), key = r => r.module + '|' + r.operation;
+    // a mixed user keeps the other rows as they are until the admin changes something in the access boxes
+    const want = (E.mixed && !E.touched ? have.filter(r => r.module !== 'receivable') : desired()).concat(osRows());
     const hm = {}; have.forEach(r => hm[key(r)] = r); const wm = {}; want.forEach(r => wm[key(r)] = r);
     const up = want.filter(r => !hm[key(r)] || hm[key(r)].level !== r.level), del = have.filter(r => !wm[key(r)]);
     const prof = (E.job || '') !== (E.u.job_title || '') || (E.rep || '') !== (E.u.rep_name || '');
-    // a mixed user keeps the rows as they are until the admin changes something in the access boxes
-    if (E.mixed && !E.touched) return {want: have, up: [], del: [], prof};
     return {want, up, del, prof};
   }
   // Guard (2026-11-12): Sales Reps access needs a rep name that is on the list of one of the ticked operations (wrong name or wrong operation = the rep sees nothing)
@@ -202,14 +219,20 @@
     h += '<div class="pm-sec"><h4>3. Operations <span>(' + (allOps ? 'all' : E.ops.length) + ' ticked)</span></h4><div class="pm-ops"><button class="pm-chip' + (allOps ? ' on' : '') + '" data-pm="op" data-o="*">All operations</button>' + ops.map(o => '<button class="pm-chip' + (!allOps && E.ops.includes(o.code) ? ' on' : '') + '" data-pm="op" data-o="' + esc(o.code) + '" title="' + esc(o.name) + '"' + (allOps ? ' style="opacity:.5"' : '') + '>' + esc(o.code) + '</button>').join('') + '</div></div>';
     h += '<div class="pm-sec"><h4>4. What they can do</h4><div class="pm-legend">View = read only · Edit = update fields and add remarks · Full = edit + upload lists, write off, change data</div><div class="pm-mods" style="margin-top:6px">' + MODLIST().map(m => {
       const l = E.lv[m.id] || 'none';
-      return '<div class="pm-mod' + (coveredAll && m.id !== '*' ? ' cov' : '') + '"><div class="nm"><b>' + esc(m.name) + '</b><small>' + esc(m.sub) + '</small></div><div class="pm-seg">' + LV.map(x => '<button data-pm="lv" data-m="' + m.id + '" data-l="' + x + '" class="' + (x === l ? 'on' : '') + '">' + LVTXT[x] + '</button>').join('') + '</div></div>'; }).join('') + '</div><div class="pm-legend" style="margin-top:8px">Each module shows only to people who have access to it. Outlets, Visit History and Running Chart come with Sales Reps or Rep Team access. Rep Team Full lets the person make app logins for reps (Sales Reps access only).</div></div>';
+      return '<div class="pm-mod' + (coveredAll && m.id !== '*' ? ' cov' : '') + '"><div class="nm"><b>' + esc(m.name) + '</b><small>' + esc(m.sub) + '</small></div><div class="pm-seg">' + LV.map(x => '<button data-pm="lv" data-m="' + m.id + '" data-l="' + x + '" class="' + (x === l ? 'on' : '') + '">' + LVTXT[x] + '</button>').join('') + '</div></div>'; }).join('') + '</div><div class="pm-legend" style="margin-top:8px">Outstanding is given in box 5. Each module shows only to people who have access to it. Outlets, Visit History and Running Chart come with Sales Reps or Rep Team access. Rep Team Full lets the person make app logins for reps (Sales Reps access only).</div></div>';
+    const oa = rk(E.os['*']), seg = (o, l, cov) => '<div class="pm-seg">' + ['none', 'view', 'edit'].map(x => '<button data-pm="os" data-o="' + esc(o) + '" data-l="' + x + '" class="' + ((x === 'edit' ? l >= 2 : rk(x) === l) ? 'on' : '') + '"' + (cov && rk(x) <= oa ? ' disabled style="opacity:.4"' : '') + '>' + LVTXT[x] + '</button>').join('') + '</div>';
+    h += '<div class="pm-sec"><h4>5. Outstanding <span>(a level for each operation, not tied to box 3)</span></h4><div class="pm-legend">View = see the dashboards of that operation only · Edit = also write remarks and deadlines · Management has no outstanding in C40</div>'
+      + (coveredAll ? '<div class="pm-warn" style="margin-top:6px">"All modules" in box 4 also opens Outstanding (' + E.lv['*'] + ') for the operations ticked in box 3.</div>' : '')
+      + '<div class="row2" style="margin-top:8px"><button class="btn" data-pm="osq" data-l="view">View for the box 3 operations</button><button class="btn" data-pm="osq" data-l="edit">Edit for the box 3 operations</button><button class="btn" data-pm="osq" data-l="none">Remove all</button></div><div class="pm-mods" style="margin-top:6px">'
+      + '<div class="pm-mod"><div class="nm"><b>All operations</b><small>every class, also YARA, CRYSBRO and MCC Colombo</small></div>' + seg('*', oa) + '</div>'
+      + osOps().map(o => '<div class="pm-mod' + (oa ? ' cov' : '') + '"><div class="nm"><b>' + esc(o.name) + '</b><small>' + esc(o.code) + '</small></div>' + seg(o.code, Math.max(oa, rk(E.os[o.code])), oa > 0) + '</div>').join('') + '</div></div>';
     h += '</div>';
     const chg = dd.up.length + dd.del.length + (dd.prof ? 1 : 0);
-    const noOps = desired().length === 0 && Object.values(E.lv).some(l => l && l !== 'none');
+    const noOps = !(E.mixed && !E.touched) && desired().length === 0 && Object.values(E.lv).some(l => l && l !== 'none');
     h += '<div class="pm-df"><div class="sum">' + (noOps ? '<span style="color:var(--danger)">Tick at least one operation.</span>' : (dd.want.length + ' access rows · ' + (chg ? '<b>' + chg + ' change' + (chg > 1 ? 's' : '') + '</b> to save' : 'no changes'))) + (E.msg ? '<br><span style="color:var(--danger)">' + esc(E.msg) + '</span>' : '') + '</div><button class="btn" data-pm="close">Cancel</button><button class="btn p" data-pm="save"' + (chg && !noOps && !admin && (!rp || E.repOk) ? '' : ' disabled') + '>Save</button></div>';
     const st = d.querySelector('.pm-db'), top = st ? st.scrollTop : 0;
     d.innerHTML = h; const nb = d.querySelector('.pm-db'); if (nb) nb.scrollTop = top;
-    const cp = $('pmCopy'); if (cp) cp.onchange = () => { const s = fromAccess(uData.users.find(x => x.id === cp.value)); E.ops = s.ops; E.lv = s.lv; E.role = ''; E.touched = true; paintDrawer(); };
+    const cp = $('pmCopy'); if (cp) cp.onchange = () => { const s = fromAccess(uData.users.find(x => x.id === cp.value)); E.ops = s.ops; E.lv = s.lv; E.os = s.os; E.role = ''; E.touched = true; paintDrawer(); };
   }
   function drawerInput(e) { if (e.target.id === 'pmJob') { E.job = e.target.value; refreshFoot(); } else if (e.target.id === 'pmRep') { E.rep = e.target.value; E.repOk = false; refreshFoot(); } }
   function refreshFoot() { const a = document.activeElement, id = a && a.id, p = a && a.selectionStart; paintDrawer(); if (id && $(id)) { $(id).focus(); try { $(id).setSelectionRange(p, p); } catch (x) {} } }
@@ -218,8 +241,10 @@
     if (k === 'close') return closeEditor();
     if (k === 'repok') { E.repOk = !E.repOk; return paintDrawer(); }
     if (['role','clear','op','lv'].includes(k)) E.touched = true;
-    if (k === 'role') { const r = ROLES.find(x => x.k === b.dataset.k); E.role = r.k; E.lv = Object.assign({}, r.m); if (r.allOps) E.ops = ['*']; if (!E.job || ROLES.some(x => x.job === E.job)) E.job = r.job; return paintDrawer(); }
-    if (k === 'clear') { E.role = ''; E.lv = {}; E.ops = []; return paintDrawer(); }
+    if (k === 'os') { const o = b.dataset.o; if (b.dataset.l === 'none') delete E.os[o]; else E.os[o] = b.dataset.l; return paintDrawer(); }
+    if (k === 'osq') { const l = b.dataset.l; if (l === 'none') E.os = {}; else if (E.ops.includes('*')) E.os = {'*': l}; else { if (!E.ops.length) { E.msg = 'Tick the operations in box 3 first, or choose them one by one in box 5.'; return paintDrawer(); } E.msg = ''; E.os = {}; E.ops.filter(o => o !== 'MNG').forEach(o => E.os[o] = l); } return paintDrawer(); }
+    if (k === 'role') { const r = ROLES.find(x => x.k === b.dataset.k); E.role = r.k; E.lv = Object.assign({}, r.m); if (r.allOps) E.ops = ['*']; if (r.os) E.os = Object.assign({}, r.os); if (!E.job || ROLES.some(x => x.job === E.job)) E.job = r.job; return paintDrawer(); }
+    if (k === 'clear') { E.role = ''; E.lv = {}; E.ops = []; E.os = {}; return paintDrawer(); }
     if (k === 'op') { const o = b.dataset.o; if (o === '*') E.ops = E.ops.includes('*') ? [] : ['*']; else { E.ops = E.ops.filter(x => x !== '*'); E.ops = E.ops.includes(o) ? E.ops.filter(x => x !== o) : E.ops.concat(o); } return paintDrawer(); }
     if (k === 'lv') { E.lv[b.dataset.m] = b.dataset.l; E.role = ''; return paintDrawer(); }
     if (k === 'save') {

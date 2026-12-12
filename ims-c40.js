@@ -2,6 +2,7 @@
 // The old Outstanding section (customer follow-up from the daily C40 sync, ims-os.js and friends) is removed from the app;
 // its data is kept in the database and backed up in the vault (Archive/Outstanding v6 (2026-12-02)).
 // Outstanding now opens the Main Dashboard set. Dashboard 1 = All Operation Total (dashboard.html, c40_b2001_summary).
+// v8.4 (Supabase/69): access is by operation; the card and the dashboards show only the operations the user may open.
 // Loaded before the main script; uses its globals at run time (api, $, esc, money0).
 (function () {
   const DASH = [['dashboard.html', 'All Operation Total', 'C40 customer ageing summary, CCS + DIS, by class']];
@@ -17,9 +18,9 @@
   // Home card: latest grand total (as the dashboard shows it: CCS + DIS, MCC Colombo left out), read once
   async function total() {
     try {
-      const u = await api('/rest/v1/c40_uploads?report=eq.B2001&kind=eq.summary&select=report_date&order=report_date.desc&limit=1');
+      const u = await api('/rest/v1/c40_class_days?src=eq.summary&select=report_date&order=report_date.desc&limit=1');
       if (!u || !u.length) return null;
-      const d = u[0].report_date, r = await api('/rest/v1/c40_b2001_summary?report_date=eq.' + d + '&select=class,total,d31_60,d61_90,d91_120,over120');
+      const d = u[0].report_date, r = await api('/rest/v1/c40_class_summary?report_date=eq.' + d + '&select=class,total,d31_60,d61_90,d91_120,over120');
       const l = (r || []).filter(x => !/^MCC\b/i.test(x.class)), s = k => l.reduce((a, x) => a + Number(x[k] || 0), 0);
       return {d, t: s('total'), o30: s('d31_60') + s('d61_90') + s('d91_120') + s('over120')};
     } catch (e) { return null; }

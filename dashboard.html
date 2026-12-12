@@ -274,7 +274,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
 <button id="sideTab" onclick="side(true)" title="Show the reports list">&#9776; Reports</button>
 <div class="bar">
   <button onclick="side(!document.body.classList.contains('side-open'))" title="Reports list">&#9776; Reports</button>
-  <b id="rtitle">Main Dashboard · All Operation Total</b>
+  <b id="rtitle">Main Dashboard · All Operation Total</b><span id="accTag" hidden title="Your Outstanding access" style="background:#fff3cd;color:#5d4300;border-radius:8px;padding:2px 9px;font-size:12.5px;font-weight:600"></span>
   <select id="wsel" onchange="weekChange()" title="Week: Tuesday to Monday"></select>
   <button class="stp" onclick="step(1)" title="Previous date (←)">◀</button>
   <select id="dsel" onchange="load()"></select>
@@ -313,6 +313,8 @@ const URL_ = 'https://wsskyomrvhcfpsdukwaw.supabase.co';
 const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Indzc2t5b21ydmhjZnBzZHVrd2F3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM0NjczNDIsImV4cCI6MjEwOTA0MzM0Mn0.IztfmYjaxoxcNFr8JDc-e6rtidcNeicmjy5pGJBoP0Y';
 const $ = id => document.getElementById(id);
 const BANDS = [['cur', 'Current'], ['d1_30', '1-30'], ['d31_60', '31-60'], ['d61_90', '61-90'], ['d91_120', '91-120'], ['over120', 'Over 120']];
+let ACC = {all: true, all_edit: true, ops: [], edit: []};   // what this user may open (c40_my_access)
+const canNote = cls => ACC.all_edit || ACC.edit.includes(cls);   // remarks and deadlines need Outstanding Edit on the operation
 let sess = null, dates = [], rows = [], ups = [], fulls = [], cg = [], prev = [], prevDate = null, timer = null;
 const HL = new Set();   // highlighted rows (company|class); kept when the date, units or options change. The tiles show only these rows.
 const CS = new Map();   // right-click selected cells: "row key|column" -> value; their sum shows in the #csum box
@@ -384,6 +386,10 @@ $('lpass').addEventListener('keydown', e => { if (e.key === 'Enter') signIn(); }
 async function start() {
   $('login').hidden = true; $('app').hidden = false;
   try {
+    // v8.4 (Supabase/69): Outstanding access is by operation; the database sends only the rows this user may open
+    ACC = await api('/rest/v1/rpc/c40_my_access');
+    if (!ACC.all && !ACC.ops.length) { $('msg').textContent = 'You have no Outstanding access yet. Ask the Admin.'; return; }
+    $('accTag').hidden = ACC.all; $('accTag').textContent = 'Only: ' + ACC.ops.map(o => o.name + (o.edit ? '' : ' (view)')).join(', ');
     // every day with a B2001 class summary, or else a B2011 export (class figures rebuilt from it): view c40_class_days
     const u = await api('/rest/v1/c40_class_days?select=report_date&order=report_date.desc');
     dates = [...new Set(u.map(x => x.report_date))];
@@ -493,7 +499,7 @@ function render() {
     .sort((a, b) => a.company === b.company ? (key(a.class) < key(b.class) ? -1 : key(a.class) > key(b.class) ? 1 : 0) : a.company === 'CCS' ? -1 : 1);
   const grand = sum(list, 'total'), maxT = Math.max(1, ...list.map(r => Number(r.total)));
   const companies = ['CCS', 'DIS'].filter(c => list.some(r => r.company === c));
-  const missing = ['CCS', 'DIS'].filter(c => !rows.some(r => r.company === c));
+  const missing = ['CCS', 'DIS'].filter(c => !ups.some(r => r.company === c));   // by the upload list: a user may have classes of one company only
   const u = c => ups.find(x => x.company === c) || {};
   let asOf = (u('CCS').as_of || u('DIS').as_of || '').replace(/\s+/g, ' ').trim() || fmtD($('dsel').value);
   if (!/AS OF/i.test(asOf)) asOf = 'DATE AS OF : ' + asOf;
@@ -1003,7 +1009,7 @@ function openDrill(rk) {
 }
 // ---------- Invoice comments (v7.20, Oshan 2026-12-07: click any invoice and save a comment) ----------
 // Table c40_invoice_comments (Supabase/61): key company + customer + ref_no, so a comment stays with the invoice on later dates.
-// Writer's name and time are set by the database. A comment can be deleted by its writer or an admin.
+// Writer's name and time are set by the database. A comment can be deleted by an admin only (v8.4, Oshan 2026-12-12).
 // v7.21: shared by Operation details and Over 60 Follow-up (each invoice row carries data-ico company, data-icl class).
 const ICM = new Map();   // company|customer|ref -> comments, newest first
 let DRDL = '', DRALL = false;   // v8.3: deadline in the open box; apply to all open cheques of the customer (RTN Cheque page)
@@ -1015,14 +1021,15 @@ const icBadge = n => n ? `<span class="icn" title="${n} invoice comment${n > 1 ?
 function icRow(company, cls, cu, ref, span, same) {   // same = number of open cheques of this customer (RTN Cheque page only)
   const k = icKey(company, cu, ref), cm = ICM.get(k) || [], ed = DRE && DRE.k === k, dl = icDl(k), W = curReport === 'rtn' ? 'Remark' : 'Comment', w = W.toLowerCase(), me = (sess && sess.user && sess.user.id) || '';
   const attrs = ` class="iv${ed ? ' ive' : ''}" data-ico="${esc(company)}" data-icl="${esc(cls)}" data-icu="${esc(cu)}" data-iref="${esc(ref)}" title="Click: add or see ${w}s and the deadline"`;
-  const cell = `<td class="icc">${dl ? `<span class="icdl" title="Deadline">⏰ ${fmtD(dl)}</span>` : ''}${cm.length ? `<span class="icn" style="margin:0 6px 0 0">💬 ${cm.length}</span>${esc(cm[0].comment)}` : '<span class="ic0">💬 + comment</span>'}</td>`;
+  const cell = `<td class="icc">${dl ? `<span class="icdl" title="Deadline">⏰ ${fmtD(dl)}</span>` : ''}${cm.length ? `<span class="icn" style="margin:0 6px 0 0">💬 ${cm.length}</span>${esc(cm[0].comment)}` : canNote(cls) ? '<span class="ic0">💬 + comment</span>' : ''}</td>`;
   const box = !ed ? '' : `<tr class="ice"><td colspan="${span}"><div class="icbox"><div class="ich">💬 ${W}s · ${esc(ref)} · ${esc(cu)}</div>` +
     cm.map(x => `<div class="ici"><b>${esc(x.by_name || '')}</b> <span>${fmtT(x.at)}${x.report_date ? ' · export ' + fmtD(String(x.report_date)) : ''}</span>${x.deadline_set && x.deadline && !DL_AUTO.test(x.comment) ? ` <span class="icdl">⏰ Deadline ${fmtD(String(x.deadline))}</span>` : ''}<div>${esc(x.comment)}</div>` +
-      (x.by_user === me || IS_ADMIN ? `<button data-icd="${x.id}">${DRD === x.id ? 'Click again to delete' : 'Delete'}</button>` : '') + '</div>').join('') +
+      (IS_ADMIN ? `<button data-icd="${x.id}">${DRD === x.id ? 'Click again to delete' : 'Delete'}</button>` : '') + '</div>').join('') +
+    (!canNote(cls) ? `<div class="icb"><button data-icx="1">Close</button><span id="icMsg">View only: you can read the ${w}s of this operation, not add them</span></div></div></td></tr>` :
     `<textarea id="icTxt" maxlength="1000" placeholder="Type a ${w}… (Ctrl+Enter = Save)" oninput="DRT=this.value">${esc(DRT)}</textarea>` +
     `<div class="icd"><label><b>Deadline</b><input type="date" id="icDate" min="${iso(new Date())}" value="${esc(DRDL)}" oninput="DRDL=this.value"></label>${dl ? `<span>now: ${fmtD(dl)} · ${dlState(dl)[1]} (clear the date and Save to remove it)</span>` : '<span>optional</span>'}` +
       (same > 1 ? `<label><input type="checkbox" id="icAll"${DRALL ? ' checked' : ''} onchange="DRALL=this.checked"> Save for all ${same} open cheques of this customer</label>` : '') + '</div>' +
-    `<div class="icb"><button class="sv" data-ics="1">Save</button><button data-icx="1">Close</button><span id="icMsg"></span></div></div></td></tr>`;
+    `<div class="icb"><button class="sv" data-ics="1">Save</button><button data-icx="1">Close</button><span id="icMsg"></span></div></div></td></tr>`);
   return {attrs, cell, box};
 }
 document.addEventListener('click', e => {   // comment box buttons and invoice rows, in either report
@@ -1045,7 +1052,7 @@ async function apiSend(method, path, body) {
   if (!r.ok) { let m = ''; try { m = (await r.json()).message || ''; } catch (e) {} throw new Error(m || 'HTTP ' + r.status); }
   return r.json();
 }
-let IS_ADMIN = null;   // admins may delete any comment (asked once)
+let IS_ADMIN = null;   // only admins may delete a comment (asked once)
 async function loadComments(company, cls) {   // all comments of one operation (class)
   if (IS_ADMIN === null) { try { IS_ADMIN = (await apiSend('POST', '/rest/v1/rpc/fu_is_admin', {})) === true; } catch (e) { IS_ADMIN = false; } }
   const L = await apiAll(`/rest/v1/c40_invoice_comments?company=eq.${encodeURIComponent(company)}&cls=eq.${encodeURIComponent(cls)}` +
@@ -1068,14 +1075,14 @@ async function icSave() {
     const L = await apiSend('POST', '/rest/v1/c40_invoice_comments', refs.map(ref => ({company: DRE.company, customer: DRE.cu, ref_no: ref, cls: DRE.cls, comment: text, report_date: $('dsel').value, deadline: set && dl ? dl : null, deadline_set: set})));
     L.forEach(x => { const k = icKey(x.company, x.customer, x.ref_no); if (!ICM.has(k)) ICM.set(k, []); ICM.get(k).unshift(x); }); DRT = ''; DRALL = false; render();
     const m = $('icMsg'); if (m) m.textContent = 'Saved ✓';
-  } catch (e) { $('icMsg').textContent = 'Could not save: ' + e.message; }
+  } catch (e) { $('icMsg').textContent = 'Could not save: ' + (/row-level security/i.test(e.message) ? 'you have view only access to this operation' : e.message); }
 }
 async function icDel(id) {
   if (DRD !== id) { DRD = id; render(); return; }   // first click asks, second click deletes
   DRD = null;
   try {
     const r = await apiSend('DELETE', `/rest/v1/c40_invoice_comments?id=eq.${id}`);
-    if (!r.length) throw new Error('only the writer or an admin can delete it');
+    if (!r.length) throw new Error('only an admin can delete it');
     const a = ICM.get(DRE.k) || []; ICM.set(DRE.k, a.filter(x => x.id !== id)); DRDL = icDl(DRE.k); render();
   } catch (e) { render(); const m = $('icMsg'); if (m) m.textContent = 'Could not delete: ' + e.message; }
 }
@@ -1215,7 +1222,7 @@ async function loadO6() {
     // Target vs Achieved week whose collections include this export: the Tuesday before d (exports Wed .. next Tue)
     O6TV = null; const dm = day0(d); dm.setDate(dm.getDate() - 1); const w = weekOf(iso(dm));
     if (w >= TV_CUT) {
-      if (!TVL) TVL = await api('/rest/v1/c40_week_lines?select=ord,line,parent,bands&order=ord');
+      if (!TVL) TVL = await tvLines();
       const t = await api(`/rest/v1/c40_week_tva?week_start=eq.${w}&select=${TV_COLS}`);
       if (t.length) O6TV = {W: {w, live: true}, rows: t};
     }
@@ -1460,7 +1467,7 @@ let WSD = null;
 async function loadWs() {
   $('msg').textContent = '';
   try {
-    if (!TVL) TVL = await api('/rest/v1/c40_week_lines?select=ord,line,parent,bands&order=ord');
+    if (!TVL) TVL = await tvLines();
     const nc = $('oNoCg').checked;
     const [a, h] = await Promise.all([
       api(`/rest/v1/c40_week_tva?week_start=gte.${TV_CUT}&select=week_start,${TV_COLS}`),
@@ -1547,14 +1554,19 @@ document.addEventListener('mousemove', e => {
   const p = el.dataset.tip.split('|'); t.innerHTML = `<b>${p[0]}</b>` + p.slice(1).map(s => `<div>${s}</div>`).join('');
   t.hidden = false; t.style.left = Math.min(e.clientX + 14, innerWidth - t.offsetWidth - 8) + 'px'; t.style.top = (e.clientY + 14) + 'px';
 });
+// target lines this user may open; MMT or Horeca alone (its main Modern Trade line is not open) counts as a main line
+async function tvLines() {
+  const l = await api('/rest/v1/c40_week_lines?select=ord,line,parent,bands&order=ord');
+  l.forEach(x => { if (x.parent && !l.some(p => p.ord === x.parent)) x.parent = null; });
+  return l;
+}
 // week list for the week picker (#tvWeek), shared by Target vs Achieved and Daily Growth
 async function tvWeeks(force) {
     if (!TVW || force) {
-      const [a, h, l] = await Promise.all([
-        api('/rest/v1/c40_week_tva?select=week_start,through&ord=eq.1&band=eq.61-90&order=week_start.desc'),
-        api('/rest/v1/c40_week_sheet_history?select=week_start,week_label&variant=eq.all&ord=eq.1&band=eq.61-90&order=week_start.desc'),
-        api('/rest/v1/c40_week_lines?select=ord,line,parent,bands&order=ord')]);
-      TVL = l;
+      TVL = await tvLines(); const o1 = TVL.length ? TVL[0].ord : 0;   // any line the user may open gives the list of weeks
+      const [a, h] = await Promise.all([
+        api(`/rest/v1/c40_week_tva?select=week_start,through&ord=eq.${o1}&band=eq.61-90&order=week_start.desc`),
+        api(`/rest/v1/c40_week_sheet_history?select=week_start,week_label&variant=eq.all&ord=eq.${o1}&band=eq.61-90&order=week_start.desc`)]);
       TVW = [...a.filter(x => x.week_start >= TV_CUT).map(x => ({w: x.week_start, live: true, through: x.through})),
              ...h.filter(x => x.week_start < TV_CUT).map(x => ({w: x.week_start, live: false, label: x.week_label}))];
       const keep = $('tvWeek').value || store('c40d_tvWeek');
@@ -1861,6 +1873,7 @@ document.addEventListener('click', e => { if (curReport !== 'rep' || !e.target.c
 
 // ---------- fit + present ----------
 function fit() {
+  const tl = !ACC.all && document.querySelector('#board .ttl'); if (tl && !tl.querySelector('.accn')) tl.insertAdjacentHTML('beforeend', '<div class="t3 accn" style="font-weight:700">' + esc($('accTag').textContent) + '</div>');   // printed reports say whose operations they hold
   const b = $('board'), pres = document.body.classList.contains('present');
   const bw = bfOn() ? 1600 : curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : curReport === 'ws' ? 2300 : curReport === 'dg' ? 2000 : curReport === 'rep' ? ($('rpOp').value ? 1300 : 2000) : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
   b.style.transform = 'none'; b.style.width = bw + 'px';
