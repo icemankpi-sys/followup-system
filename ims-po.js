@@ -1,4 +1,4 @@
-// Iceman IMS - Stocks > Purchase Orders (v7.35 to v7.40, 2026-12-12, Oshan)
+// Iceman IMS - Purchase Orders (own main category from v8.2) (v7.35 to v7.40, 2026-12-12, Oshan)
 // Every month CBL Colombo, Kandy and Galle give a demand plan (Excel). The month's orders go to Iceman Stores by purchase order (C40 PDF).
 // This section keeps both and shows, item by item, how much of the plan is ordered and where a PO goes above the plan.
 // A PO raised in the middle of the month outside the plan is saved as a special order (kind 'extra', with who approved it): shown apart, not counted against the plan.
@@ -34,13 +34,13 @@
 .posheet .sg{display:grid;grid-template-columns:repeat(3,220px);justify-content:space-between;margin-top:26px;text-align:center}.posheet .sg div:first-child{min-height:20px}.posheet .sg span{display:block;border-top:1px dashed #000}
 .posheet .nt{margin-top:10px;font:12px Calibri,Carlito,sans-serif;color:#333}
 #poPrint{display:none}body.poPr #page>:not(#poPrint){display:none!important}body.poPr #poPrint{display:block}
-#poPrint{color:#000;background:#fff;font:12pt/1.25 "Times New Roman",Times,serif}#poPrint .posheet{min-width:0;padding:0;font:inherit}
-#poPrint h1{font-size:17pt;margin:0;text-align:center;color:#000}#poPrint .ad{font-size:12pt}#poPrint .tt{margin:5px 0 4px}#poPrint .tt b{font-size:14pt}#poPrint .tt u,#poPrint .bx small{font-size:12pt}#poPrint .ln{grid-template-columns:140px 12px 1fr;padding:1px 6px;min-height:0}#poPrint .hd{grid-template-columns:5fr 6fr}
-#page #poPrint table.pt2{font-size:12pt;border:2px solid #000;width:100%;margin-top:6px;border-collapse:collapse}
-#page #poPrint .pt2 th{background:#fff;color:#000;border:1px solid #000;font:700 12pt/1.15 "Times New Roman",Times,serif;text-align:center;padding:2px 3px!important;white-space:normal}#page #poPrint .pt2 tr.a th{background:#e9ecf7;border-bottom:2px solid #000}
-#page #poPrint .pt2 td{color:#000;border:0;border-left:1px solid #000;border-right:1px solid #000;font:12pt/1.2 "Times New Roman",Times,serif;padding:2px 3px!important;vertical-align:top;overflow-wrap:anywhere}#page #poPrint .pt2 td.n{text-align:right;overflow-wrap:normal;white-space:nowrap}
-#page #poPrint .pt2 tr.p td{border-top:2px solid #000}#page #poPrint .pt2 tr.a td{background:#f3f5fb;border-top:1px solid #999}#poPrint .pt2 tbody{break-inside:avoid}
-#poPrint .end{break-inside:avoid}#poPrint .ft{grid-template-columns:1fr 270px;gap:16px}#poPrint .ft .r{grid-template-columns:125px 1fr}#poPrint .sg{grid-template-columns:repeat(3,200px);margin-top:34px}#poPrint .nt{font:10pt/1.3 "Times New Roman",Times,serif;color:#000}
+#poPrint{color:#000;background:#fff;font:11.5pt/1.25 Cambria,"Times New Roman",Times,serif}#poPrint .posheet{min-width:0;padding:0;font:inherit}
+#poPrint h1{font-size:18pt;margin:0;text-align:center;color:#000}#poPrint .ad{font-size:10.5pt;line-height:1.2}#poPrint .tt{margin:5px 0 4px}#poPrint .tt b{font-size:14pt}#poPrint .tt u{font-size:12pt}#poPrint .bx small{font-size:10.5pt}#poPrint .ln{grid-template-columns:150px 14px 1fr;padding:1px 6px;min-height:0}
+#page #poPrint table.it{font-size:11pt;border:2px solid #000;width:100%;min-width:0;margin-top:7px;border-collapse:collapse;table-layout:fixed}
+#page #poPrint .it th{font:700 10.5pt/1.15 Calibri,Carlito,Arial,sans-serif;padding:3px 2px!important;white-space:normal;position:static;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#page #poPrint .it td{font:11pt/1.2 Cambria,"Times New Roman",Times,serif;padding:3px 4px!important;vertical-align:top;border-bottom:1px solid #999;overflow-wrap:anywhere}#page #poPrint .it td.n{text-align:right;overflow-wrap:normal}#page #poPrint .it td.w{white-space:nowrap}
+#page #poPrint .it tr{break-inside:avoid}#poPrint .it .sm{display:block;font:9.5pt/1.15 Calibri,Carlito,Arial,sans-serif;color:#222}
+@media print{body.poPr #content,body.poPr #page,body.poPr .shell{padding:0!important;margin:0!important}}#poPrint .end{break-inside:avoid}#poPrint .ft{grid-template-columns:1fr 310px;gap:40px}#poPrint .ft .r{grid-template-columns:140px 1fr}#poPrint .sg{grid-template-columns:repeat(3,230px);margin-top:22px}#poPrint .nt{font:9.5pt/1.3 Calibri,Carlito,Arial,sans-serif;color:#000;margin-top:8px}
 .po-sm{font-size:11.5px;color:var(--muted);font-weight:400}.po-dec{display:flex;flex-direction:column;gap:4px;min-width:190px}.po-p{display:none}table.po-ap td{vertical-align:top}
 .po-ops{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin-bottom:10px}.po-opc{display:block;text-align:left;background:var(--card);color:inherit;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit;cursor:pointer;box-shadow:var(--shadow)}.po-opc.on{border:2px solid var(--brand,#1d2264);padding:9px 11px}.po-opc b{font-size:15px}.po-opc div{font-size:12.5px;margin-top:3px}.po-bad{color:var(--danger);font-weight:600}
 #page table.po-ch td{vertical-align:top}#page table.po-ch th{white-space:normal}#page table.po-ch tr.need td{background:rgba(180,35,24,.05)}.po-seg{display:inline-flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden}.po-seg button{border:0;background:none;color:inherit;padding:7px 12px;font:inherit;cursor:pointer}.po-seg button.on{background:#1d2264;color:#fff}
@@ -172,19 +172,20 @@
       + '<div class="ft"><div>' + r('Memo', d.memo) + r('Supplier Message', d.message) + '</div><div class="tot">' + r('Sub Total', money(po.sub_total)) + r('Net Amount', money(d.net == null ? po.sub_total : d.net)) + r('VAT' + (rate ? ' ' + rate + '%' : ''), money(po.vat)) + r('Total', money(po.total)) + '</div></div>'
       + '<div class="sg">' + sg(d.prepared, 'Prepared By') + sg(d.approved, 'Approved By') + sg(d.authorised, 'Authorised Signature') + '</div><div class="nt" id="poNt"></div></div></div>';
   }
-  // print (v7.38, Oshan): A4 portrait, 12 pt. Each item = the PO row (the PO's own 8 columns) with its stock, buffer, status and decision right under it
+  // print (v8.1, Oshan 2026-12-12): A4 landscape in the same layout as the PO format on the screen: the PO's 8 columns + stock, buffer, status, decision in one row
   const PR = {};
   function printDoc() {
-    const {po, rows, decT, note} = PR, h = sheet(po), top = h.slice(h.indexOf('<h1>'), h.indexOf('<table')), end = h.slice(h.indexOf('<div class="ft">'), h.indexOf('<div class="nt"'));
-    const rt = v => v == null ? '' : Number(v).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 5});
-    return '<div class="posheet">' + top + '<table class="pt2"><colgroup>' + [11.5, 27, 8.5, 7, 6.5, 10, 13, 16.5].map(w => '<col style="width:' + w + '%">').join('') + '</colgroup><thead><tr><th>Item</th><th>Description</th><th>Master Carton</th><th>Type Of MC</th><th>UOM</th><th>Quantity</th><th>Rate</th><th>Amount</th></tr><tr class="a"><th>Current Stock</th><th>Buffer Stock</th><th colspan="4">Status for Approve</th><th colspan="2">Decision</th></tr></thead>'
-      + rows.map(r => '<tbody><tr class="p"><td>' + esc(r.code) + '</td><td>' + esc(r.item) + '</td><td class="n">' + money(r.x.cases) + '</td><td>' + esc(r.x.case_type || '') + '</td><td>' + esc(r.x.uom || '') + '</td><td class="n"><b>' + q(r.qty) + '</b></td><td class="n">' + rt(r.x.rate) + '</td><td class="n">' + money(r.value) + '</td></tr>'
-        + '<tr class="a"><td><b>' + (r.stock == null ? '?' : q(r.stock)) + '</b>' + (r.stock != null && !r.stockIn ? ' (not in file)' : '') + (r.short ? ' (+ ' + q(r.short) + ' short exp.)' : '') + '</td><td><b>' + (r.buf == null ? '?' : q(r.buf)) + '</b>' + (r.sale == null ? '' : !r.saleIn && !r.sale ? ' (no sales record)' : ' (sale ' + q(r.sale) + ')') + '</td><td colspan="4"><b>' + ST[r.st][0] + '</b><br>' + esc(r.why) + '</td><td colspan="2">' + (r.d ? '<b>' + esc(decT({decision: r.d.decision})) + '</b>' + (r.d.ref ? '<br>' + esc(r.d.ref) : '') : '') + '</td></tr></tbody>').join('')
-      + '</table><div class="end">' + end + '<div class="nt">' + note + '</div></div></div>';
+    const {po, rows, decT, note} = PR, h = sheet(po), top = h.slice(h.indexOf('<h1>'), h.indexOf('<table')), head = h.slice(h.indexOf('<thead>'), h.indexOf('<tbody')), end = h.slice(h.indexOf('<div class="ft">'), h.indexOf('<div class="nt"'));
+    const rt = v => v == null ? '' : Number(v).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 5}), sm = t => t ? '<span class="sm">' + t + '</span>' : '';
+    return '<div class="posheet">' + top + '<table class="it"><colgroup>' + [7.6, 14, 5.6, 4.8, 4.2, 6.4, 7.8, 8.8, 6.2, 6.2, 11.4, 17].map(w => '<col style="width:' + w + '%">').join('') + '</colgroup>' + head + '<tbody>'
+      + rows.map(r => '<tr><td>' + esc(r.code) + '</td><td>' + esc(r.item) + '</td><td class="n">' + money(r.x.cases) + '</td><td>' + esc(r.x.case_type || '') + '</td><td>' + esc(r.x.uom || '') + '</td><td class="n w"><b>' + q(r.qty) + '</b></td><td class="n w">' + rt(r.x.rate) + '</td><td class="n w">' + money(r.value) + '</td>'
+        + '<td class="n ap1">' + (r.stock == null ? '?' : q(r.stock)) + sm(r.stock != null && !r.stockIn ? 'not in the stock file' : r.short ? 'short exp. / expired ' + q(r.short) : '') + '</td><td class="n">' + (r.buf == null ? '?' : q(r.buf)) + sm(r.sale == null ? '' : !r.saleIn && !r.sale ? 'no sales record' : 'sale ' + q(r.sale)) + '</td><td><b>' + ST[r.st][0] + '</b>' + sm(esc(r.why)) + '</td><td>'
+        + (r.d ? '<b>' + esc(decT({decision: r.d.decision})) + '</b>' + sm(esc(refTxt(r.d))) + sm(esc(r.d.by_name || '') + ' ' + dmy(r.d.updated_at)) : '') + '</td></tr>').join('')
+      + '</tbody></table><div class="end">' + end + '<div class="nt">' + note + '</div></div></div>';
   }
-  addEventListener('beforeprint', () => { if (!$('poSheet') || !here('items') || !PR.po) return; const d = document.createElement('div'); d.id = 'poPrint'; d.setAttribute('data-official', ''); d.innerHTML = printDoc(); $('page').appendChild(d); document.body.classList.add('poPr'); document.body.dataset.printOrient = 'portrait'; }, true);
+  addEventListener('beforeprint', () => { if (!$('poSheet') || !here('items') || !PR.po) return; const d = document.createElement('div'); d.id = 'poPrint'; d.setAttribute('data-official', ''); d.innerHTML = printDoc(); $('page').appendChild(d); document.body.classList.add('poPr'); document.body.dataset.printOrient = 'landscape'; }, true);
   // runs after ims-print.js (added when the page is first shown): PO number and page number at the foot of every page
-  function printFoot() { if (!$('poPrint')) return; const st = document.createElement('style'); st.id = 'poPrSt'; st.textContent = '@media print{@page{size:A4 portrait;margin:11mm 10mm 14mm;@bottom-left{content:"' + String(PR.po.po_no).replace(/[^\w -]/g, '') + '";font:10pt "Times New Roman",serif;vertical-align:top;padding-top:2mm}@bottom-right{content:"Page " counter(page) " of " counter(pages);font:10pt "Times New Roman",serif;vertical-align:top;padding-top:2mm}}}'; document.head.appendChild(st); }
+  function printFoot() { if (!$('poPrint')) return; const st = document.createElement('style'); st.id = 'poPrSt'; st.textContent = '@media print{@page{size:A4 landscape;margin:10mm 10mm 13mm;@bottom-left{content:"' + String(PR.po.po_no).replace(/[^\w -]/g, '') + '";font:10pt "Times New Roman",serif;vertical-align:top;padding-top:2mm}@bottom-right{content:"Page " counter(page) " of " counter(pages);font:10pt "Times New Roman",serif;vertical-align:top;padding-top:2mm}}}'; document.head.appendChild(st); }
   addEventListener('afterprint', () => { const d = $('poPrint'), st = $('poPrSt'); if (st) st.remove(); if (!d) return; d.remove(); document.body.classList.remove('poPr'); delete document.body.dataset.printOrient; });
 
   // the check chart in Oshan's layout (2026-12-12): Code, Item, Current Stock, Buffer Stock, Current PO Request, Status for Approve, Decision
@@ -490,8 +491,8 @@
     setTimeout(async () => { const el = document.getElementById('card-po'); if (!el) return; let t;
       try { await load(); const k = thisMonth(), a = S.orders.filter(x => x.status === 'active' && x.month.slice(0, 7) === k), my = myOps(); const wt = S.orders.filter(x => x.status === 'active' && !apprOf(x.id)).length, ns = S.appr.filter(x => !x.reopened_at && !x.sent_at).length; t = '<div style="font-size:20px;font-weight:700;margin-top:6px">' + wt + ' waiting for approval</div><div class="hint">' + a.length + ' POs this month' + (ns ? ' &middot; ' + ns + ' confirmation email' + (ns > 1 ? 's' : '') + ' not sent' : '') + ' &middot; ' + esc(mName(k)) + ' &middot; demand plans received ' + my.filter(o => planOf(o[0], k)).length + ' of ' + my.length + '</div>'; }
       catch (e) { t = '<div class="hint">Not set up yet</div>'; }
-      el.innerHTML = '<b>Stocks &middot; ' + esc(m.name) + '</b> <span class="badge b-live">Live</span><div class="hint">' + esc(m.sub) + '</div>' + t; }, 0);
-    return '<div class="card mcard" data-mod="po" data-go="items" id="card-po"><b>Stocks &middot; ' + esc(m.name) + '</b><div class="hint">Loading...</div></div>';
+      el.innerHTML = '<b>' + esc(m.name) + '</b> <span class="badge b-live">Live</span><div class="hint">' + esc(m.sub) + '</div>' + t; }, 0);
+    return '<div class="card mcard" data-mod="po" data-go="items" id="card-po"><b>' + esc(m.name) + '</b><div class="hint">Loading...</div></div>';
   }
   window.MODULE_PAGES = Object.assign(window.MODULE_PAGES || {}, {po: {items: () => run('items', pgApprove), dash: () => run('dash', pgOrders), report: () => run('report', pgPlans), card}});
 })();
