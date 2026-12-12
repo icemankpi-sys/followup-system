@@ -111,6 +111,17 @@ table.bdt td.icc{text-align:left;max-width:360px;white-space:nowrap;overflow:hid
 .icbox .icb{display:flex;gap:8px;align-items:center;margin-top:6px} .icbox .icb button{font:inherit;font-size:14px;padding:5px 14px;border:1px solid #999;border-radius:6px;background:#fff;cursor:pointer}
 .icbox .icb button.sv{background:#2e7d32;color:#fff;border-color:#2e7d32;font-weight:700} .icbox .icb span{font-size:13px;color:#6b6b6b}
 @media print{.icbox textarea,.icbox .icb,.icbox .ici button{display:none}}
+/* v8.3 RTN Cheque: one operation on its own page */
+table.rot th{font-size:15px;white-space:nowrap} table.rot td{font-size:16px;padding:5px 8px} table.rot td.b{font-weight:700} table.rot tr.total td{font-size:17px;background:var(--tot)}
+table.rot th[data-ros]{cursor:pointer} table.rot th.on{box-shadow:inset 0 -4px 0 #f9a825}
+table.rot td.rorm{white-space:normal;max-width:420px;min-width:260px} table.rot td.roby{font-size:12px;color:var(--mute);white-space:nowrap;line-height:1.2} table.rot td.rodl,table.rot td.ros{white-space:nowrap;text-align:center}
+table.rot tr.iv td.ros{font-weight:700} table.rot tr.iv td.ro-none{color:var(--mute);font-weight:400}
+table.rot tr.iv td.ro-over{background:#c62828;color:#fff} table.rot tr.iv td.ro-week{background:#ffe0b2;color:#7a3d00} table.rot tr.iv td.ro-later{background:#e3f2e5;color:#1b5e20}
+.roadd{color:var(--mute);font-size:12px} .roadd::before{content:"+ deadline"} .roadd.rm::before{content:"+ remark"} @media print{.roadd::before{content:""!important}}
+.roout{font-size:14px;color:#8a4b00;background:#fff3e0;border-radius:6px;padding:6px 12px;margin:0 0 8px} .roout button{font:inherit;font-size:13px;padding:2px 10px;margin-left:8px;cursor:pointer}
+tr[data-rk] td.c .tw:hover{color:var(--accent)} @media print{.roout button{display:none}}
+.icbox .icd{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:8px;font-size:14px} .icbox .icd input[type=date]{font:inherit;font-size:15px;padding:4px 8px;border:1px solid #c9b46a;border-radius:6px;margin-left:6px;background:#fff;color:#1a1a1a;color-scheme:light}
+.icdl{display:inline-block;background:#ef6c00;color:#fff;border-radius:10px;padding:0 7px;font-size:12px;font-weight:700;margin-right:6px} @media print{.icbox .icd{display:none}}
 .o6flow{display:flex;align-items:stretch;justify-content:center;gap:10px;margin:4px 0 6px;flex-wrap:wrap}
 .o6flow>div{border:1px solid var(--line);border-radius:8px;padding:8px 16px;min-width:210px;text-align:center;border-top:4px solid var(--mute)}
 .o6flow>div.g{border-top-color:#2e7d32} .o6flow>div.r{border-top-color:#d84315} .o6flow>div.t{border-top-color:#ef6c00;background:var(--tot)}
@@ -273,7 +284,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <span id="rpCtl"><select id="rpOp" onchange="rpFocus(this.value)" title="Operation"></select><button id="rpBack" onclick="rpFocus('')" title="Back to all operations">← All operations</button><button class="rpAllB" onclick="rpAll(true)" title="Open every operation">▾ Expand all</button><button class="rpAllB" onclick="rpAll(false)" title="Show only the operation totals">▸ Collapse all</button></span>
   <span id="rtCtl"><select id="rtYear" onchange="store('c40d_rtYear', this.value); $('rtMon').value = ''; store('c40d_rtMon', ''); render()" title="Year the cheque was returned"></select>
     <select id="rtMon" onchange="store('c40d_rtMon', this.value); render()" title="Month the cheque was returned"></select>
-    <select id="rtOp" onchange="store('c40d_rtOp', this.value); render()" title="Operation"></select></span>
+    <select id="rtOp" onchange="rtnPick(this.value)" title="Operation"></select></span>
   <span id="tvCtl"><select id="tvWeek" onchange="store('c40d_tvWeek', this.value); load()" title="Week: Tuesday to Tuesday (ERP of the Tuesday, collections in the exports Wed to next Tue)"></select></span>
   <select id="units" onchange="render()"><option value="rs">Rs (as C40)</option><option value="mn">Rs Mn</option></select>
   <label><input type="checkbox" id="oCur" onchange="render()">Current column</label>
@@ -454,7 +465,7 @@ function render() {
   document.body.classList.toggle('rtn', curReport === 'rtn');
   document.body.classList.toggle('tva', curReport === 'tva');
   document.body.classList.toggle('ws', curReport === 'ws');
-  document.body.classList.toggle('drill', (!!DR && (curReport === 'total' || curReport === 'lw')) || curReport === 'o60' || curReport === 'rep');   // long lists: fit the width and scroll
+  document.body.classList.toggle('drill', (!!DR && (curReport === 'total' || curReport === 'lw')) || curReport === 'o60' || curReport === 'rep' || (curReport === 'rtn' && !!RO));   // long lists: fit the width and scroll
   document.body.classList.toggle('o60', curReport === 'o60');
   document.body.classList.toggle('dg', curReport === 'dg');
   document.body.classList.toggle('rep', curReport === 'rep');
@@ -767,7 +778,7 @@ async function loadRtn() {
     try { RC.set(d, await api(`/rest/v1/c40_b2011?report_date=eq.${d}&txn_type=eq.Returned%20Cheque&select=company,class,customer,ref_no,txn_date,days,amount,payment,credit,remaining&order=txn_date`)); }
     catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
   }
-  $('msg').textContent = ''; render();
+  $('msg').textContent = ''; render(); if (RO) loadRtnOp();
 }
 function rtnAgg(l) {
   const o = {n: l.length, cust: new Set(l.map(r => r.customer)).size, amt: 0, rec: 0, rem: 0, old: 0};
@@ -802,6 +813,7 @@ function renderRtn() {
   const op = $('rtOp').value;
   const opOk = r => op === 'ALL' || (op.startsWith('C:') ? r.company === op.slice(2) : 'K:' + r.company + '|' + r.class === op);
   const inYr = r => !yr || String(r.txn_date).startsWith(yr), inMon = r => !mon || String(r.txn_date).startsWith(mon);
+  if (RO) return renderRtnOp(d, base, r => inYr(r) && inMon(r), mon ? MONS[+mon.slice(5) - 1] + ' ' + mon.slice(0, 4) : yr ? 'Year ' + yr : 'All years', nc, mcc);   // v8.3: one operation on its own page
   const list = base.filter(r => opOk(r) && inYr(r) && inMon(r));
   const T = rtnAgg(list);
   const opName = op === 'ALL' ? 'All operations' : op.startsWith('C:') ? op.slice(2) + ' · all classes' : op.slice(2).split('|')[1] + ' · ' + op.slice(2, 5);
@@ -826,7 +838,7 @@ function renderRtn() {
   shown.forEach(k => {
     const [co, cl] = k.split('|'), l = list.filter(r => r.company + '|' + r.class === k), a = rtnAgg(l), open = RX.has(k);
     if ($('oSub').checked && prevCo && prevCo !== co) body += subRow(prevCo);
-    body += `<tr class="${co.toLowerCase()}${open ? ' rx' : ''}${prevCo && prevCo !== co ? ' gap' : ''}" data-rk="${esc(k)}"><td class="c"><span class="tw">${open ? '▼' : '▶'}</span>${esc(cl)} <small style="color:var(--mute)">${co}</small></td>${COLS.map(c => numCell(k, c[0], a[c[0]])).join('')}</tr>`;
+    body += `<tr class="${co.toLowerCase()}${open ? ' rx' : ''}${prevCo && prevCo !== co ? ' gap' : ''}" data-rk="${esc(k)}" title="Click: open this operation on its own page"><td class="c"><span class="tw" title="Show / hide its cheques here">${open ? '▼' : '▶'}</span>${esc(cl)} <small style="color:var(--mute)">${co}</small></td>${COLS.map(c => numCell(k, c[0], a[c[0]])).join('')}</tr>`;
     if (open) {
       const byC = new Map(); l.slice().sort((x, y) => x.customer.localeCompare(y.customer) || String(x.txn_date).localeCompare(String(y.txn_date))).forEach(r => { if (!byC.has(r.customer)) byC.set(r.customer, []); byC.get(r.customer).push(r); });
       const cs = [...byC.entries()].sort((x, y) => rtnAgg(y[1]).rem - rtnAgg(x[1]).rem);
@@ -861,7 +873,7 @@ function renderRtn() {
       <div class="t2">Open returned cheques as at ${fmtD(d)} ${day0(d).toLocaleString('en-US', {weekday: 'short'})}</div>
       <div class="t3">${esc(opName)} · returned in: ${perName}${up.length ? ' · exported ' + [...new Set(up.map(u => String(u.exported_at || '').replace('T', ' ').slice(0, 16)).filter(Boolean))].join(', ') : ''}</div></div>
     ${tiles}
-    <div class="rtnh"><h3>By operation <small style="font-weight:400;color:var(--mute);font-size:14px">· click a row to see its cheques</small></h3>
+    <div class="rtnh"><h3>By operation <small style="font-weight:400;color:var(--mute);font-size:14px">· click an operation to open its own page (remarks and deadlines) · ▶ shows its cheques here</small></h3>
       <div>${shown.length ? '<button onclick="rtnAll(true)">Open all</button><button onclick="rtnAll(false)">Close all</button>' : ''}</div></div>
     ${table}
     <div class="rtnh"><h3>By month returned <small style="font-weight:400;color:var(--mute);font-size:14px">· ${esc(opName)} · ${yr ? 'year ' + yr : 'all years'} · click a month to filter to it (click again for all months)</small></h3><div></div></div>
@@ -877,11 +889,92 @@ function rtnAll(on) { RX.clear(); if (on) RTK.forEach(k => RX.add(k)); render();
 document.addEventListener('click', e => {
   if (curReport !== 'rtn') return;
   const r = e.target.closest('#board tr[data-rk]');
-  if (r) { const k = r.dataset.rk; if (RX.has(k)) RX.delete(k); else RX.add(k); render(); return; }
+  if (r) { const k = r.dataset.rk; if (!e.target.closest('.tw')) return openRtnOp(k); if (RX.has(k)) RX.delete(k); else RX.add(k); render(); return; }
   const m = e.target.closest('#board tr[data-rm]');
   if (m) { const v = $('rtMon').value === m.dataset.rm ? '' : m.dataset.rm;   // the month table only lists months of the chosen year
     $('rtMon').value = v; store('c40d_rtMon', v); render(); }
 });
+
+// ---------- RTN Cheque: one operation on its own page (v8.3, Oshan 2026-12-12) ----------
+// Click an operation in the RTN Cheque table = its open returned cheques, one row per cheque, with Deadline, Status and Remark.
+// Click a cheque = the remark box (shared with the invoice comments, table c40_invoice_comments): remark and / or deadline,
+// for this cheque or for all open cheques of the customer. Key company + customer + ref_no, so both stay on later export dates.
+let RO = null, ROQ = '', ROF = '', ROS = 'cust', ROL = [];   // RO = company|class; search; status filter; sort; all open cheques of the operation
+const DL_AUTO = /^Deadline(: \d\d-\d\d-\d{4}| removed)$/;   // text saved when only the deadline was changed
+const icDl = k => { const x = (ICM.get(k) || []).find(c => c.deadline_set); return x && x.deadline ? String(x.deadline) : ''; };   // deadline in force
+const ROST = [['', 'All'], ['none', 'No deadline'], ['over', 'Overdue'], ['week', 'Due in 7 days'], ['later', 'Later']];
+function dlState(dl) {   // counted from today, not from the export date
+  if (!dl) return ['none', 'No deadline'];
+  const n = Math.round((day0(dl) - day0(iso(new Date()))) / 864e5), dd = x => x + ' day' + (x === 1 ? '' : 's');
+  return n < 0 ? ['over', 'Overdue ' + dd(-n)] : n === 0 ? ['week', 'Due today'] : [n <= 7 ? 'week' : 'later', 'In ' + dd(n)];
+}
+function openRtnOp(k) { RO = k; ROQ = ''; ROF = ''; ROS = 'cust'; DRE = null; DRT = ''; DRD = null; render(); window.scrollTo(0, 0); loadRtnOp(); }
+async function loadRtnOp() {
+  const k = RO, i = k.indexOf('|');
+  try { await loadComments(k.slice(0, i), k.slice(i + 1)); } catch (e) { $('msg').textContent = 'Remarks could not load: ' + e.message; return; }
+  if (RO === k && curReport === 'rtn') render();
+}
+function closeRtnOp() { RO = null; DRE = null; $('rtOp').value = store('c40d_rtOp') || 'ALL'; render(); }
+function rtnPick(v) { if (RO) { if (v.startsWith('K:')) openRtnOp(v.slice(2)); else { store('c40d_rtOp', v); closeRtnOp(); } } else { store('c40d_rtOp', v); render(); } }
+function rtnAllTime() { $('rtYear').value = ''; store('c40d_rtYear', ''); $('rtMon').value = ''; store('c40d_rtMon', ''); render(); }
+function roSearch(v) { ROQ = v; render(); const i = $('roq'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }
+function roFilter(f) { ROF = ROF === f ? '' : f; render(); }
+function renderRtnOp(d, base, inPer, perName, nc, mcc) {
+  const i0 = RO.indexOf('|'), co = RO.slice(0, i0), cl = RO.slice(i0 + 1), heat = $('oHeat').checked;
+  $('rtOp').value = 'K:' + RO;
+  ROL = base.filter(r => r.company === co && r.class === cl);
+  const LA = ROL.filter(inPer).map(r => { const k = icKey(co, r.customer, r.ref_no || ''), dl = icDl(k); return {r, k, dl, st: dlState(dl), rem: Number(r.remaining), amt: Number(r.amount), days: Number(r.days || 0)}; });
+  const out = ROL.filter(r => !inPer(r)), T = rtnAgg(LA.map(x => x.r)), S = (l, f) => l.reduce((a, x) => a + x[f], 0);
+  const by = f => LA.filter(x => x.st[0] === f), q = ROQ.trim().toUpperCase();
+  const byC = new Map(); LA.forEach(x => byC.set(x.r.customer, (byC.get(x.r.customer) || 0) + x.rem));
+  const L = LA.filter(x => (!ROF || x.st[0] === ROF) && (!q || (x.r.customer + ' ' + x.r.ref_no).toUpperCase().includes(q)));
+  const cmpC = (a, b) => (byC.get(b.r.customer) - byC.get(a.r.customer)) || a.r.customer.localeCompare(b.r.customer) || (b.days - a.days) || String(a.r.ref_no).localeCompare(String(b.r.ref_no));
+  L.sort((a, b) => ROS === 'days' ? (b.days - a.days) || cmpC(a, b) : ROS === 'rem' ? (b.rem - a.rem) || cmpC(a, b)
+    : ROS === 'dl' ? (a.dl || '9999').localeCompare(b.dl || '9999') || cmpC(a, b) : cmpC(a, b));
+  const th = (k, t, left) => `<th data-ros="${k}" class="${ROS === k ? 'on' : ''}"${left ? ' style="text-align:left"' : ''} title="Click: sort by ${t}">${t}${ROS === k ? ' ▼' : ''}</th>`;
+  const hs = x => !heat ? '' : x > 365 ? ' h3' : x > 180 ? ' h2' : x > 90 ? ' h1' : '';
+  const num = (id, v, b) => `<td class="n${Math.abs(v) < 0.5 ? ' z' : ''}${b ? ' b' : ''}${CS.has(id) ? ' cs' : ''}" data-cell="${esc(id)}" data-v="${v}">${money(v)}</td>`;
+  let body = '', last = null, no = 0;
+  L.forEach(x => { const r = x.r, cu = r.customer;
+    if (ROS === 'cust' && cu !== last) { last = cu; const g = L.filter(y => y.r.customer === cu);
+      if (g.length > 1) body += `<tr class="cu"><td></td><td class="l">${esc(cu)}</td><td>${g.length} cheques</td><td></td><td class="n">${Math.max(...g.map(y => y.days))}</td>${num('#ro|cu|a|' + cu, S(g, 'amt'))}${num('#ro|cu|p|' + cu, S(g, 'amt') - S(g, 'rem'))}${num('#ro|cu|r|' + cu, S(g, 'rem'))}<td></td><td></td><td></td><td></td></tr>`; }
+    const cm = ICM.get(x.k) || [], rm = cm.find(c => !DL_AUTO.test(c.comment)), same = ROL.filter(y => y.customer === cu).length;
+    const ic = icRow(co, cl, cu, r.ref_no || '', 12, same);
+    body += `<tr${ic.attrs}><td class="n z">${++no}</td><td class="l">${esc(cu)}</td><td>${esc(r.ref_no || '')}</td><td>${fmtD(String(r.txn_date))}</td><td class="n${hs(x.days)}">${x.days}</td>` +
+      num('#ro|a|' + x.k, x.amt) + num('#ro|p|' + x.k, x.amt - x.rem) + num('#ro|r|' + x.k, x.rem, true) +
+      `<td class="rodl">${x.dl ? fmtD(x.dl) : '<span class="roadd"></span>'}</td><td class="ros ro-${x.st[0]}">${x.st[1]}</td>` +
+      `<td class="l rorm">${rm ? esc(rm.comment) : '<span class="roadd rm"></span>'}</td><td class="l roby">${cm.length ? esc(cm[0].by_name || '') + '<br>' + fmtT(cm[0].at).slice(0, 10) : ''}</td></tr>${ic.box}`; });
+  const tile = (k, v, p, c) => `<div class="tile" style="--c:${c}"><div class="k">${k}</div><div class="v">${v}</div><div class="p">${p}</div></div>`;
+  const ch = n => n + ' cheque' + (n === 1 ? '' : 's'), tl = f => by(f).length ? 'Rs ' + money(S(by(f), 'rem')) : 'Rs 0';
+  const tiles = !$('oTiles').checked ? '' : `<div class="tiles">
+    ${tile('RTN cheques outstanding', 'Rs ' + money(T.rem), `${ch(T.n)} · ${T.cust} customer${T.cust === 1 ? '' : 's'}`, 'var(--head)')}
+    ${tile('Recovered so far', 'Rs ' + money(T.rec), `${T.amt ? (T.rec / T.amt * 100).toFixed(1) : '0.0'}% of face value Rs ${money(T.amt)}`, '#2e7d32')}
+    ${tile('Over 90 days', 'Rs ' + money(T.o90), `${T.rem ? (T.o90 / T.rem * 100).toFixed(1) : '0.0'}% of outstanding · oldest ${T.old} days`, '#b26a00')}
+    ${tile('Deadline passed', tl('over'), ch(by('over').length) + ' still open', '#c62828')}
+    ${tile('No deadline yet', tl('none'), ch(by('none').length), '#6a4ce2')}</div>`;
+  const u = ups.filter(x => x.report_date === d), notes = ['Open returned cheques = "Returned Cheque" lines of the C40 B2011 (Open Invoice) export of that date', 'Days = days since the cheque was returned',
+    'Deadline status is counted from today', 'a remark and deadline stay with the cheque on later export dates'];
+  if (nc) notes.unshift('<b>Without Cargills</b>');
+  const table = L.length ? `<table class="bdt rot"><thead><tr><th>#</th>${th('cust', 'Customer', true)}<th>Ref No</th><th>Returned on</th>${th('days', 'Days')}<th>Returned (face value)</th><th>Recovered</th>${th('rem', 'Outstanding')}${th('dl', 'Deadline')}<th>Status</th><th style="text-align:left">Remark</th><th style="text-align:left">Last entry by</th></tr></thead><tbody>${body}
+    <tr class="total"><td></td><td class="l">${ROF || q ? 'Total shown' : 'Total ' + esc(cl)}</td><td>${ch(L.length)}</td><td></td><td></td>${num('#ro|ta', S(L, 'amt'))}${num('#ro|tp', S(L, 'amt') - S(L, 'rem'))}${num('#ro|tr', S(L, 'rem'))}<td></td><td></td><td></td><td></td></tr></tbody></table>`
+    : `<div style="text-align:center;padding:30px;color:var(--mute);font-size:18px">${LA.length ? 'No cheque matches this filter.' : 'No open returned cheques for this operation and period.'}</div>`;
+  $('board').innerHTML = `
+    <div class="ttl"><div class="t0">Iceman · Main Dashboard · All Operation RTN Cheque</div><div class="t1">${esc(cl)} · RETURNED CHEQUES${nc ? ' · WITHOUT CARGILLS' : ''}</div>
+      <div class="t2">Open returned cheques as at ${fmtD(d)} ${day0(d).toLocaleString('en-US', {weekday: 'short'})} · ${co === 'CCS' ? 'Iceman Cold Chain Services' : 'Iceman Distributors'}</div>
+      <div class="t3">returned in: ${perName}</div></div>
+    <div class="drbar"><button class="back" onclick="closeRtnOp()" title="Back to all operations (Esc)">← All operations</button>
+      <input id="roq" placeholder="Search customer or ref no…" value="${esc(ROQ)}" oninput="roSearch(this.value)"><i class="sep"></i><b class="lb">Deadline:</b>
+      ${ROST.map(f => `<button class="${ROF === f[0] ? 'on' : ''}" onclick="roFilter('${f[0]}')">${f[1]} (${f[0] ? by(f[0]).length : LA.length})</button>`).join('')}
+      <span>click a cheque to add a remark or a deadline</span></div>
+    ${out.length ? `<div class="roout">${ch(out.length)} returned outside this period ${out.length === 1 ? 'is' : 'are'} not shown here (Rs ${money(out.reduce((a, r) => a + Number(r.remaining), 0))}) <button onclick="rtnAllTime()">Show all years</button></div>` : ''}
+    ${tiles}${table}
+    <div class="foot"><div></div><div>${notes.join(' · ')} · Source: C40 B2011 · IMS</div></div>`;
+  const live = new Map([...$('board').querySelectorAll('td[data-cell]')].map(td => [td.dataset.cell, Number(td.dataset.v)]));
+  [...CS.keys()].forEach(k => { if (live.has(k)) CS.set(k, live.get(k)); else CS.delete(k); });
+  showSum(); fit();
+}
+document.addEventListener('click', e => { if (curReport !== 'rtn' || !RO) return;
+  const h = e.target.closest('#board table.rot th[data-ros]'); if (h) { ROS = h.dataset.ros; render(); } });
 
 // ---------- Operation details (v7.11, Oshan 2026-12-03) ----------
 // Click a class name in All Operation Total / Last Week Compare = that class's customers by age band, from the same day's
@@ -913,24 +1006,27 @@ function openDrill(rk) {
 // Writer's name and time are set by the database. A comment can be deleted by its writer or an admin.
 // v7.21: shared by Operation details and Over 60 Follow-up (each invoice row carries data-ico company, data-icl class).
 const ICM = new Map();   // company|customer|ref -> comments, newest first
+let DRDL = '', DRALL = false;   // v8.3: deadline in the open box; apply to all open cheques of the customer (RTN Cheque page)
 let DRE = null, DRT = '', DRD = null;   // invoice being commented {k, company, cls, cu, ref}; draft text; comment id waiting for a second Delete click
 const icKey = (company, cu, ref) => company + '|' + cu + '|' + ref;
 const icCount = (company, cu, lines) => lines.reduce((a, r) => a + (ICM.get(icKey(company, cu, r.ref_no || '')) || []).length, 0);
 const icBadge = n => n ? `<span class="icn" title="${n} invoice comment${n > 1 ? 's' : ''}">💬 ${n}</span>` : '';
 // one invoice: attributes for its <tr>, its Comment cell and (when open) the comment box row under it
-function icRow(company, cls, cu, ref, span) {
-  const k = icKey(company, cu, ref), cm = ICM.get(k) || [], ed = DRE && DRE.k === k, me = (sess && sess.user && sess.user.id) || '';
-  const attrs = ` class="iv${ed ? ' ive' : ''}" data-ico="${esc(company)}" data-icl="${esc(cls)}" data-icu="${esc(cu)}" data-iref="${esc(ref)}" title="Click: add or see comments for this invoice"`;
-  const cell = `<td class="icc">${cm.length ? `<span class="icn" style="margin:0 6px 0 0">💬 ${cm.length}</span>${esc(cm[0].comment)}` : '<span class="ic0">💬 + comment</span>'}</td>`;
-  const box = !ed ? '' : `<tr class="ice"><td colspan="${span}"><div class="icbox"><div class="ich">💬 Comments · ${esc(ref)} · ${esc(cu)}</div>` +
-    cm.map(x => `<div class="ici"><b>${esc(x.by_name || '')}</b> <span>${fmtT(x.at)}${x.report_date ? ' · export ' + fmtD(String(x.report_date)) : ''}</span><div>${esc(x.comment)}</div>` +
+function icRow(company, cls, cu, ref, span, same) {   // same = number of open cheques of this customer (RTN Cheque page only)
+  const k = icKey(company, cu, ref), cm = ICM.get(k) || [], ed = DRE && DRE.k === k, dl = icDl(k), W = curReport === 'rtn' ? 'Remark' : 'Comment', w = W.toLowerCase(), me = (sess && sess.user && sess.user.id) || '';
+  const attrs = ` class="iv${ed ? ' ive' : ''}" data-ico="${esc(company)}" data-icl="${esc(cls)}" data-icu="${esc(cu)}" data-iref="${esc(ref)}" title="Click: add or see ${w}s and the deadline"`;
+  const cell = `<td class="icc">${dl ? `<span class="icdl" title="Deadline">⏰ ${fmtD(dl)}</span>` : ''}${cm.length ? `<span class="icn" style="margin:0 6px 0 0">💬 ${cm.length}</span>${esc(cm[0].comment)}` : '<span class="ic0">💬 + comment</span>'}</td>`;
+  const box = !ed ? '' : `<tr class="ice"><td colspan="${span}"><div class="icbox"><div class="ich">💬 ${W}s · ${esc(ref)} · ${esc(cu)}</div>` +
+    cm.map(x => `<div class="ici"><b>${esc(x.by_name || '')}</b> <span>${fmtT(x.at)}${x.report_date ? ' · export ' + fmtD(String(x.report_date)) : ''}</span>${x.deadline_set && x.deadline && !DL_AUTO.test(x.comment) ? ` <span class="icdl">⏰ Deadline ${fmtD(String(x.deadline))}</span>` : ''}<div>${esc(x.comment)}</div>` +
       (x.by_user === me || IS_ADMIN ? `<button data-icd="${x.id}">${DRD === x.id ? 'Click again to delete' : 'Delete'}</button>` : '') + '</div>').join('') +
-    `<textarea id="icTxt" maxlength="1000" placeholder="Type a comment for this invoice… (Ctrl+Enter = Save)" oninput="DRT=this.value">${esc(DRT)}</textarea>` +
+    `<textarea id="icTxt" maxlength="1000" placeholder="Type a ${w}… (Ctrl+Enter = Save)" oninput="DRT=this.value">${esc(DRT)}</textarea>` +
+    `<div class="icd"><label><b>Deadline</b><input type="date" id="icDate" min="${iso(new Date())}" value="${esc(DRDL)}" oninput="DRDL=this.value"></label>${dl ? `<span>now: ${fmtD(dl)} · ${dlState(dl)[1]} (clear the date and Save to remove it)</span>` : '<span>optional</span>'}` +
+      (same > 1 ? `<label><input type="checkbox" id="icAll"${DRALL ? ' checked' : ''} onchange="DRALL=this.checked"> Save for all ${same} open cheques of this customer</label>` : '') + '</div>' +
     `<div class="icb"><button class="sv" data-ics="1">Save</button><button data-icx="1">Close</button><span id="icMsg"></span></div></div></td></tr>`;
   return {attrs, cell, box};
 }
 document.addEventListener('click', e => {   // comment box buttons and invoice rows, in either report
-  if (!(DR && (curReport === 'total' || curReport === 'lw')) && !(curReport === 'o60' && O6K)) return;
+  if (!(DR && (curReport === 'total' || curReport === 'lw')) && !(curReport === 'o60' && O6K) && !(curReport === 'rtn' && RO)) return;
   if (e.target.closest('#board .icbox')) {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.ics) icSave(); else if (b.dataset.icx) { DRE = null; DRD = null; render(); } else if (b.dataset.icd) icDel(+b.dataset.icd);
@@ -938,7 +1034,7 @@ document.addEventListener('click', e => {   // comment box buttons and invoice r
   }
   const iv = e.target.closest('#board table.bdt tr[data-iref]'); if (!iv) return;
   const company = iv.dataset.ico, cls = iv.dataset.icl, cu = iv.dataset.icu, ref = iv.dataset.iref, k = icKey(company, cu, ref);
-  if (DRE && DRE.k === k) DRE = null; else { DRT = ''; DRE = {k, company, cls, cu, ref}; }
+  if (DRE && DRE.k === k) DRE = null; else { DRT = ''; DRDL = icDl(k); DRALL = false; DRE = {k, company, cls, cu, ref}; }
   DRD = null; render(); const t = $('icTxt'); if (t) t.focus();
 });
 async function apiSend(method, path, body) {
@@ -953,17 +1049,24 @@ let IS_ADMIN = null;   // admins may delete any comment (asked once)
 async function loadComments(company, cls) {   // all comments of one operation (class)
   if (IS_ADMIN === null) { try { IS_ADMIN = (await apiSend('POST', '/rest/v1/rpc/fu_is_admin', {})) === true; } catch (e) { IS_ADMIN = false; } }
   const L = await apiAll(`/rest/v1/c40_invoice_comments?company=eq.${encodeURIComponent(company)}&cls=eq.${encodeURIComponent(cls)}` +
-    `&select=id,company,cls,customer,ref_no,comment,by_user,by_name,at,report_date&order=at.desc`);
+    `&select=id,company,cls,customer,ref_no,comment,by_user,by_name,at,report_date,deadline,deadline_set&order=at.desc`);
   [...ICM.entries()].forEach(([k, a]) => { if (!a.length || (a[0].company === company && a[0].cls === cls)) ICM.delete(k); });   // replace this class's comments
   L.forEach(x => { const k = icKey(company, x.customer, x.ref_no); if (!ICM.has(k)) ICM.set(k, []); ICM.get(k).push(x); });
 }
 async function icSave() {
   const t = (($('icTxt') || {}).value || '').trim(); if (!DRE) return;
-  if (!t) { $('icMsg').textContent = 'Type a comment first'; return; }
+  const inp = $('icDate'), dl = (inp && inp.value) || '', cur = icDl(DRE.k), all = DRALL && curReport === 'rtn' && !!RO;
+  if (inp && inp.validity && inp.validity.badInput) { $('icMsg').textContent = 'The deadline is not a complete date'; return; }
+  const set = dl !== cur || (all && !!dl), today = iso(new Date());
+  if (!t && !set) { $('icMsg').textContent = 'Type something or choose a deadline first'; return; }
+  if (dl && dl !== cur && dl < today) { $('icMsg').textContent = 'The deadline is before today'; return; }
+  if (dl && +dl.slice(0, 4) > +today.slice(0, 4) + 2) { $('icMsg').textContent = 'Check the year of the deadline'; return; }
   $('icMsg').textContent = 'Saving…';
+  const text = t || (dl ? 'Deadline: ' + fmtD(dl) : 'Deadline removed');
+  const refs = all ? ROL.filter(r => r.customer === DRE.cu).map(r => r.ref_no || '') : [DRE.ref];
   try {
-    const [x] = await apiSend('POST', '/rest/v1/c40_invoice_comments', {company: DRE.company, customer: DRE.cu, ref_no: DRE.ref, cls: DRE.cls, comment: t, report_date: $('dsel').value});
-    if (!ICM.has(DRE.k)) ICM.set(DRE.k, []); ICM.get(DRE.k).unshift(x); DRT = ''; render();
+    const L = await apiSend('POST', '/rest/v1/c40_invoice_comments', refs.map(ref => ({company: DRE.company, customer: DRE.cu, ref_no: ref, cls: DRE.cls, comment: text, report_date: $('dsel').value, deadline: set && dl ? dl : null, deadline_set: set})));
+    L.forEach(x => { const k = icKey(x.company, x.customer, x.ref_no); if (!ICM.has(k)) ICM.set(k, []); ICM.get(k).unshift(x); }); DRT = ''; DRALL = false; render();
     const m = $('icMsg'); if (m) m.textContent = 'Saved ✓';
   } catch (e) { $('icMsg').textContent = 'Could not save: ' + e.message; }
 }
@@ -973,7 +1076,7 @@ async function icDel(id) {
   try {
     const r = await apiSend('DELETE', `/rest/v1/c40_invoice_comments?id=eq.${id}`);
     if (!r.length) throw new Error('only the writer or an admin can delete it');
-    const a = ICM.get(DRE.k) || []; ICM.set(DRE.k, a.filter(x => x.id !== id)); render();
+    const a = ICM.get(DRE.k) || []; ICM.set(DRE.k, a.filter(x => x.id !== id)); DRDL = icDl(DRE.k); render();
   } catch (e) { render(); const m = $('icMsg'); if (m) m.textContent = 'Could not delete: ' + e.message; }
 }
 function drMore(n) { DRN = n; render(); }
@@ -1793,7 +1896,7 @@ document.addEventListener('keydown', e => {
   if (e.target.id === 'icTxt' && e.key === 'Escape') { DRE = null; render(); return; }
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
   if (e.key === 'p' || e.key === 'P' || e.key === 'F5') { e.preventDefault(); present(!document.body.classList.contains('present')); }
-  else if (e.key === 'Escape') { if (document.body.classList.contains('side-open')) side(false); else if (CS.size) clearCells(); else if (bfOn()) bandAll(); else if (curReport === 'o60' && O6K) o6Close(); else if (DR) closeDrill(); else present(false); }
+  else if (e.key === 'Escape') { if (document.body.classList.contains('side-open')) side(false); else if (CS.size) clearCells(); else if (bfOn()) bandAll(); else if (curReport === 'o60' && O6K) o6Close(); else if (curReport === 'rtn' && RO) closeRtnOp(); else if (DR) closeDrill(); else present(false); }
   else if (e.key === 'r' || e.key === 'R') side(!document.body.classList.contains('side-open'));
   else if (e.key === 'ArrowLeft') { if (bfOn()) bandMove(-1); else step(1); }
   else if (e.key === 'ArrowRight') { if (bfOn()) bandMove(1); else step(-1); }
@@ -1988,7 +2091,7 @@ function xlsxBuild() {
 }
 function csvName() {
   const when = curReport === 'tva' || curReport === 'dg' ? 'week ' + ($('tvWeek').value || '') : curReport === 'ws' ? new Date().toISOString().slice(0, 10) : ($('dsel').value || '');
-  return ($('rtitle').innerText.replace(/^Main Dashboard\s*·\s*/, '') + ' ' + when + ($('oNoCg').checked ? ' without Cargills' : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return ($('rtitle').innerText.replace(/^Main Dashboard\s*·\s*/, '') + ' ' + (curReport === 'rtn' && RO ? RO.split('|')[1] + ' ' : '') + when + ($('oNoCg').checked ? ' without Cargills' : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 function downloadCsv() {
   const b = $('board'), L = [], q = s => b.querySelector(s);
@@ -2006,7 +2109,7 @@ function downloadCsv() {
   (CSVX || []).forEach(x => { L.push(''); L.push(csvCell(x.title)); L.push(x.head.map(csvCell).join(',')); x.rows.forEach(r => L.push(r.map(csvCell).join(','))); });
   if (!tabs.length && !(CSVX || []).length) { alert('This report has no table to download yet.'); return; }
   const when = curReport === 'tva' || curReport === 'dg' ? 'week ' + ($('tvWeek').value || '') : curReport === 'ws' ? new Date().toISOString().slice(0, 10) : ($('dsel').value || '');
-  const name = ($('rtitle').innerText.replace(/^Main Dashboard\s*·\s*/, '') + ' ' + when +($('oNoCg').checked ? ' without Cargills' : ''))
+  const name = ($('rtitle').innerText.replace(/^Main Dashboard\s*·\s*/, '') + ' ' + (curReport === 'rtn' && RO ? RO.split('|')[1] + ' ' : '') + when +($('oNoCg').checked ? ' without Cargills' : ''))
     .replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
   const blob = new Blob(['﻿' + L.join('\r\n')], {type: 'text/csv;charset=utf-8'});   // BOM so Excel opens it as UTF-8
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name + '.csv';
@@ -2038,7 +2141,7 @@ window.addEventListener('afterprint', fit);
 const REPORTS = [['total', 'All Operation Total', 'C40 ageing summary by class, CCS + DIS', 'AT'],
   ['lw', 'Last Week Compare', 'This date vs the same day last week: change by band, Rs and %', 'LW'],
   ['trend', 'Trend Chart', 'Daily trend line + weekly columns by band, per operation', 'TR'],
-  ['rtn', 'All Operation RTN Cheque', 'Open returned cheques by operation; click a row for its cheques', 'RC'],
+  ['rtn', 'All Operation RTN Cheque', 'Open returned cheques by operation; click an operation for its own page with remarks and deadlines', 'RC'],
   ['tva', 'Target vs Achieved', 'Weekly collection target vs achieved by operation and band', 'TA'],
   ['ws', 'Week Summary', 'One row per week: target, achieved, collected without a target', 'WS'],
   ['o60', 'Over 60 Follow-up', 'Over 60 by operation: vs last week, collected, moved in, next 7 days, top customers, target', 'O6'],
@@ -2055,7 +2158,7 @@ function listReports() {
 listReports();
 $('rlist').addEventListener('click', e => {
   const o = e.target.closest('[data-op]');   // an operation under "Trend Chart": open the Trend Chart for that operation
-  if (o || e.target.closest('[data-rep]')) { DR = null; O6K = null; }   // another report: leave the operation details
+  if (o || e.target.closest('[data-rep]')) { DR = null; O6K = null; RO = null; DRE = null; if ($('rtOp').options.length) $('rtOp').value = store('c40d_rtOp') || 'ALL'; }   // another report: leave the operation details
   if (o) { TRWANT = o.dataset.op; store('c40d_trOp', TRWANT); curReport = 'trend'; store('c40d_report', curReport); side(false); if (dates.length) load(); else listReports(); return; }
   const b = e.target.closest('[data-rep]'); if (!b) return; curReport = b.dataset.rep; store('c40d_report', curReport); listReports(); side(false); if (dates.length) load(); });
 function side(on) { document.body.classList.toggle('side-open', on); }
