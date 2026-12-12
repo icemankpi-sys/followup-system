@@ -1,9 +1,10 @@
-// Iceman IMS - Stocks > Purchase Orders (v7.35, 2026-12-12, Oshan)
+// Iceman IMS - Stocks > Purchase Orders (v7.35 / v7.36, 2026-12-12, Oshan)
 // Every month CBL Colombo, Kandy and Galle give a demand plan (Excel). The month's orders go to Iceman Stores by purchase order (C40 PDF).
 // This section keeps both and shows, item by item, how much of the plan is ordered and where a PO goes above the plan.
 // A PO raised in the middle of the month outside the plan is saved as a special order (kind 'extra', with who approved it): shown apart, not counted against the plan.
-// Pages: items = Plan vs PO, dash = Purchase Orders, report = Demand Plans. Access: module 'po' per operation
-// (View = see, Edit = upload plans and POs, Full = also cancel a PO). Needs Supabase/64 purchase orders vs demand plan.sql.
+// v7.36: the first page is the approval chart of one PO: current stock, buffer (40% of 2 months' sales), PO request, status, decision (Supabase/65).
+// Pages: items = PO Approval, dash = Purchase Orders, report = Plans, Stock & Sales. Access: module 'po' per operation
+// (View = see, Edit = upload plans and POs, Full = also decide on a PO and cancel it). Needs Supabase/64 purchase orders vs demand plan.sql.
 // Uses the main script's globals at run time only (api, fetchAll, $, esc, money, lvl, rank, me, mod, page, go).
 (function () {
   const css = document.createElement('style');
@@ -13,7 +14,8 @@
 .po-sub td{background:rgba(127,127,127,.07);font-size:12px}
 .po-drop{border:2px dashed var(--line2);border-radius:12px;padding:16px;text-align:center;margin:8px 0}
 .po-pack{width:70px;text-align:right;padding:3px 5px}
-@media print{.po-st{border:1px solid #000;background:#fff!important;color:#000!important}}`;
+.po-sm{font-size:11.5px;color:var(--muted);font-weight:400}.po-dec{display:flex;flex-direction:column;gap:4px;min-width:190px}.po-p{display:none}table.po-ap td{vertical-align:top}
+@media print{.po-dec,.po-ap .po-pack{display:none}.po-p{display:inline;font-weight:700}.po-st{border:1px solid #000;background:#fff!important;color:#000!important}}`;
   document.head.appendChild(css);
 
   const OPS = [['CBL', 'CBL Colombo', /COLOMBO/i], ['CBK', 'CBL Kandy', /KANDY/i], ['CBG', 'CBL Galle', /GALLE|MATARA/i]];
@@ -30,13 +32,13 @@
   const here = p => mod === 'po' && page === p;
   const rpc = (f, body) => api('/rest/v1/rpc/' + f, {method: 'POST', body});
 
-  const S = {loaded: false, op: '', month: '', plans: [], orders: [], packs: {}, pl: {}, ol: {}, f: 'all', t: '', open: {}};
+  const S = {loaded: false, op: '', month: '', plans: [], orders: [], packs: {}, pl: {}, ol: {}, files: [], fl: {}, po: 0, open: {}};
 
   // ---------- data ----------
   async function load(force) {
     if (S.loaded && !force) return;
-    const [p, o, k] = await Promise.all([fetchAll('/rest/v1/po_plans?select=*&order=month.desc,operation,version.desc'), fetchAll('/rest/v1/po_orders?select=*&order=po_date.desc,id.desc'), fetchAll('/rest/v1/po_packs?select=code,pack&order=code')]);
-    S.plans = p; S.orders = o; S.packs = {}; k.forEach(x => S.packs[x.code] = Number(x.pack)); S.ol = {}; S.loaded = true;
+    const [p, o, k, f] = await Promise.all([fetchAll('/rest/v1/po_plans?select=*&order=month.desc,operation,version.desc'), fetchAll('/rest/v1/po_orders?select=*&order=po_date.desc,id.desc'), fetchAll('/rest/v1/po_packs?select=code,pack&order=code'), fetchAll('/rest/v1/po_files?select=id,operation,kind,from_date,to_date,full_period,file_name,by_name,updated_at&order=to_date.desc,id.desc')]);
+    S.plans = p; S.orders = o; S.files = f; S.packs = {}; k.forEach(x => S.packs[x.code] = Number(x.pack)); S.ol = {}; S.loaded = true;
   }
   const planOf = (o, m) => S.plans.find(p => p.operation === o && p.month.slice(0, 7) === m);   // newest version first
   const ordersOf = (o, m) => S.orders.filter(x => x.operation === o && x.month.slice(0, 7) === m);
@@ -46,6 +48,8 @@
     if (miss.length) { const r = await fetchAll('/rest/v1/po_order_lines?select=*&order_id=in.(' + miss.join(',') + ')&order=order_id,row_no'); miss.forEach(i => S.ol[i] = []); r.forEach(x => S.ol[x.order_id].push(x)); }
     return ids.map(i => S.ol[i]);
   }
+  const fileOf = (o, kind) => S.files.find(f => f.operation === o && f.kind === kind);   // newest first
+  async function fileLines(f) { if (!S.fl[f.id]) { const r = await api('/rest/v1/po_files?select=lines&id=eq.' + f.id); S.fl[f.id] = {lines: r[0].lines}; } return S.fl[f.id]; }
   async function run(pg, fn) {
     $('page').innerHTML = '<div class="hint">Loading...</div>';
     if (!S.month) S.month = thisMonth();
@@ -67,36 +71,47 @@
   // plan quantity in pieces. DZ = 12; MC = the case size; EA / BAG / KG = 1. null = the case size is not known
   function unitF(unit, pack) { const u = String(unit || 'EA').toUpperCase(); return u === 'DZ' ? 12 : /^(MC|CS|CASE|CTN)$/.test(u) ? pack : 1; }
 
-  // ---------- plan vs PO ----------
-  const ST = {over: ['Over plan', 'po-over'], none: ['Not in plan', 'po-over'], ask: ['Case size?', 'po-case'], case1: ['Over, within 1 case', 'po-case'], ok: ['Within plan', 'po-ok'], ext: ['Special order', 'po-case'], wait: ['Not ordered yet', 'po-no'], zero: ['No plan, no order', 'po-no']};
-  function compare(lines, ords, oLines) {
-    const rows = [], by = {}, put = (k, r) => { if (k && !by[k]) by[k] = r; };
+  // ---------- approval chart (v7.36): one PO, item by item ----------
+  // Current stock = the location's own column of the C40 stock file (EXP and SHORT EXP columns are not counted).
+  // Buffer stock = 40% of the sales of the last 2 months. Status:
+  //   Not in plan = the demand plan has no quantity; Over demand plan = earlier POs of the month + this PO are above the plan (a part case is rounded up);
+  //   OK to order = in the plan and the stock with this PO stays inside the buffer (rounded up to a case); With plan = in the plan, but above the buffer.
+  // A decided row keeps the figures it was decided on (po_decisions.snap).
+  const BUF = 0.4;
+  const ST = {over: ['Over demand plan', 'po-over'], none: ['Not in plan', 'po-over'], ask: ['Case size?', 'po-case'], ok: ['OK to order', 'po-ok'], plan: ['With plan', 'po-case']};
+  const DEC = [['ok', 'OK'], ['reject', 'Reject'], ['special', 'OK to special order']];
+  function planIndex(lines) {
+    const by = {}, rows = [], put = (k, r) => { if (k.length > 1 && !by[k]) by[k] = r; };
     lines.forEach(l => {
-      const fg = codeKey(l.fg_code), h = hKey(l.horeca_code), nk1 = nameKey(l.product);
-      let r = fg && by['c' + fg];
-      if (!r) { r = {code: l.fg_code || l.horeca_code || '', product: l.product, unit: l.unit, parts: [], pos: [], inPlan: true}; rows.push(r); if (fg) put('c' + fg, r); if (h) put('h' + h, r); put('n' + nk1, r); }
+      const fg = codeKey(l.fg_code); let r = fg && by['c' + fg];
+      if (!r) { r = {fg: l.fg_code, hc: l.horeca_code, product: l.product, parts: []}; rows.push(r); put('c' + fg, r); put('h' + hKey(l.horeca_code), r); put('n' + nameKey(l.product), r); }
       r.parts.push(l);
     });
-    ords.forEach((o, i) => oLines[i].forEach(x => {
-      const c = codeKey(x.code), n = nameKey(x.description);
-      let r = by['c' + c] || by['h' + hKey(x.code)] || by['n' + n];
-      if (!r) { r = {code: x.code || '', product: x.description, unit: '', parts: [], pos: [], inPlan: false}; rows.push(r); if (c) put('c' + c, r); put('n' + n, r); }
-      r.pos.push({o, x});
-    }));
-    rows.forEach(r => {
-      const poPack = r.pos.map(p => Number(p.x.cases) > 0 ? Number(p.x.qty) / Number(p.x.cases) : 0).find(v => v > 0 && Number.isInteger(v));
-      r.pack = S.packs[codeKey(r.code)] || packName(r.product) || poPack || null;
-      r.planQty = r.parts.reduce((s, l) => s + Number(l.qty || 0), 0);
-      r.plan = 0; r.parts.forEach(l => { const f = unitF(l.unit, r.pack), v = Number(l.qty || 0); if (v && f == null) r.plan = null; else if (r.plan != null) r.plan += v * (f || 0); });
-      const A = r.pos.filter(p => p.o.kind !== 'extra'), X = r.pos.filter(p => p.o.kind === 'extra'), add = (a, k) => a.reduce((s, p) => s + Number(p.x[k] || 0), 0);
-      r.ord = add(A, 'qty'); r.value = add(A, 'amount'); r.ext = add(X, 'qty'); r.extValue = add(X, 'amount');
-      r.bal = r.plan == null ? null : r.plan - r.ord;
-      // the last PO rates first: the value above the plan = extra pieces x average PO rate
-      r.st = !r.ord ? (r.planQty ? (r.plan == null ? 'ask' : 'wait') : r.ext ? 'ext' : 'zero') : !r.planQty ? 'none' : r.plan == null ? 'ask' : r.ord <= r.plan ? 'ok' : r.pack && r.ord <= Math.ceil(r.plan / r.pack) * r.pack ? 'case1' : 'over';
-      r.extra = r.st === 'over' || r.st === 'none' ? r.ord - (r.plan || 0) : 0;
-      r.extraV = r.extra && r.ord ? r.value * r.extra / r.ord : 0;
+    return x => by['c' + codeKey(x.code)] || by['h' + hKey(x.code)] || by['n' + nameKey(x.description)] || null;
+  }
+  function approve(po, lines, prior, find, stock, sales, dec) {
+    return lines.map(x => {
+      const p = find(x), codes = new Set([codeKey(x.code), p && codeKey(p.fg)].filter(Boolean)), hc = new Set([hKey(x.code), p && hKey(p.hc)].filter(Boolean)), names = new Set([nameKey(x.description), p && nameKey(p.product)].filter(Boolean));
+      const r = {x, p, code: x.code || '', item: x.description, qty: Number(x.qty || 0), value: Number(x.amount || 0)};
+      const st = stock ? stock.lines.filter(s => codes.has(codeKey(s.code)) || hc.has(hKey(s.code)) || names.has(nameKey(s.item))) : [];
+      st.forEach(s => names.add(nameKey(s.item)));
+      const add = (a, k) => a.reduce((s, y) => s + Number(y[k] || 0), 0);
+      r.stockIn = st.length > 0; r.stock = stock ? add(st, 'qty') : null; r.short = add(st, 'short') + add(st, 'exp');
+      r.sale = sales ? add(sales.lines.filter(s => names.has(nameKey(s.item))), 'qty') : null;
+      r.buf = r.sale == null ? null : Math.ceil(Math.round(Math.max(0, r.sale) * BUF * 1e4) / 1e4);
+      const pp = Number(x.cases) > 0 ? r.qty / Number(x.cases) : 0;
+      r.pack = S.packs[codeKey(p && p.fg || x.code)] || packName(x.description) || (p && packName(p.product)) || (pp > 0 && Number.isInteger(pp) ? pp : null);
+      r.plan = 0; r.planTxt = ''; if (p) p.parts.forEach(l => { const v = Number(l.qty || 0), f = unitF(l.unit, r.pack); if (v) r.planTxt += (r.planTxt ? ' + ' : '') + q(v) + ' ' + (l.unit || ''); if (v && f == null) r.plan = null; else if (r.plan != null) r.plan += v * (f || 0); });
+      r.prior = prior.reduce((s, y) => { const same = p ? find(y) === p : codeKey(y.code) === codeKey(x.code) || nameKey(y.description) === nameKey(x.description); return s + (same ? Number(y.qty || 0) : 0); }, 0);
+      const up = n => r.pack ? Math.ceil(n / r.pack) * r.pack : n;
+      r.room = r.stock == null || r.buf == null ? null : up(Math.max(0, r.buf - Math.max(0, r.stock)));
+      const over = r.plan == null ? 0 : r.prior + r.qty - r.plan, bt = r.room == null ? (r.stock == null ? 'stock' : 'sales') + ' file not uploaded' : r.qty <= r.room ? 'inside the buffer' : r.room ? 'buffer needs only ' + q(r.room) : 'stock already covers the buffer';
+      r.st = r.plan == null ? 'ask' : !r.plan ? 'none' : r.prior + r.qty > up(r.plan) ? 'over' : r.room != null && r.qty <= r.room ? 'ok' : 'plan';
+      r.why = r.st === 'ask' ? 'plan ' + r.planTxt + ': type the pieces per case' : r.st === 'none' ? bt : r.st === 'over' ? 'plan ' + q(r.plan) + (r.prior ? ', ordered before ' + q(r.prior) : '') + ', over by ' + q(over) + '; ' + bt : 'plan ' + q(r.plan) + (r.prior ? ', ordered before ' + q(r.prior) : '') + (over > 0 ? ' (rounded up to a case)' : '') + '; ' + bt;
+      r.d = dec.find(d => d.row_no === x.row_no) || null;
+      if (r.d && r.d.snap) ['stock', 'stockIn', 'short', 'sale', 'buf', 'plan', 'planTxt', 'prior', 'pack', 'room', 'st', 'why'].forEach(k => { if (k in r.d.snap) r[k] = r.d.snap[k]; });
+      return r;
     });
-    return rows;
   }
   const picker = () => '<div class="noprint row2" style="margin-bottom:8px"><select id="poOp">' + myOps().map(o => '<option value="' + o[0] + '"' + (o[0] === S.op ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select><input type="month" id="poMon" value="' + S.month + '">';
   function pickerOn(fn) {
@@ -105,34 +120,85 @@
   }
   const tile = (c, v, t) => '<div class="tile ' + c + '"><b>' + v + '</b><span>' + t + '</span></div>';
 
-  async function pgCompare() {
-    const o = S.op, m = S.month, plan = planOf(o, m), ords = ordersOf(o, m).filter(x => x.status === 'active');
-    const [pl, ol] = await Promise.all([plan ? planLines(plan.id) : [], orderLines(ords.map(x => x.id))]);
+  async function pgApprove() {
+    const o = S.op, m = S.month, plan = planOf(o, m), ords = ordersOf(o, m).filter(x => x.status === 'active'), asc = ords.slice().sort((a, b) => (a.po_date || '') < (b.po_date || '') ? -1 : (a.po_date || '') > (b.po_date || '') ? 1 : a.id - b.id);
+    const po = ords.find(x => x.id === S.po) || ords[0] || null, sf = fileOf(o, 'stock'), lf = fileOf(o, 'sales');
+    const [pl, ol, stock, sales, dec] = await Promise.all([plan ? planLines(plan.id) : [], orderLines(asc.map(x => x.id)), sf ? fileLines(sf) : null, lf ? fileLines(lf) : null, asc.length ? fetchAll('/rest/v1/po_decisions?select=*&order_id=in.(' + asc.map(x => x.id).join(',') + ')&order=order_id,row_no') : []]);
     if (!here('items') || o !== S.op || m !== S.month) return;
-    const rows = compare(pl, ords, ol), n = k => rows.filter(r => r.st === k).length;
-    const main = ords.filter(x => x.kind !== 'extra'), sp = ords.filter(x => x.kind === 'extra'), subT = a => a.reduce((s, x) => s + Number(x.sub_total || 0), 0), val = subT(main), ex = rows.reduce((s, r) => s + r.extraV, 0);
-    const FL = [['all', 'Planned or ordered', r => r.st !== 'zero'], ['bad', 'Over plan / not in plan', r => r.st === 'over' || r.st === 'none'], ['ordered', 'All ordered items', r => r.ord > 0 || r.ext > 0], ['ext', 'Special orders (outside plan)', r => r.ext > 0], ['wait', 'Not ordered yet', r => r.st === 'wait'], ['ask', 'Case size missing', r => r.st === 'ask']];
-    $('page').innerHTML = picker() + '<button class="btn p" id="rPrint">Print / Save as PDF</button><button class="btn" id="poCsv">Download Excel (CSV)</button></div>'
-      + '<h2 class="pt">Demand Plan vs Purchase Orders &middot; ' + esc(opN(o)) + ' &middot; ' + esc(mName(m)) + '</h2>'
-      + '<div class="hint">' + (plan ? 'Plan: ' + esc(plan.file_name || '') + ' &middot; version ' + plan.version + ' &middot; uploaded by ' + esc(plan.by_name || '') + ' ' + dmy(plan.updated_at) : '') + ' &middot; quantities in pieces (DZ = 12, MC = pieces in the case)</div>'
-      + (plan ? '' : '<div class="ins r" style="margin:8px 0"><b>No demand plan for ' + esc(opN(o)) + ', ' + esc(mName(m)) + '.</b> Upload it under Demand Plans. Until then every ordered item shows as "Not in plan".</div>')
-      + '<div class="grid">' + tile('', main.length, 'POs against the plan') + tile('', money(val), 'Their value before VAT') + tile(n('over') ? 'r' : 'g', n('over'), 'Items over plan') + tile(n('none') ? 'r' : 'g', n('none'), 'Ordered, not in plan') + tile(ex ? 'r' : 'g', money(ex), 'Value above the plan') + tile('', n('wait'), 'Planned, not ordered yet') + (sp.length ? tile('a', money(subT(sp)), 'Special orders outside the plan (' + sp.length + ' PO' + (sp.length > 1 ? 's' : '') + ')') : '') + (n('ask') ? tile('a', n('ask'), 'Case size missing') : '') + '</div>'
-      + '<div class="filters noprint"><select id="poF">' + FL.map(f => '<option value="' + f[0] + '"' + (f[0] === S.f ? ' selected' : '') + '>' + f[1] + ' (' + rows.filter(f[2]).length + ')</option>').join('') + '</select><input id="poT" placeholder="Search item or code" value="' + esc(S.t) + '" style="flex:1;min-width:160px"></div>'
-      + '<div class="wrap"><table style="min-width:960px"><thead><tr><th>Code</th><th>Item</th><th class="n">Plan</th><th class="n">Case</th><th class="n">Plan (pcs)</th><th class="n">Ordered (pcs)</th><th class="n">Balance (pcs)</th><th class="n">Ordered %</th><th class="n">PO value</th><th class="n" title="Ordered outside the plan with approval; not counted against the plan">Special (pcs)</th><th>Status</th></tr></thead><tbody id="poB"></tbody></table></div><div class="hint">Click an ordered item to see its POs. "Over, within 1 case" = the plan is not a full case, so one case is the smallest order. Special orders (outside the plan, with approval) are shown apart and do not use up the plan.</div><div class="err" id="poErr"></div>';
-    const rk = {over: 0, none: 1, ask: 2, case1: 3, ext: 3.5, ok: 4, wait: 5, zero: 6};
-    const shown = () => { const f = FL.find(x => x[0] === S.f) || FL[0], t = S.t.trim().toLowerCase(); return rows.filter(r => f[2](r) && (!t || (r.code + ' ' + r.product).toLowerCase().includes(t))).sort((a, b) => rk[a.st] - rk[b.st] || b.extraV - a.extraV || (b.plan || 0) - (a.plan || 0)); };
-    const paint = () => {
-      $('poB').innerHTML = shown().map(r => { const i = rows.indexOf(r), key = r.code + '|' + r.product, needPack = r.unit && /^(MC|CS|CASE|CTN)$/i.test(r.unit) && !packName(r.product);
-        return '<tr' + (r.pos.length ? ' class="row" data-poi="' + i + '"' : '') + '><td>' + esc(r.code) + '</td><td><b>' + esc(r.product) + '</b></td><td class="n">' + (r.planQty ? q(r.planQty) + ' ' + esc(r.unit || '') : '-') + '</td><td class="n">' + (needPack && r.code && can(o, 'edit') ? '<input class="po-pack" type="number" min="1" data-pack="' + esc(codeKey(r.code)) + '" value="' + (r.pack || '') + '" title="Pieces in one case">' : (r.pack || '-')) + '</td><td class="n">' + (r.plan == null ? '?' : q(r.plan)) + '</td><td class="n"><b>' + (r.ord ? q(r.ord) : '-') + '</b></td><td class="n"' + (r.bal < 0 ? ' style="color:var(--danger);font-weight:700"' : '') + '>' + (r.bal == null ? '' : q(r.bal)) + '</td><td class="n">' + (r.plan ? Math.round(r.ord / r.plan * 100) + '%' : '') + '</td><td class="n">' + (r.value ? money(r.value) : '') + '</td><td class="n">' + (r.ext ? q(r.ext) : '') + '</td><td><span class="po-st ' + ST[r.st][1] + '">' + ST[r.st][0] + '</span></td></tr>'
-          + (S.open[key] ? r.pos.map(p => '<tr class="po-sub"><td></td><td colspan="4">' + esc(p.o.po_no) + ' &middot; ' + dmy(p.o.po_date) + (p.o.kind === 'extra' ? ' &middot; <b>Special order</b>, approved by ' + esc(p.o.approved_by || '') : '') + (p.o.note ? ' &middot; ' + esc(p.o.note) : '') + '</td><td class="n">' + q(p.x.qty) + '</td><td class="n">' + q(p.x.cases) + ' cases</td><td class="n">@ ' + money(p.x.rate) + '</td><td class="n">' + money(p.x.amount) + '</td><td></td><td></td></tr>').join('') : ''); }).join('') || '<tr><td colspan="11" class="hint">Nothing to show.</td></tr>';
-    };
-    paint(); pickerOn(() => run('items', pgCompare));
-    $('poF').onchange = e => { S.f = e.target.value; paint(); };
-    $('poT').oninput = e => { S.t = e.target.value; paint(); };
-    $('poB').onclick = e => { if (e.target.closest('input')) return; const t = e.target.closest('[data-poi]'); if (!t) return; const r = rows[Number(t.dataset.poi)], k = r.code + '|' + r.product; S.open[k] = !S.open[k]; paint(); };
-    $('poB').onchange = async e => { const i = e.target.closest('[data-pack]'), v = i && Number(i.value); if (!i || !(v > 0)) return;
-      try { await rpc('po_put_pack', {p_code: i.dataset.pack, p_pack: v}); S.packs[i.dataset.pack] = v; pgCompare(); } catch (x) { $('poErr').textContent = x.message; } };
-    $('poCsv').onclick = () => csv('Plan vs PO ' + opN(o) + ' ' + m, [['Code', 'Item', 'Plan qty', 'Plan unit', 'Case size', 'Plan pcs', 'Ordered pcs', 'Balance pcs', 'PO value', 'Value above plan', 'Special order pcs', 'Special order value', 'POs', 'Status']].concat(shown().map(r => [r.code, r.product, r.planQty, r.unit, r.pack, r.plan, r.ord, r.bal, r.value.toFixed(2), r.extraV.toFixed(2), r.ext, r.extValue.toFixed(2), r.pos.map(p => p.o.po_no).join(' '), ST[r.st][0]])));
+    const full = can(o, 'full'), edit = can(o, 'edit');
+    // what is already ordered against the plan: earlier POs of the month, without rejected items and special orders
+    const prior = []; if (po) for (let i = 0; i < asc.length && asc[i].id !== po.id; i++) if (asc[i].kind !== 'extra') ol[i].forEach(x => { const d = dec.find(y => y.order_id === asc[i].id && y.row_no === x.row_no); if (!d || d.decision === 'ok') prior.push(x); });
+    const rows = po ? approve(po, ol[asc.indexOf(po)], prior, planIndex(pl), stock, sales, dec.filter(d => d.order_id === po.id)) : [], n = k => rows.filter(r => r.st === k).length, dn = k => rows.filter(r => r.d && r.d.decision === k), sv = a => a.reduce((s, r) => s + r.value, 0);
+    const miss = []; if (!plan) miss.push('demand plan for ' + mName(m)); if (!sf) miss.push('stock file'); if (!lf) miss.push('sales file');
+    const gap = rows.filter(r => r.stock != null && !r.stockIn).length;
+    $('page').innerHTML = picker() + (ords.length ? '<select id="poPo">' + ords.map(x => '<option value="' + x.id + '"' + (x === po ? ' selected' : '') + '>' + esc(x.po_no) + ' · ' + dmy(x.po_date) + (x.kind === 'extra' ? ' · special' : '') + '</option>').join('') + '</select>' : '') + '<button class="btn p" id="rPrint">Print / Save as PDF</button><button class="btn" id="poCsv">Download Excel (CSV)</button></div>'
+      + '<h2 class="pt">Purchase Order Approval &middot; ' + esc(opN(o)) + (po ? ' &middot; ' + esc(po.po_no) : ' &middot; ' + esc(mName(m))) + '</h2>'
+      + '<div class="hint">' + (po ? 'PO date ' + dmy(po.po_date) + ' &middot; plan month ' + esc(mName(m)) + (po.kind === 'extra' ? ' &middot; <b>special order PO, approved by ' + esc(po.approved_by || '') + '</b>' : '') + (po.note ? ' &middot; ' + esc(po.note) : '') + ' &middot; ' : '') + (sf ? 'stock as of ' + dmy(sf.to_date) : '') + (lf ? ' &middot; sales ' + dmy(lf.from_date) + ' to ' + dmy(lf.to_date) : '') + (plan ? ' &middot; plan version ' + plan.version : '') + ' &middot; quantities in pieces</div>'
+      + (miss.length ? '<div class="ins r" style="margin:8px 0"><b>Not uploaded for ' + esc(opN(o)) + ': ' + esc(miss.join(', ')) + '.</b> Upload under Plans, Stock &amp; Sales.</div>' : '')
+      + (lf && !lf.full_period ? '<div class="ins r" style="margin:8px 0"><b>The sales file does not cover 2 full months</b> (only ' + dmy(lf.from_date) + ' to ' + dmy(lf.to_date) + '), so the buffer is lower than it should be.</div>' : '')
+      + (gap ? '<div class="hint" style="color:#8a5a00">' + gap + ' item' + (gap > 1 ? 's are' : ' is') + ' not in the stock file and counted as 0: check the physical stock.</div>' : '')
+      + (po ? '<div class="grid">' + tile('', rows.length, 'Items &middot; ' + money(sv(rows)) + ' before VAT') + tile(n('ok') ? 'g' : '', n('ok'), 'OK to order') + tile(n('plan') ? 'a' : '', n('plan'), 'With plan, above the buffer') + tile(n('over') ? 'r' : 'g', n('over'), 'Over demand plan') + tile(n('none') ? 'r' : 'g', n('none'), 'Not in plan') + (n('ask') ? tile('a', n('ask'), 'Case size missing') : '')
+        + tile(rows.some(r => !r.d) ? 'a' : 'g', rows.filter(r => r.d).length + ' of ' + rows.length, 'Decided &middot; OK ' + dn('ok').length + ', Reject ' + dn('reject').length + ', Special ' + dn('special').length) + tile('', money(sv(dn('ok')) + sv(dn('special'))), 'Approved value before VAT') + '</div>'
+        + '<div class="wrap"><table class="po-ap" style="min-width:960px"><thead><tr><th>Code</th><th>Item</th><th class="n" title="Stock in the location now, without expired and short expiry stock">Current Stock</th><th class="n" title="40% of the sales of the last 2 months">Buffer Stock</th><th class="n">Current PO Request</th><th>Status for Approve</th><th>Decision</th></tr></thead><tbody id="poB"></tbody></table></div>'
+        + '<div class="hint"><b>Current Stock</b> = stock in the location (expired / short expiry not counted). <b>Buffer Stock</b> = 40% of the sales of the last 2 months. <b>OK to order</b> = in the plan and inside the buffer. <b>With plan</b> = in the plan, but above the buffer. A decided item keeps the figures of the time of the decision.' + (full ? '' : ' Decisions need Full access.') + '</div>'
+        : '<div class="card hint">No purchase order for ' + esc(opN(o)) + ', ' + esc(mName(m)) + '. Upload it under Purchase Orders.</div>') + '<div class="err" id="poErr"></div>';
+    pickerOn(() => { S.po = 0; run('items', pgApprove); }); if ($('poPo')) $('poPo').onchange = e => { S.po = Number(e.target.value); run('items', pgApprove); };
+    const sm = t => t ? '<div class="po-sm">' + t + '</div>' : '', decT = d => d ? (DEC.find(v => v[0] === d.decision) || [])[1] + (d.ref ? ': ' + d.ref : '') : '';
+    $('poCsv').onclick = () => csv('PO Approval ' + opN(o) + ' ' + (po ? po.po_no : m), [['Code', 'Item', 'Current Stock', 'Buffer Stock', 'Current PO Request', 'Status for Approve', 'Decision', 'Confirmation email / file no', 'Reason', 'Sale in the period', 'Demand plan (pcs)', 'Ordered before', 'Cases', 'Amount', 'Decided by', 'Decided on']].concat(rows.map(r => [r.code, r.item, r.stock, r.buf, r.qty, ST[r.st][0], r.d ? decT({decision: r.d.decision}) : '', r.d ? r.d.ref : '', r.why, r.sale, r.plan, r.prior, r.x.cases, r.value.toFixed(2), r.d ? r.d.by_name : '', r.d ? dmy(r.d.updated_at) : ''])));
+    if (!po) return;
+    $('poB').innerHTML = rows.map((r, i) => { const d = r.d;
+      return '<tr><td>' + esc(r.code) + '</td><td><b>' + esc(r.item) + '</b></td><td class="n">' + (r.stock == null ? '?' : q(r.stock)) + sm(r.stock != null && !r.stockIn ? 'not in the stock file' : r.short ? 'short exp. / expired ' + q(r.short) : '') + '</td><td class="n">' + (r.buf == null ? '?' : q(r.buf)) + sm(r.sale == null ? '' : 'sale ' + q(r.sale)) + '</td><td class="n"><b>' + q(r.qty) + '</b>' + sm(q(r.x.cases) + ' cases') + '</td><td><span class="po-st ' + ST[r.st][1] + '">' + ST[r.st][0] + '</span>' + sm(esc(r.why)) + (r.st === 'ask' && edit && r.p && r.p.fg ? '<input class="po-pack" type="number" min="1" data-pack="' + esc(codeKey(r.p.fg)) + '" placeholder="pcs">' : '') + '</td><td>'
+        + (full ? '<span class="po-dec"><select data-dd="' + i + '"><option value="">Not decided</option>' + DEC.map(v => '<option value="' + v[0] + '"' + (d && d.decision === v[0] ? ' selected' : '') + '>' + v[1] + '</option>').join('') + '</select><input data-dr="' + i + '" placeholder="Confirmation email or file no" value="' + esc(d && d.ref || '') + '"' + (d && d.decision === 'special' ? '' : ' hidden') + '></span><span class="po-p">' + esc(decT(d)) + '</span>' : d ? '<b>' + esc(decT(d)) + '</b>' : '<span class="po-no">Not decided</span>') + sm(d ? esc(d.by_name || '') + ' ' + dmy(d.updated_at) : '') + '</td></tr>'; }).join('');
+    const save = async (i, v, ref) => { const r = rows[i], s = {}; ['stock', 'stockIn', 'short', 'sale', 'buf', 'plan', 'planTxt', 'prior', 'pack', 'room', 'st', 'why'].forEach(k => s[k] = r[k]); s.stock_as_of = sf && sf.to_date; s.sales_to = lf && lf.to_date; s.plan_version = plan && plan.version;
+      $('poErr').textContent = ''; try { await rpc('po_put_decision', {p_order: po.id, p_row: r.x.row_no, p_decision: v || null, p_ref: ref || '', p_snap: s}); const y = scrollY; await pgApprove(); scrollTo(0, y); } catch (e) { if ($('poErr')) $('poErr').textContent = e.message; } };
+    $('poB').onchange = async e => { const s = e.target.closest('[data-dd]'), t = e.target.closest('[data-dr]'), k = e.target.closest('[data-pack]');
+      if (s) { const i = Number(s.dataset.dd), inp = document.querySelector('#poB [data-dr="' + i + '"]'); if (s.value === 'special') { inp.hidden = false; inp.focus(); if (!inp.value.trim()) { $('poErr').textContent = 'Type the confirmation email or file no for ' + rows[i].item + ' to save it as a special order.'; return; } } return save(i, s.value, inp.value.trim()); }
+      if (t) { const i = Number(t.dataset.dr); if (!t.value.trim()) { $('poErr').textContent = 'A special order needs the confirmation email or file no.'; return; } return save(i, 'special', t.value.trim()); }
+      if (k && Number(k.value) > 0) { try { await rpc('po_put_pack', {p_code: k.dataset.pack, p_pack: Number(k.value)}); S.packs[k.dataset.pack] = Number(k.value); pgApprove(); } catch (x) { $('poErr').textContent = x.message; } } };
+  }
+
+  // ---------- stock and sales from C40 ----------
+  const serial = v => { if (typeof v === 'number' && v > 30000) return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10); const m = /^(\d\d?)[\/-](\d\d?)[\/-](\d{4})/.exec(String(v || '').trim()); return m ? m[3] + '-' + pad(m[2]) + '-' + pad(m[1]) : ''; };
+  // All Location Stock: header Item / SalesDescription / Total, then per location "<LOC> - EXP", "<LOC> - SHOT EXP", "<LOC>"
+  function readStock(a) {
+    const T = v => String(v == null ? '' : v).trim(), h = a.slice(0, 15).findIndex(r => /^item$/i.test(T(r[0])) && r.some(c => /description/i.test(T(c)))); if (h < 0) return null;
+    const H = a[h].map(T), cD = H.findIndex(x => /description/i.test(x)), as = (/(\d\d?)-(\d\d?)-(\d{4})/.exec(a.slice(0, h).map(r => T(r[0])).find(t => /as of/i.test(t)) || '') || []), tot = a.find((r, i) => i > h && /^total$/i.test(T(r[0]))), out = [];
+    OPS.forEach(o => { const is = x => /^CBL\b/i.test(x) && o[2].test(x), g = H.findIndex(x => is(x) && !/EXP/i.test(x)); if (g < 0) return;
+      const sh = H.findIndex(x => is(x) && /SHO?R?T.*EXP/i.test(x)), ex = H.findIndex(x => is(x) && /EXP/i.test(x) && !/SHO?R?T/i.test(x)), lines = [];
+      a.slice(h + 1).forEach(r => { if (!T(r[0]) || /^total$/i.test(T(r[0]))) return; lines.push({code: T(r[0]), item: T(r[cD]).replace(/\s+/g, ' '), qty: num(r[g]), short: sh < 0 ? 0 : num(r[sh]), exp: ex < 0 ? 0 : num(r[ex])}); });
+      const s = lines.reduce((x, l) => x + l.qty, 0); out.push({op: o[0], kind: 'stock', to: as[3] ? as[3] + '-' + pad(as[2]) + '-' + pad(as[1]) : '', from: null, full: true, lines, sum: s, stop: !tot ? 'The Total row is missing.' : Math.abs(s - num(tot[g])) > 0.06 ? 'The items add to ' + q(s) + ' but Total is ' + q(num(tot[g])) + '.' : '', neg: lines.filter(l => l.qty < 0).length}); });
+    return out;
+  }
+  // Sales Report: GroupName, Date, Txn Type, ..., Sales Description, Qty. Counted: the 2 months up to the last date in the file (returns come off)
+  function readSales(a) {
+    const T = v => String(v == null ? '' : v).trim(), h = a.slice(0, 15).findIndex(r => r.some(c => /^groupname$/i.test(T(c))) && r.some(c => /^qty$/i.test(T(c)))); if (h < 0) return null;
+    const H = a[h].map(T), c = re => H.findIndex(x => re.test(x)), cG = c(/^groupname$/i), cD = c(/^date$/i), cT = c(/^txn type$/i), cI = c(/description/i), cQ = c(/^qty$/i); if ([cG, cD, cT, cI, cQ].some(x => x < 0)) return null;
+    const L = []; let all = 0, min = '', max = ''; a.slice(h + 1).forEach(r => { if (!T(r[cT])) return; const d = serial(r[cD]), v = num(r[cQ]); all += v; if (d) { if (!min || d < min) min = d; if (!max || d > max) max = d; } const op = /^CBL\b/i.test(T(r[cG])) ? guessOp(T(r[cG])) : ''; if (op) L.push([op, d, T(r[cI]).replace(/\s+/g, ' '), v]); });
+    if (!max) return null; const last = a.filter(r => r.some(x => T(x) !== '')).pop(), gt = last && !T(last[cT]) ? num(last[cQ]) : null;
+    const [y, mo, dd] = max.split('-').map(Number), lim = new Date(Date.UTC(y, mo - 3, 1)), dim = new Date(Date.UTC(y, mo - 2, 0)).getUTCDate(); lim.setUTCDate(Math.min(dd, dim) + 1); const want = lim.toISOString().slice(0, 10), from = min > want ? min : want;
+    const tol = new Date(lim.getTime() + 3 * 864e5).toISOString().slice(0, 10);   // a Sunday or holiday at the start is not a gap
+    return OPS.map(o => { const by = {}; let s = 0, n = 0; L.forEach(l => { if (l[0] !== o[0] || l[1] < from) return; by[l[2]] = (by[l[2]] || 0) + l[3]; s += l[3]; n++; });
+      return {op: o[0], kind: 'sales', from, to: max, full: min <= tol, sum: s, n, lines: Object.keys(by).map(k => ({item: k, qty: Math.round(by[k] * 1e4) / 1e4})), stop: gt == null ? 'The grand total row is missing.' : Math.abs(all - gt) > 0.06 ? 'The lines add to ' + q(all) + ' but the grand total is ' + q(gt) + '.' : ''}; }).filter(x => x.lines.length);
+  }
+  let SF = [];
+  function filesCard(up) {
+    return '<h2 class="pt" style="margin-top:16px">Current stock and sales (C40)</h2><div class="wrap"><table><thead><tr><th>Operation</th><th>Current stock as of</th><th>File</th><th>Sales counted for the buffer</th><th>File</th></tr></thead><tbody>'
+      + myOps().map(o => { const s = fileOf(o[0], 'stock'), l = fileOf(o[0], 'sales'), no = '<span class="po-st po-over">Not uploaded</span>', by = f => f ? esc(f.file_name || '') + '<div class="hint" style="margin:0">' + esc(f.by_name || '') + ' ' + dmy(f.updated_at) + '</div>' : ''; return '<tr><td><b>' + esc(o[1]) + '</b></td><td>' + (s ? dmy(s.to_date) : no) + '</td><td>' + by(s) + '</td><td>' + (l ? dmy(l.from_date) + ' to ' + dmy(l.to_date) + (l.full_period ? '' : ' <span class="po-st po-case">less than 2 months</span>') : no) + '</td><td>' + by(l) + '</td></tr>'; }).join('') + '</tbody></table></div>'
+      + (up.length ? '<div class="card" style="margin-top:12px"><h3>Upload stock and sales</h3><div class="hint">C40 "All Location Stock" (stock by location) and "Sales Report" (the last 2 months, all groups), as Excel. Both can be chosen together. A large sales file takes a little time. Customer names and prices are not saved, only the quantity per item.</div><div class="po-drop"><input type="file" id="sfF" accept=".xlsx,.xls,.xlsm" multiple></div><div id="sfV"></div><div class="err" id="sfErr"></div></div>' : '');
+  }
+  function filesOn(up) {
+    if (!$('sfF')) return;
+    const paint = () => { $('sfV').innerHTML = SF.map(x => '<div class="card" style="margin:8px 0;box-shadow:none;border:1px solid var(--line)"><b>' + esc(x.file) + '</b>' + (x.err ? '<div class="err">' + esc(x.err) + '</div>' : x.sets.map(y => '<div>' + (y.kind === 'stock' ? 'Stock' : 'Sales') + ' &middot; <b>' + esc(opN(y.op)) + '</b> &middot; ' + (y.kind === 'stock' ? 'as of ' + dmy(y.to) : dmy(y.from) + ' to ' + dmy(y.to)) + ' &middot; ' + y.lines.length + ' items &middot; ' + q(y.sum) + ' pcs' + (y.stop ? '' : ' &middot; total checked &#10003;') + (y.neg ? ' &middot; ' + y.neg + ' items below zero' : '') + (y.saved ? ' <span class="po-st po-ok">Saved</span>' : '') + '</div>' + (y.stop ? '<div class="err">' + esc(y.stop) + '</div>' : '') + (y.full ? '' : '<div style="color:#8a5a00">The file starts late, so it does not cover 2 full months. Export the sales of the last 2 months for the right buffer.</div>')).join('')) + '</div>').join('') + (SF.some(x => x.sets.some(y => !y.stop && !y.saved)) ? '<div class="row2"><button class="btn p" id="sfGo">Save</button></div>' : '');
+      if ($('sfGo')) $('sfGo').onclick = async () => { $('sfGo').disabled = true; $('sfErr').textContent = '';
+        try { for (const x of SF) for (const y of x.sets) if (!y.stop && !y.saved) { await rpc('po_put_file', {p_operation: y.op, p_kind: y.kind, p_from: y.from, p_to: y.to, p_full: y.full, p_file: x.file, p_lines: y.lines}); y.saved = true; } SF = []; await load(true); go('items', 'po'); }
+        catch (e) { if ($('sfErr')) { paint(); $('sfErr').textContent = e.message; } } }; };
+    $('sfF').onchange = async e => { const fs = [...e.target.files]; if (!fs.length) return; SF = []; $('sfErr').textContent = ''; $('sfV').innerHTML = '<div class="hint">Reading... please wait.</div>'; await new Promise(r => setTimeout(r, 50));
+      try { await xlsxLib(); } catch (x) { $('sfV').innerHTML = ''; $('sfErr').textContent = x.message; return; }
+      for (const f of fs) { const r = {file: f.name, sets: []}; SF.push(r);
+        try { const wb = XLSX.read(await f.arrayBuffer(), {type: 'array', dense: true, cellFormula: false, cellHTML: false, cellText: false}), a = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header: 1, raw: true, defval: ''}), s = readStock(a) || readSales(a);
+          if (!s) r.err = 'This is not the All Location Stock or the Sales Report file.'; else { r.sets = s.filter(y => up.some(o => o[0] === y.op)); if (r.sets.some(y => !y.to)) r.err = 'The "as of" date was not found.'; else if (!r.sets.length) r.err = 'No CBL location of yours in this file.'; if (r.err) r.sets = []; } }
+        catch (x) { r.err = 'Could not read this file: ' + x.message; } }
+      if ($('sfV')) paint(); };
   }
   function csv(name, rows) {
     // a text cell that starts like a formula is kept as text in Excel
@@ -178,7 +244,7 @@
     $('page').innerHTML = picker() + '</div><h2 class="pt">Demand Plans</h2>'
       + '<div class="wrap"><table><thead><tr><th>Operation</th><th>' + esc(mName(m)) + '</th><th>File</th><th>Version</th><th>Uploaded</th></tr></thead><tbody>'
       + myOps().map(o => { const p = planOf(o[0], m); return '<tr><td><b>' + esc(o[1]) + '</b></td><td>' + (p ? '<span class="po-st po-ok">Received</span>' : '<span class="po-st po-over">Not received</span>') + '</td><td>' + (p ? esc(p.file_name || '') + '<div class="hint" style="margin:0">' + esc(p.source || '') + '</div>' : '') + '</td><td>' + (p ? p.version : '') + '</td><td class="hint">' + (p ? esc(p.by_name || '') + ' ' + dmy(p.updated_at) : '') + '</td></tr>'; }).join('') + '</tbody></table></div>'
-      + (up.length ? '<div class="card" style="margin-top:12px"><h3>Upload a demand plan</h3><div class="hint">The monthly Excel file as CBL sends it (FG Code, Horeca Selling Code, Product, Unit, officers, TOTAL). Uploading again for the same month saves a new version; the newest one is used.</div><div class="po-drop"><input type="file" id="plF" accept=".xlsx,.xlsm,.xls"></div><div id="plV"></div><div class="err" id="poErr"></div></div>' : '');
+      + (up.length ? '<div class="card" style="margin-top:12px"><h3>Upload a demand plan</h3><div class="hint">The monthly Excel file as CBL sends it (FG Code, Horeca Selling Code, Product, Unit, officers, TOTAL). Uploading again for the same month saves a new version; the newest one is used.</div><div class="po-drop"><input type="file" id="plF" accept=".xlsx,.xlsm,.xls"></div><div id="plV"></div><div class="err" id="poErr"></div></div>' : '') + filesCard(up); filesOn(up);
     pickerOn(() => run('report', pgPlans));
     if ($('plF')) $('plF').onchange = async e => {
       const f = e.target.files[0]; if (!f) return; $('poErr').textContent = ''; $('plV').innerHTML = '<div class="hint">Reading...</div>';
@@ -196,7 +262,7 @@
       const li = (t, a) => a.length ? '<div class="ins r" style="margin-top:6px"><b>' + t + ' (' + a.length + ')</b><br>' + a.slice(0, 12).map(esc).join('<br>') + (a.length > 12 ? '<br>and ' + (a.length - 12) + ' more' : '') + '</div>' : '';
       const tO = guessOp(c.title || c.sheet), wrong = tO && tO !== $('plO').value;
       $('plS').innerHTML = (wrong ? '<div class="ins r" style="margin-top:6px"><b>This team block is ' + esc(opN(tO)) + ', but the operation chosen is ' + esc(opN($('plO').value)) + '.</b> Choose the right Sheet / team.</div>' : '') + '<div style="margin-top:8px"><b>' + c.lines.length + '</b> products, <b>' + w.length + '</b> with a quantity &middot; ' + Object.keys(u).map(k => esc(k) + ' ' + q(u[k])).join(' &middot; ') + '</div>' + (had ? '<div class="hint">A plan is already saved for this month (version ' + had.version + '). This will be version ' + (had.version + 1) + '.</div>' : '')
-        + li('Figures to check in the file', c.bad) + li('Very large quantity: is the unit right?', big.map(l => l.product + ': ' + q(l.qty) + ' ' + l.unit)) + (np.length ? '<div class="hint" style="margin-top:6px">' + np.length + ' MC items do not show the pieces per case in the name. Type it in Plan vs PO (filter "Case size missing").</div>' : ''); };
+        + li('Figures to check in the file', c.bad) + li('Very large quantity: is the unit right?', big.map(l => l.product + ': ' + q(l.qty) + ' ' + l.unit)) + (np.length ? '<div class="hint" style="margin-top:6px">' + np.length + ' MC items do not show the pieces per case in the name. When a PO has such an item, type it in PO Approval.</div>' : ''); };
     ['plO', 'plM', 'plC'].forEach(i => $(i).onchange = show); show();
     $('plO').onchange = () => { const i = C.findIndex(c => !c.hidden && guessOp(c.title) === $('plO').value); if (i >= 0) $('plC').value = i; show(); };
     $('plGo').onclick = async () => { const c = C[Number($('plC').value)], o = $('plO').value, m = $('plM').value; if (!/^\d{4}-\d\d$/.test(m)) { $('poErr').textContent = 'Choose the month'; return; }
@@ -275,10 +341,10 @@
     on('us', (x, P) => x.onclick = async () => {
       if (!P.op || !/^\d{4}-\d\d$/.test(P.month)) { $('poErr').textContent = 'Choose the operation and the plan month'; return; }
       if (P.kind === 'extra' && !P.by) { $('poErr').textContent = P.po_no + ': type who approved this special order'; return; }
-      const ex = S.orders.find(y => y.po_no === P.po_no); if (ex && !confirm('Replace the saved ' + P.po_no + ' with this file?')) return;
+      const ex = S.orders.find(y => y.po_no === P.po_no); if (ex && !confirm('Replace the saved ' + P.po_no + ' with this file? Its decisions are cleared.')) return;
       x.disabled = true; $('poErr').textContent = '';
       try { await rpc('po_put_order', {p_operation: P.op, p_month: P.month + '-01', p_head: {po_no: P.po_no, po_date: P.po_date, due_date: P.due_date, supplier: P.supplier, location: P.location, sub_total: P.sub_total, vat: P.vat, total: P.total, file_name: P.file_name, note: P.note || '', kind: P.kind || 'plan', approved_by: P.kind === 'extra' ? P.by : ''}, p_lines: P.lines, p_replace: !!ex});
-        P.saved = true; S.op = P.op; S.month = P.month; await load(true); if (here('dash')) await pgOrders(); if (UP.every(y => y.saved || y.stop.length)) UP = UP.filter(y => !y.saved); }
+        P.saved = true; S.op = P.op; S.month = P.month; S.po = 0; await load(true); if (here('dash')) await pgOrders(); if (UP.every(y => y.saved || y.stop.length)) UP = UP.filter(y => !y.saved); }
       catch (e) { x.disabled = false; if ($('poErr')) $('poErr').textContent = e.message; } });
   }
 
@@ -290,5 +356,5 @@
       el.innerHTML = '<b>Stocks &middot; ' + esc(m.name) + '</b> <span class="badge b-live">Live</span><div class="hint">' + esc(m.sub) + '</div>' + t; }, 0);
     return '<div class="card mcard" data-mod="po" data-go="items" id="card-po"><b>Stocks &middot; ' + esc(m.name) + '</b><div class="hint">Loading...</div></div>';
   }
-  window.MODULE_PAGES = Object.assign(window.MODULE_PAGES || {}, {po: {items: () => run('items', pgCompare), dash: () => run('dash', pgOrders), report: () => run('report', pgPlans), card}});
+  window.MODULE_PAGES = Object.assign(window.MODULE_PAGES || {}, {po: {items: () => run('items', pgApprove), dash: () => run('dash', pgOrders), report: () => run('report', pgPlans), card}});
 })();
