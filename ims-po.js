@@ -124,11 +124,12 @@ body.poPr #page>:not(.po-sc){display:none!important}body.poPr .po-sc{box-shadow:
       r.prior = prior.reduce((s, y) => { const same = p ? find(y) === p : codeKey(y.code) === codeKey(x.code) || nameKey(y.description) === nameKey(x.description); return s + (same ? Number(y.qty || 0) : 0); }, 0);
       const up = n => r.pack ? Math.ceil(n / r.pack) * r.pack : n;
       r.room = r.stock == null || r.buf == null ? null : up(Math.max(0, r.buf - Math.max(0, r.stock)));
+      // a decided row keeps its figures; the status is worked out from them with the present rule
+      r.d = dec.find(d => d.row_no === x.row_no) || null;
+      if (r.d && r.d.snap) ['stock', 'stockIn', 'short', 'sale', 'buf', 'plan', 'planTxt', 'prior', 'pack', 'room'].forEach(k => { if (k in r.d.snap) r[k] = r.d.snap[k]; });
       const over = r.plan == null ? 0 : r.prior + r.qty - r.plan, bt = r.room == null ? (r.stock == null ? 'stock' : 'sales') + ' file not uploaded' : r.qty <= r.room ? 'inside the buffer' : r.room ? 'buffer needs only ' + q(r.room) : 'stock already covers the buffer';
       r.st = r.plan == null ? 'ask' : !r.plan ? 'none' : r.room != null && r.qty <= r.room ? 'ok' : r.prior + r.qty > up(r.plan) ? 'over' : 'plan';   // the buffer is checked before the plan (Oshan, 2026-12-12)
       r.why = r.st === 'ask' ? 'plan ' + r.planTxt + ': type the pieces per case' : r.st === 'none' ? bt : r.st === 'ok' ? (over > 0 && r.prior + r.qty > up(r.plan) ? 'over plan by ' + q(over) + ' (plan ' + q(r.plan) : 'within plan (' + q(r.plan)) + (r.prior ? ', ordered before ' + q(r.prior) : '') + (over > 0 && r.prior + r.qty <= up(r.plan) ? ', rounded up to a case' : '') + ')' : r.st === 'over' ? 'plan ' + q(r.plan) + (r.prior ? ', ordered before ' + q(r.prior) : '') + ', over by ' + q(over) + '; ' + bt : 'plan ' + q(r.plan) + (r.prior ? ', ordered before ' + q(r.prior) : '') + (over > 0 ? ' (rounded up to a case)' : '') + '; ' + bt;
-      r.d = dec.find(d => d.row_no === x.row_no) || null;
-      if (r.d && r.d.snap) ['stock', 'stockIn', 'short', 'sale', 'buf', 'plan', 'planTxt', 'prior', 'pack', 'room', 'st', 'why'].forEach(k => { if (k in r.d.snap) r[k] = r.d.snap[k]; });
       return r;
     });
   }
