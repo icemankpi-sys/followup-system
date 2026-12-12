@@ -1,8 +1,9 @@
-// Iceman IMS - Stocks > Purchase Orders (v7.35 / v7.36, 2026-12-12, Oshan)
+// Iceman IMS - Stocks > Purchase Orders (v7.35 to v7.37, 2026-12-12, Oshan)
 // Every month CBL Colombo, Kandy and Galle give a demand plan (Excel). The month's orders go to Iceman Stores by purchase order (C40 PDF).
 // This section keeps both and shows, item by item, how much of the plan is ordered and where a PO goes above the plan.
 // A PO raised in the middle of the month outside the plan is saved as a special order (kind 'extra', with who approved it): shown apart, not counted against the plan.
 // v7.36: the first page is the approval chart of one PO: current stock, buffer (40% of 2 months' sales), PO request, status, decision (Supabase/65).
+// v7.37: that page is laid out like the PO PDF itself, with the approval columns on the right; prints on one A4 landscape sheet (Supabase/66).
 // Pages: items = PO Approval, dash = Purchase Orders, report = Plans, Stock & Sales. Access: module 'po' per operation
 // (View = see, Edit = upload plans and POs, Full = also decide on a PO and cancel it). Needs Supabase/64 purchase orders vs demand plan.sql.
 // Uses the main script's globals at run time only (api, fetchAll, $, esc, money, lvl, rank, me, mod, page, go).
@@ -14,6 +15,24 @@
 .po-sub td{background:rgba(127,127,127,.07);font-size:12px}
 .po-drop{border:2px dashed var(--line2);border-radius:12px;padding:16px;text-align:center;margin:8px 0}
 .po-pack{width:70px;text-align:right;padding:3px 5px}
+.po-sc{overflow:auto;margin-top:10px;border-radius:8px;box-shadow:var(--shadow)}
+.posheet{color-scheme:light;background:#fff;color:#000;min-width:980px;padding:20px 22px 18px;font-family:Cambria,"Times New Roman",serif;font-size:14px}
+.posheet h1{margin:0;text-align:center;font-size:25px;line-height:1.2;color:#000}.posheet .ad{text-align:center;font-size:13px;line-height:1.3}
+.posheet .tt{display:grid;grid-template-columns:1fr auto 1fr;align-items:end;margin:10px 0 5px}.posheet .tt b{font-size:17px}.posheet .tt u{text-align:right;font-size:14px}
+.posheet .hd{display:grid;grid-template-columns:1fr 1fr;border:1px solid #000}.posheet .hd>div{display:flex;flex-direction:column}.posheet .hd>div+div{border-left:1px solid #000}
+.posheet .bx{padding:3px 6px;flex:1}.posheet .bx+.bx{border-top:1px solid #000;flex:none}.posheet .bx small{display:block;font-size:12px}
+.posheet .ln{display:grid;grid-template-columns:150px 14px 1fr;padding:2px 6px;min-height:21px}.posheet .ln+.ln{border-top:1px solid #000}
+#page .posheet table.it{margin-top:6px;border:2px solid #000;width:100%;min-width:0}
+#page .posheet .it th{background:#fff;color:#000;border:1px solid #000;border-bottom:2px solid #000;text-align:center;font:700 13.5px Calibri,Carlito,sans-serif;white-space:normal;padding:4px 6px}
+#page .posheet .it td{color:#000;border:0;border-left:1px solid #000;border-right:1px solid #000;border-bottom:1px solid #ddd;font-size:13.5px;padding:4px 6px;vertical-align:top}
+#page .posheet .it th.ap{background:#e9ecf7}#page .posheet .it .ap1{border-left:2px solid #000}
+.posheet .po-sm{font-family:Calibri,Carlito,sans-serif;color:#555}.posheet .po-st{font-family:Calibri,Carlito,sans-serif}.posheet .po-dec select,.posheet .po-dec input{font-size:13px;padding:4px 6px}
+.posheet .ft{display:grid;grid-template-columns:1fr 300px;gap:40px;margin-top:8px;align-items:start}.posheet .ft>div{border:1px solid #000}
+.posheet .ft .r{display:grid;grid-template-columns:130px 1fr;min-height:22px}.posheet .ft .r+.r{border-top:1px solid #000}.posheet .ft .r>*{padding:2px 6px}.posheet .ft .r>*+*{border-left:1px solid #000}.posheet .ft .tot .r>*+*{text-align:right}
+.posheet .sg{display:grid;grid-template-columns:repeat(3,220px);justify-content:space-between;margin-top:26px;text-align:center}.posheet .sg div:first-child{min-height:20px}.posheet .sg span{display:block;border-top:1px dashed #000}
+.posheet .nt{margin-top:10px;font:12px Calibri,Carlito,sans-serif;color:#333}
+.posheet.prt{min-width:0;padding:0;font-size:12px}.posheet.prt h1{font-size:20px}.posheet.prt .ad{font-size:11px}.posheet.prt .tt{margin:4px 0 3px}.posheet.prt .ln{min-height:17px;padding:1px 6px}#page .posheet.prt .it td{font-size:11.5px;padding:2px 5px!important}#page .posheet.prt .it th{font-size:11.5px;padding:2px 5px!important}.posheet.prt .po-dec{display:none}.posheet.prt .po-p{display:inline;font-weight:700}.posheet.prt .sg{margin-top:20px}.posheet.prt .po-sm,.posheet.prt .nt{font-size:10px}.posheet.prt .it .po-sm{display:inline;margin-left:5px}#page .posheet.prt .it td.n .po-sm{float:left;margin:1px 6px 0 0}.posheet.prt .it .po-st{border:0!important;padding:0;font-size:11.5px}
+body.poPr #page>:not(.po-sc){display:none!important}body.poPr .po-sc{box-shadow:none;margin:0}
 .po-sm{font-size:11.5px;color:var(--muted);font-weight:400}.po-dec{display:flex;flex-direction:column;gap:4px;min-width:190px}.po-p{display:none}table.po-ap td{vertical-align:top}
 @media print{.po-dec,.po-ap .po-pack{display:none}.po-p{display:inline;font-weight:700}.po-st{border:1px solid #000;background:#fff!important;color:#000!important}}`;
   document.head.appendChild(css);
@@ -74,11 +93,11 @@
   // ---------- approval chart (v7.36): one PO, item by item ----------
   // Current stock = the location's own column of the C40 stock file (EXP and SHORT EXP columns are not counted).
   // Buffer stock = 40% of the sales of the last 2 months. Status:
-  //   Not in plan = the demand plan has no quantity; Over demand plan = earlier POs of the month + this PO are above the plan (a part case is rounded up);
-  //   OK to order = in the plan and the stock with this PO stays inside the buffer (rounded up to a case); With plan = in the plan, but above the buffer.
+  //   Not in plan = the demand plan has no quantity; Inside the buffer = in the plan and the stock with this PO stays inside the buffer (rounded up to a case), even when the plan is passed (shown under the status);
+  //   Over demand plan = above the buffer, and earlier POs of the month + this PO are above the plan (a part case is rounded up); With plan = within the plan, but above the buffer.
   // A decided row keeps the figures it was decided on (po_decisions.snap).
   const BUF = 0.4;
-  const ST = {over: ['Over demand plan', 'po-over'], none: ['Not in plan', 'po-over'], ask: ['Case size?', 'po-case'], ok: ['OK to order', 'po-ok'], plan: ['With plan', 'po-case']};
+  const ST = {over: ['Over demand plan', 'po-over'], none: ['Not in plan', 'po-over'], ask: ['Case size?', 'po-case'], ok: ['Inside the buffer', 'po-ok'], plan: ['With plan', 'po-case']};
   const DEC = [['ok', 'OK'], ['reject', 'Reject'], ['special', 'OK to special order']];
   function planIndex(lines) {
     const by = {}, rows = [], put = (k, r) => { if (k.length > 1 && !by[k]) by[k] = r; };
@@ -106,8 +125,8 @@
       const up = n => r.pack ? Math.ceil(n / r.pack) * r.pack : n;
       r.room = r.stock == null || r.buf == null ? null : up(Math.max(0, r.buf - Math.max(0, r.stock)));
       const over = r.plan == null ? 0 : r.prior + r.qty - r.plan, bt = r.room == null ? (r.stock == null ? 'stock' : 'sales') + ' file not uploaded' : r.qty <= r.room ? 'inside the buffer' : r.room ? 'buffer needs only ' + q(r.room) : 'stock already covers the buffer';
-      r.st = r.plan == null ? 'ask' : !r.plan ? 'none' : r.prior + r.qty > up(r.plan) ? 'over' : r.room != null && r.qty <= r.room ? 'ok' : 'plan';
-      r.why = r.st === 'ask' ? 'plan ' + r.planTxt + ': type the pieces per case' : r.st === 'none' ? bt : r.st === 'over' ? 'plan ' + q(r.plan) + (r.prior ? ', ordered before ' + q(r.prior) : '') + ', over by ' + q(over) + '; ' + bt : 'plan ' + q(r.plan) + (r.prior ? ', ordered before ' + q(r.prior) : '') + (over > 0 ? ' (rounded up to a case)' : '') + '; ' + bt;
+      r.st = r.plan == null ? 'ask' : !r.plan ? 'none' : r.room != null && r.qty <= r.room ? 'ok' : r.prior + r.qty > up(r.plan) ? 'over' : 'plan';   // the buffer is checked before the plan (Oshan, 2026-12-12)
+      r.why = r.st === 'ask' ? 'plan ' + r.planTxt + ': type the pieces per case' : r.st === 'none' ? bt : r.st === 'ok' ? (over > 0 && r.prior + r.qty > up(r.plan) ? 'over plan by ' + q(over) + ' (plan ' + q(r.plan) : 'within plan (' + q(r.plan)) + (r.prior ? ', ordered before ' + q(r.prior) : '') + (over > 0 && r.prior + r.qty <= up(r.plan) ? ', rounded up to a case' : '') + ')' : r.st === 'over' ? 'plan ' + q(r.plan) + (r.prior ? ', ordered before ' + q(r.prior) : '') + ', over by ' + q(over) + '; ' + bt : 'plan ' + q(r.plan) + (r.prior ? ', ordered before ' + q(r.prior) : '') + (over > 0 ? ' (rounded up to a case)' : '') + '; ' + bt;
       r.d = dec.find(d => d.row_no === x.row_no) || null;
       if (r.d && r.d.snap) ['stock', 'stockIn', 'short', 'sale', 'buf', 'plan', 'planTxt', 'prior', 'pack', 'room', 'st', 'why'].forEach(k => { if (k in r.d.snap) r[k] = r.d.snap[k]; });
       return r;
@@ -119,6 +138,21 @@
     $('poMon').onchange = e => { if (/^\d{4}-\d\d$/.test(e.target.value)) { S.month = e.target.value; S.open = {}; fn(); } };
   }
   const tile = (c, v, t) => '<div class="tile ' + c + '"><b>' + v + '</b><span>' + t + '</span></div>';
+
+  // the PO as it is printed from C40 (same boxes and columns), with the approval columns on the right
+  function sheet(po) {
+    const d = po.doc || {}, sl = v => dmy(v).replace(/-/g, '/'), ln = (a, b) => '<div class="ln"><span>' + a + '</span><span>:</span><span>' + esc(b || '') + '</span></div>', r = (a, b) => '<div class="r"><span>' + a + '</span><span>' + esc(b == null ? '' : b) + '</span></div>', sg = (n, t) => '<div><div>' + esc(n || '') + '</div><span>' + t + '</span></div>', rate = Number(po.sub_total) ? Math.round(Number(po.vat || 0) / Number(po.sub_total) * 1000) / 10 : 0;
+    return '<div class="po-sc"><div class="posheet" id="poSheet"><h1>' + esc(d.company || 'ICEMAN') + '</h1><div class="ad">' + (d.address || []).map(esc).join('<br>') + '</div><div class="tt"><span></span><b>Purchase Order</b><u>' + esc(po.location || '') + '</u></div>'
+      + '<div class="hd"><div><div class="bx"><small>Supplier</small>' + esc(po.supplier || '') + '</div><div class="bx"><small>Terms of Delivery</small>' + esc(d.delivery || '') + '</div></div><div>' + ln('Date', sl(po.po_date)) + ln('P.O Number', po.po_no) + ln('Terms', d.terms) + ln('Due Date', sl(po.due_date)) + ln('Other Reference (s)', d.other_ref) + ln('Contact Number', d.contact) + ln('Ship Via', d.ship_via) + ln('Location', po.location) + '</div></div>'
+      + '<table class="it"><thead><tr><th>Item</th><th>Description</th><th>Master Carton</th><th>Type Of MC</th><th>UOM</th><th title="Current PO request">Quantity</th><th>Rate</th><th>Amount</th><th class="ap ap1" title="Stock in the location now, without expired and short expiry stock">Current Stock</th><th class="ap" title="40% of the sales of the last 2 months">Buffer Stock</th><th class="ap">Status for Approve</th><th class="ap">Decision</th></tr></thead><tbody id="poB"></tbody></table>'
+      + '<div class="ft"><div>' + r('Memo', d.memo) + r('Supplier Message', d.message) + '</div><div class="tot">' + r('Sub Total', money(po.sub_total)) + r('Net Amount', money(d.net == null ? po.sub_total : d.net)) + r('VAT' + (rate ? ' ' + rate + '%' : ''), money(po.vat)) + r('Total', money(po.total)) + '</div></div>'
+      + '<div class="sg">' + sg(d.prepared, 'Prepared By') + sg(d.approved, 'Approved By') + sg(d.authorised, 'Authorised Signature') + '</div><div class="nt" id="poNt"></div></div></div>';
+  }
+  // print: only the PO, on one A4 landscape sheet when it fits at 65% or more, without the IMS header
+  addEventListener('beforeprint', () => { const s = $('poSheet'); if (!s || !here('items')) return; document.body.classList.add('poPr'); document.body.dataset.printOrient = 'landscape'; s.setAttribute('data-official', ''); s.classList.add('prt');
+    let z = 1; for (; z > .65; z -= .03) { s.style.width = 1005 / z + 'px'; if (s.offsetHeight * z <= 650) break; } const one = z > .65; s.style.width = '';
+    const st = document.createElement('style'); st.id = 'poPrSt'; st.textContent = '@media print{#poSheet{width:' + Math.round(1005 / z) + 'px!important;zoom:' + z.toFixed(3) + '}' + (one ? 'body,#app,#content,#page{max-height:182mm!important;overflow:hidden!important}' : '') + '}'; document.head.appendChild(st); }, true);   // one page: Chrome would add a blank page after a zoomed block
+  addEventListener('afterprint', () => { const s = $('poSheet'); if (!document.body.classList.contains('poPr')) return; document.body.classList.remove('poPr'); delete document.body.dataset.printOrient; if (s) { s.removeAttribute('data-official'); s.classList.remove('prt'); } const st = $('poPrSt'); if (st) st.remove(); });
 
   async function pgApprove() {
     const o = S.op, m = S.month, plan = planOf(o, m), ords = ordersOf(o, m).filter(x => x.status === 'active'), asc = ords.slice().sort((a, b) => (a.po_date || '') < (b.po_date || '') ? -1 : (a.po_date || '') > (b.po_date || '') ? 1 : a.id - b.id);
@@ -137,18 +171,18 @@
       + (miss.length ? '<div class="ins r" style="margin:8px 0"><b>Not uploaded for ' + esc(opN(o)) + ': ' + esc(miss.join(', ')) + '.</b> Upload under Plans, Stock &amp; Sales.</div>' : '')
       + (lf && !lf.full_period ? '<div class="ins r" style="margin:8px 0"><b>The sales file does not cover 2 full months</b> (only ' + dmy(lf.from_date) + ' to ' + dmy(lf.to_date) + '), so the buffer is lower than it should be.</div>' : '')
       + (gap ? '<div class="hint" style="color:#8a5a00">' + gap + ' item' + (gap > 1 ? 's are' : ' is') + ' not in the stock file and counted as 0: check the physical stock.</div>' : '')
-      + (po ? '<div class="grid">' + tile('', rows.length, 'Items &middot; ' + money(sv(rows)) + ' before VAT') + tile(n('ok') ? 'g' : '', n('ok'), 'OK to order') + tile(n('plan') ? 'a' : '', n('plan'), 'With plan, above the buffer') + tile(n('over') ? 'r' : 'g', n('over'), 'Over demand plan') + tile(n('none') ? 'r' : 'g', n('none'), 'Not in plan') + (n('ask') ? tile('a', n('ask'), 'Case size missing') : '')
+      + (po ? '<div class="grid">' + tile('', rows.length, 'Items &middot; ' + money(sv(rows)) + ' before VAT') + tile(n('ok') ? 'g' : '', n('ok'), 'Inside the buffer') + tile(n('plan') ? 'a' : '', n('plan'), 'With plan, above the buffer') + tile(n('over') ? 'r' : 'g', n('over'), 'Over demand plan and buffer') + tile(n('none') ? 'r' : 'g', n('none'), 'Not in plan') + (n('ask') ? tile('a', n('ask'), 'Case size missing') : '')
         + tile(rows.some(r => !r.d) ? 'a' : 'g', rows.filter(r => r.d).length + ' of ' + rows.length, 'Decided &middot; OK ' + dn('ok').length + ', Reject ' + dn('reject').length + ', Special ' + dn('special').length) + tile('', money(sv(dn('ok')) + sv(dn('special'))), 'Approved value before VAT') + '</div>'
-        + '<div class="wrap"><table class="po-ap" style="min-width:960px"><thead><tr><th>Code</th><th>Item</th><th class="n" title="Stock in the location now, without expired and short expiry stock">Current Stock</th><th class="n" title="40% of the sales of the last 2 months">Buffer Stock</th><th class="n">Current PO Request</th><th>Status for Approve</th><th>Decision</th></tr></thead><tbody id="poB"></tbody></table></div>'
-        + '<div class="hint"><b>Current Stock</b> = stock in the location (expired / short expiry not counted). <b>Buffer Stock</b> = 40% of the sales of the last 2 months. <b>OK to order</b> = in the plan and inside the buffer. <b>With plan</b> = in the plan, but above the buffer. A decided item keeps the figures of the time of the decision.' + (full ? '' : ' Decisions need Full access.') + '</div>'
-        : '<div class="card hint">No purchase order for ' + esc(opN(o)) + ', ' + esc(mName(m)) + '. Upload it under Purchase Orders.</div>') + '<div class="err" id="poErr"></div>';
+        + sheet(po)        : '<div class="card hint">No purchase order for ' + esc(opN(o)) + ', ' + esc(mName(m)) + '. Upload it under Purchase Orders.</div>') + '<div class="err" id="poErr"></div>';
     pickerOn(() => { S.po = 0; run('items', pgApprove); }); if ($('poPo')) $('poPo').onchange = e => { S.po = Number(e.target.value); run('items', pgApprove); };
     const sm = t => t ? '<div class="po-sm">' + t + '</div>' : '', decT = d => d ? (DEC.find(v => v[0] === d.decision) || [])[1] + (d.ref ? ': ' + d.ref : '') : '';
-    $('poCsv').onclick = () => csv('PO Approval ' + opN(o) + ' ' + (po ? po.po_no : m), [['Code', 'Item', 'Current Stock', 'Buffer Stock', 'Current PO Request', 'Status for Approve', 'Decision', 'Confirmation email / file no', 'Reason', 'Sale in the period', 'Demand plan (pcs)', 'Ordered before', 'Cases', 'Amount', 'Decided by', 'Decided on']].concat(rows.map(r => [r.code, r.item, r.stock, r.buf, r.qty, ST[r.st][0], r.d ? decT({decision: r.d.decision}) : '', r.d ? r.d.ref : '', r.why, r.sale, r.plan, r.prior, r.x.cases, r.value.toFixed(2), r.d ? r.d.by_name : '', r.d ? dmy(r.d.updated_at) : ''])));
+    $('poCsv').onclick = () => csv('PO Approval ' + opN(o) + ' ' + (po ? po.po_no : m), [['Item', 'Description', 'Master Carton', 'Type Of MC', 'UOM', 'Quantity', 'Rate', 'Amount', 'Current Stock', 'Buffer Stock', 'Status for Approve', 'Decision', 'Confirmation email / file no', 'Reason', 'Sale in the period', 'Demand plan (pcs)', 'Ordered before', 'Decided by', 'Decided on']].concat(rows.map(r => [r.code, r.item, r.x.cases, r.x.case_type, r.x.uom, r.qty, r.x.rate, r.value.toFixed(2), r.stock, r.buf, ST[r.st][0], r.d ? decT({decision: r.d.decision}) : '', r.d ? r.d.ref : '', r.why, r.sale, r.plan, r.prior, r.d ? r.d.by_name : '', r.d ? dmy(r.d.updated_at) : ''])));
     if (!po) return;
     $('poB').innerHTML = rows.map((r, i) => { const d = r.d;
-      return '<tr><td>' + esc(r.code) + '</td><td><b>' + esc(r.item) + '</b></td><td class="n">' + (r.stock == null ? '?' : q(r.stock)) + sm(r.stock != null && !r.stockIn ? 'not in the stock file' : r.short ? 'short exp. / expired ' + q(r.short) : '') + '</td><td class="n">' + (r.buf == null ? '?' : q(r.buf)) + sm(r.sale == null ? '' : 'sale ' + q(r.sale)) + '</td><td class="n"><b>' + q(r.qty) + '</b>' + sm(q(r.x.cases) + ' cases') + '</td><td><span class="po-st ' + ST[r.st][1] + '">' + ST[r.st][0] + '</span>' + sm(esc(r.why)) + (r.st === 'ask' && edit && r.p && r.p.fg ? '<input class="po-pack" type="number" min="1" data-pack="' + esc(codeKey(r.p.fg)) + '" placeholder="pcs">' : '') + '</td><td>'
+      return '<tr><td>' + esc(r.code) + '</td><td>' + esc(r.item) + '</td><td class="n">' + money(r.x.cases) + '</td><td>' + esc(r.x.case_type || '') + '</td><td>' + esc(r.x.uom || '') + '</td><td class="n"><b>' + q(r.qty) + '</b></td><td class="n">' + (r.x.rate == null ? '' : Number(r.x.rate).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 5})) + '</td><td class="n">' + money(r.value) + '</td><td class="n ap1">' + (r.stock == null ? '?' : q(r.stock)) + sm(r.stock != null && !r.stockIn ? 'not in the stock file' : r.short ? 'short exp. / expired ' + q(r.short) : '') + '</td><td class="n">' + (r.buf == null ? '?' : q(r.buf)) + sm(r.sale == null ? '' : 'sale ' + q(r.sale)) + '</td><td><span class="po-st ' + ST[r.st][1] + '">' + ST[r.st][0] + '</span>' + sm(esc(r.why).replace(/^over plan by [\d,.]+/, '<b style="color:#b42318">$&</b>')) + (r.st === 'ask' && edit && r.p && r.p.fg ? '<input class="po-pack" type="number" min="1" data-pack="' + esc(codeKey(r.p.fg)) + '" placeholder="pcs">' : '') + '</td><td>'
         + (full ? '<span class="po-dec"><select data-dd="' + i + '"><option value="">Not decided</option>' + DEC.map(v => '<option value="' + v[0] + '"' + (d && d.decision === v[0] ? ' selected' : '') + '>' + v[1] + '</option>').join('') + '</select><input data-dr="' + i + '" placeholder="Confirmation email or file no" value="' + esc(d && d.ref || '') + '"' + (d && d.decision === 'special' ? '' : ' hidden') + '></span><span class="po-p">' + esc(decT(d)) + '</span>' : d ? '<b>' + esc(decT(d)) + '</b>' : '<span class="po-no">Not decided</span>') + sm(d ? esc(d.by_name || '') + ' ' + dmy(d.updated_at) : '') + '</td></tr>'; }).join('');
+    $('poNt').innerHTML = '<b>Approval check</b> (Iceman IMS): ' + (sf ? 'stock as of ' + dmy(sf.to_date) : 'stock not uploaded') + (lf ? ', sales ' + dmy(lf.from_date) + ' to ' + dmy(lf.to_date) + (lf.full_period ? '' : ' (less than 2 months, so the buffer is low)') : ', sales not uploaded') + (plan ? ', demand plan ' + esc(mName(m)) + ' version ' + plan.version : ', no demand plan') + '. Decisions: OK ' + dn('ok').length + ', Reject ' + dn('reject').length + ', Special ' + dn('special').length + ', not decided ' + rows.filter(r => !r.d).length + '. Approved value before VAT ' + money(sv(dn('ok')) + sv(dn('special'))) + (po.kind === 'extra' ? '. Special order PO, approved by ' + esc(po.approved_by || '') : '') + (po.note ? '. Note: ' + esc(po.note) : '')
+      + '.<br>Quantities in pieces. Current Stock = stock in the location (expired / short expiry not counted). Buffer Stock = 40% of the sales of the last 2 months. Inside the buffer = in the plan, and the stock with this PO stays inside the buffer; anything over the plan is shown next to it. Over demand plan = above both the plan and the buffer. With plan = within the plan, but above the buffer. A decided item keeps the figures of the time of the decision.' + (full ? '' : ' Decisions need Full access.');
     const save = async (i, v, ref) => { const r = rows[i], s = {}; ['stock', 'stockIn', 'short', 'sale', 'buf', 'plan', 'planTxt', 'prior', 'pack', 'room', 'st', 'why'].forEach(k => s[k] = r[k]); s.stock_as_of = sf && sf.to_date; s.sales_to = lf && lf.to_date; s.plan_version = plan && plan.version;
       $('poErr').textContent = ''; try { await rpc('po_put_decision', {p_order: po.id, p_row: r.x.row_no, p_decision: v || null, p_ref: ref || '', p_snap: s}); const y = scrollY; await pgApprove(); scrollTo(0, y); } catch (e) { if ($('poErr')) $('poErr').textContent = e.message; } };
     $('poB').onchange = async e => { const s = e.target.closest('[data-dd]'), t = e.target.closest('[data-dr]'), k = e.target.closest('[data-pack]');
@@ -277,14 +311,14 @@
   async function readPo(file) {
     const doc = await pdfjsLib.getDocument({data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false}).promise, L = [], P = {lines: [], file_name: file.name}; let all = '';
     for (let p = 1; p <= doc.numPages; p++) {
-      const it = (await (await doc.getPage(p)).getTextContent()).items.filter(x => x.str.trim()).map(x => ({t: x.str.trim(), x: x.transform[4], y: x.transform[5]})).sort((a, b) => b.y - a.y || a.x - b.x);
+      const it = (await (await doc.getPage(p)).getTextContent()).items.filter(x => x.str.trim()).map(x => ({t: x.str.trim(), x: x.transform[4], y: x.transform[5], w: x.width || 0})).sort((a, b) => b.y - a.y || a.x - b.x);
       let r = null; it.forEach(i => { if (!r || Math.abs(r.y - i.y) > 4) { r = {y: i.y, p, i: []}; L.push(r); } r.i.push(i); });
     }
     L.forEach(r => { r.i.sort((a, b) => a.x - b.x); r.t = r.i.map(i => i.t).join(' ').replace(/\s+/g, ' '); }); all = L.map(r => r.t).join('\n');
     const RE = /^(\S+) (.+?) ([\d,]+(?:\.\d+)?) ([A-Za-z]+) (?:([A-Za-z]+) )?([\d,]+(?:\.\d+)?) ([\d,]+(?:\.\d+)?) ([\d,]+\.\d{2})$/;
     let last = null;
     L.forEach(r => { const m = RE.exec(r.t);
-      if (m && /\d/.test(m[1])) { last = {row_no: P.lines.length + 1, code: m[1], description: m[2], cases: num(m[3]), case_type: m[4], qty: num(m[6]), rate: num(m[7]), amount: num(m[8])}; P.lines.push(last); last._x = (r.i[1] || r.i[0]).x; last._y = r.y; last._p = r.p; return; }
+      if (m && /\d/.test(m[1])) { last = {row_no: P.lines.length + 1, code: m[1], description: m[2], cases: num(m[3]), case_type: m[4], uom: m[5] || '', qty: num(m[6]), rate: num(m[7]), amount: num(m[8])}; P.lines.push(last); last._x = (r.i[1] || r.i[0]).x; last._y = r.y; last._p = r.p; return; }
       if (last && last._p === r.p && last._y - r.y < 16 && r.i.every(i => i.x >= last._x - 3 && i.x < last._x + 170) && !/^(sub total|memo|supplier)/i.test(r.t)) { last.description += ' ' + r.t; last._y = r.y; } else last = null; });
     P.lines.forEach(l => { delete l._x; delete l._y; delete l._p; });
     const D = lab => { for (const r of L) { const k = r.i.findIndex(i => i.t.replace(/[\s:]+$/, '') === lab); if (k >= 0) { const m = /(\d\d)\/(\d\d)\/(\d{4})/.exec(r.i.slice(k + 1).map(i => i.t).join(' ')); if (m) return m[3] + '-' + m[2] + '-' + m[1]; } } return null; };
@@ -292,6 +326,12 @@
     P.po_no = ((/\bPO[A-Z]*-\d+\b/.exec(all)) || [''])[0]; P.po_date = D('Date'); P.due_date = D('Due Date');
     P.sub_total = A(/Sub Total[ :]*([\d,]+\.\d{2})/i); P.vat = A(/VAT[^\n]*? ([\d,]+\.\d{2})/i); P.total = A(/(?<!Sub )\bTotal[ :]*([\d,]+\.\d{2})$/m);
     P.location = ((/\bCBL (?:COLOMBO|KANDY|GALLE)\b/i.exec(all)) || [''])[0]; P.supplier = ((/(CBL Foods[^\n]*?(?:Ltd|Limited))/i.exec(all)) || [''])[0];
+    const clean = i => i.t.replace(/[\s:]+$/, ''), LAB = ['Supplier', 'Terms of Delivery', 'Date', 'P.O Number', 'Terms', 'Due Date', 'Other Reference (s)', 'Contact Number', 'Ship Via', 'Location', 'Memo', 'Supplier Message', 'Sub Total', 'Net Amount', 'Total'];
+    // the text to the right of a label, up to the next label
+    const V = lab => { for (const r of L) { const k = r.i.findIndex(i => clean(i) === lab); if (k < 0) continue; const o = []; for (const i of r.i.slice(k + 1)) { if (LAB.includes(clean(i)) || /^VAT\b/.test(i.t)) break; if (clean(i)) o.push(i.t.replace(/^[\s:]+/, '')); } return o.join(' ').trim(); } return ''; };
+    const t0 = L.findIndex(r => r.p === 1 && r.i.some(i => /^purchase order$/i.test(i.t))), top = t0 > 0 ? L.slice(0, t0).map(r => r.t) : [], lo = L.find(r => r.i.some(i => clean(i) === 'Location')), mid = i => i.x + i.w / 2;
+    const G = lab => { for (const r of L.slice().reverse()) { const a = r.i.find(i => clean(i) === lab); if (!a) continue; const c = [].concat(...L.filter(y => y.p === r.p && y.y > r.y && y.y - r.y < 40).map(y => y.i)).filter(i => Math.abs(mid(i) - mid(a)) < 60 && /[A-Za-z]/.test(i.t)); return c.length ? c[c.length - 1].t : ''; } return ''; };
+    P.doc = {company: top[0] || '', address: top.slice(1), terms: V('Terms'), other_ref: V('Other Reference (s)'), contact: V('Contact Number'), ship_via: V('Ship Via'), delivery: lo && clean(lo.i[0]) !== 'Location' ? lo.i.slice(0, lo.i.findIndex(i => clean(i) === 'Location')).map(i => i.t).join(' ') : '', memo: V('Memo'), message: V('Supplier Message'), net: num(V('Net Amount')) || null, prepared: G('Prepared By'), approved: G('Approved By'), authorised: G('Authorised Signature')};
     const s = P.lines.reduce((a, l) => a + l.amount, 0); P.sum = s; P.stop = []; P.warn = [];
     if (!P.lines.length) P.stop.push('No items could be read. Use the PDF printed from C40, not a scan or photo.');
     if (!P.po_no) P.stop.push('PO number not found.');
@@ -343,7 +383,7 @@
       if (P.kind === 'extra' && !P.by) { $('poErr').textContent = P.po_no + ': type who approved this special order'; return; }
       const ex = S.orders.find(y => y.po_no === P.po_no); if (ex && !confirm('Replace the saved ' + P.po_no + ' with this file? Its decisions are cleared.')) return;
       x.disabled = true; $('poErr').textContent = '';
-      try { await rpc('po_put_order', {p_operation: P.op, p_month: P.month + '-01', p_head: {po_no: P.po_no, po_date: P.po_date, due_date: P.due_date, supplier: P.supplier, location: P.location, sub_total: P.sub_total, vat: P.vat, total: P.total, file_name: P.file_name, note: P.note || '', kind: P.kind || 'plan', approved_by: P.kind === 'extra' ? P.by : ''}, p_lines: P.lines, p_replace: !!ex});
+      try { await rpc('po_put_order', {p_operation: P.op, p_month: P.month + '-01', p_head: {po_no: P.po_no, po_date: P.po_date, due_date: P.due_date, supplier: P.supplier, location: P.location, sub_total: P.sub_total, vat: P.vat, total: P.total, file_name: P.file_name, note: P.note || '', kind: P.kind || 'plan', approved_by: P.kind === 'extra' ? P.by : '', doc: P.doc}, p_lines: P.lines, p_replace: !!ex});
         P.saved = true; S.op = P.op; S.month = P.month; S.po = 0; await load(true); if (here('dash')) await pgOrders(); if (UP.every(y => y.saved || y.stop.length)) UP = UP.filter(y => !y.saved); }
       catch (e) { x.disabled = false; if ($('poErr')) $('poErr').textContent = e.message; } });
   }
