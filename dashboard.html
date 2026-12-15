@@ -297,7 +297,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <button onclick="toggleTheme()">Light / Dark</button>
   <button onclick="load()">Refresh</button>
   <button onclick="window.print()">Print / PDF</button>
-  <button class="xlb" onclick="downloadXlsx()" title="Download the report as an Excel file (.xlsx) with the same colours and layout as the screen">⬇ Excel (with design)</button>
+  <button class="xlb" id="dsXl" onclick="designXlsx()" title="All Operation Total and Operation details: every customer with its open invoices, Comment 1, Comment 2 …, one sheet per operation. Other reports: the report as on the screen">⬇ Excel (with design)</button>
   <button class="xlb" id="cmXl" onclick="commentsXlsx()" title="RTN cheques and Outstanding by outlet, with and without comments; every comment in its own column">⬇ Excel with comments</button>
   <button onclick="downloadCsv()" title="Download the report's tables as a CSV file: plain data, no colours or layout">⬇ CSV (data only)</button>
   <button class="pri" onclick="present(true)">▶ Present</button>
@@ -1974,16 +1974,22 @@ function xlZip(files) {   // files: [[name, string]] -> Uint8Array zip (stored, 
   const crc = d => { let c = 0xFFFFFFFF; for (let i = 0; i < d.length; i++) c = T[(c ^ d[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
   const parts = [], cen = []; let off = 0;
   const h = (n, a) => { const b = new Uint8Array(n); const v = new DataView(b.buffer); let p = 0; a.forEach(([s, x]) => { s === 2 ? v.setUint16(p, x, true) : v.setUint32(p, x, true); p += s; }); return b; };
-  files.forEach(([name, str]) => {
-    const nm = enc.encode(name), d = enc.encode(str), c = crc(d);
-    const lh = h(30, [[4, 0x04034b50], [2, 20], [2, 0x0800], [2, 0], [2, 0], [2, 0x21], [4, c], [4, d.length], [4, d.length], [2, nm.length], [2, 0]]);
+  files.forEach(([name, str, z]) => {   // z = {raw, d}: the same data already deflated
+    const nm = enc.encode(name), raw = z ? z.raw : enc.encode(str), d = z ? z.d : raw, c = crc(raw), me = z ? 8 : 0;
+    const lh = h(30, [[4, 0x04034b50], [2, 20], [2, 0x0800], [2, me], [2, 0], [2, 0x21], [4, c], [4, d.length], [4, raw.length], [2, nm.length], [2, 0]]);
     parts.push(lh, nm, d);
-    cen.push(h(46, [[4, 0x02014b50], [2, 20], [2, 20], [2, 0x0800], [2, 0], [2, 0], [2, 0x21], [4, c], [4, d.length], [4, d.length], [2, nm.length], [2, 0], [2, 0], [2, 0], [2, 0], [4, 0], [4, off]]), nm);
+    cen.push(h(46, [[4, 0x02014b50], [2, 20], [2, 20], [2, 0x0800], [2, me], [2, 0], [2, 0x21], [4, c], [4, d.length], [4, raw.length], [2, nm.length], [2, 0], [2, 0], [2, 0], [2, 0], [4, 0], [4, off]]), nm);
     off += lh.length + nm.length + d.length;
   });
   const cl = cen.reduce((a, b) => a + b.length, 0);
   const all = [...parts, ...cen, h(22, [[4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length], [4, cl], [4, off], [2, 0]])];
   const out = new Uint8Array(all.reduce((a, b) => a + b.length, 0)); let p = 0; all.forEach(b => { out.set(b, p); p += b.length; }); return out;
+}
+async function xlZipD(files) {   // as xlZip, compressed (the invoice file has over 30,000 rows); stored when the browser cannot compress
+  if (typeof CompressionStream === 'undefined') return xlZip(files);
+  const enc = new TextEncoder();
+  return xlZip(await Promise.all(files.map(async ([n, s]) => { const raw = enc.encode(s);
+    return [n, s, {raw, d: new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer())}]; })));
 }
 function downloadXlsx() {
   const root = document.documentElement, theme = root.getAttribute('data-theme');
@@ -2130,20 +2136,23 @@ async function commentsXlsx() {
   try { await cmBuild(d); } catch (e) { alert('The comments file could not be made: ' + e.message); }
   b.disabled = false; b.textContent = was;
 }
-async function cmBuild(d) {
+function cmScope() {
   let sc = 'ALL';   // ALL, C:<company> or K:<company>|<class>
   if (curReport === 'rtn') sc = RO ? 'K:' + RO : $('rtOp').value || 'ALL';
   else if (curReport === 'o60' && O6K) sc = 'K:' + O6K;
   else if (DR && (curReport === 'total' || curReport === 'lw')) sc = 'K:' + DR.rk;
+  return sc;
+}
+async function cmLoad(d, sc) {   // open invoices and cheques of the scope, with their comments
   const i = sc.indexOf('|'), co = sc === 'ALL' ? '' : sc.slice(2, 5), cl = i > 0 ? sc.slice(i + 1) : '', q = encodeURIComponent;
   const fl = (co ? '&company=eq.' + q(co) : '') + (cl ? '&class=eq.' + q(cl) : ''), fc = (co ? '&company=eq.' + q(co) : '') + (cl ? '&cls=eq.' + q(cl) : '');
   let [L, C, M] = await Promise.all([
-    apiPages(`/rest/v1/c40_b2011?report_date=eq.${d}${fl}&remaining=gt.0&txn_type=not.ilike.journal*&select=company,class,customer,txn_type,ref_no,txn_date,days,amount,remaining&order=company,class,customer,txn_date,ref_no,txn_type,remaining,amount,days`),
+    apiPages(`/rest/v1/c40_b2011?report_date=eq.${d}${fl}&remaining=gt.0&txn_type=not.ilike.journal*&select=company,class,customer,txn_type,ref_no,txn_date,due_date,days,amount,remaining&order=company,class,customer,txn_date,ref_no,txn_type,remaining,amount,days`),
     apiAll(`/rest/v1/c40_invoice_comments?select=id,company,cls,customer,ref_no,comment,by_name,at,deadline,deadline_set${fc}&order=at.desc,id.desc`),
     cl && !/^MODERN TRADE/.test(cl) ? [] : apiAll('/rest/v1/c40_mt_channel?select=company,customer,channel&order=company,customer')]);
   const mcc = $('oMcc').checked, nc = $('oNoCg').checked;
   L = L.filter(r => (mcc || !/^MCC\b/i.test(r.class || '')) && (!nc || !CGRX.test(r.customer || '')));
-  if (!L.length) { alert('There are no open invoices or cheques for this selection.'); return; }
+  if (!L.length) { alert('There are no open invoices or cheques for this selection.'); return null; }
   const ch = new Map(M.map(m => [m.company + '|' + m.customer, m.channel]));
   const opOf = r => { if (!/^MODERN TRADE/.test(r.class || '')) return r.class || 'No class';   // Modern Trade: MMT and Horeca apart
     const u = String(r.customer || '').toUpperCase(), c = ch.get(r.company + '|' + r.customer) || (CM_MMT.test(u) ? 'MMT' : CM_HOR.test(u) ? 'HORECA' : 'MMT');
@@ -2153,6 +2162,11 @@ async function cmBuild(d) {
   const dlOf = a => { const x = a.find(c => c.deadline_set); return x && x.deadline ? String(x.deadline) : ''; };
   const txt = (c, ref) => `${fmtT(c.at).slice(0, 10)} · ${c.by_name || ''}${ref ? ' · ' + ref : ''}: ${c.comment}`;
   const cmp = (a, b) => String(a).localeCompare(String(b), 'en');
+  return {L, opOf, cmOf, dlOf, txt, cmp, co, cl, mcc, nc};
+}
+async function cmBuild(d) {
+  const sc = cmScope(), D = await cmLoad(d, sc); if (!D) return;
+  const {L, opOf, cmOf, dlOf, txt, cmp, co, cl, mcc, nc} = D;
   const O = new Map(), op = n => { if (!O.has(n)) O.set(n, {n, q: 0, qc: 0, qr: 0, qn: 0, o: 0, oc: 0, t: 0, tn: 0}); return O.get(n); };
   // RTN cheques
   const rt = L.filter(r => r.txn_type === 'Returned Cheque').map(r => ({r, op: opOf(r), cm: cmOf(r)}))
@@ -2180,7 +2194,7 @@ async function cmBuild(d) {
   const name = sc === 'ALL' ? (ACC.all ? 'All operations' : 'My operations') : cl || co + ' all classes';
   const sub = `${name} · C40 B2011 as at ${fmtD(d)} · downloaded ${new Date().toLocaleString('en-GB')}${nc ? ' · without Cargills' : ''}${mcc ? '' : ' · MCC Colombo not included'}`;
   const cH = n => [...Array(n)].map((_, j) => 'Comment ' + (j + 1) + (j ? '' : ' (latest)'));
-  cmXlsx([
+  await cmXlsx([
     {name: 'Summary', title: 'Comments summary', sub, freeze: 1, head: ['Operation', 'RTN cheques', 'RTN with comment', 'RTN without comment', 'RTN outstanding (Rs)', 'RTN without comment (Rs)', 'Outlets', 'Outlets with comment', 'Outlets without comment', 'Outstanding (Rs)', 'Outlets without comment (Rs)'],
       w: [34, 11, 12, 13, 17, 17, 10, 12, 13, 18, 19], rows: S.map(sr), total: sr(T),
       notes: ['An outlet counts as commented when at least one of its open invoices or cheques has a comment. Comments on bills that are already settled are not listed.',
@@ -2191,33 +2205,79 @@ async function cmBuild(d) {
       w: [28, 40, 16, 14, 14, 14, 14, 14, 14, 14, 9, 14, 11, 12, ...Array(otMax).fill(46)], rows: otRows, filter: 1}
   ], ('Outstanding and RTN comments ' + name + ' ' + d + (nc ? ' without Cargills' : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.xlsx');
 }
-// plain data workbook: cells = text, {m} money, {i} whole number, {d} date, {ok} Commented / No comment, {w} wrapped text
-function cmXlsx(sheets, file) {
+// ---------- Excel (with design) of All Operation Total and Operation details (v8.7, Oshan 2026-12-15) ----------
+// One sheet per operation: each customer with an outstanding (blue row: number of open invoices, total), its open invoices under it,
+// and every comment of the invoice in its own column (Comment 1 = latest). First sheet = summary. In Operation details the age band
+// filter, the comment filter and the search on the screen apply. Every other report keeps the file that looks like the screen.
+async function designXlsx() {
+  if (!(curReport === 'total' || (DR && curReport === 'lw'))) { downloadXlsx(); return; }
+  const b = $('dsXl'), d = $('dsel').value; if (!d || b.disabled) return;
+  const was = b.textContent; b.disabled = true; b.textContent = 'Preparing…';
+  try { await cuBuild(d); } catch (e) { alert('The Excel file could not be made: ' + e.message); }
+  b.disabled = false; b.textContent = was;
+}
+async function cuBuild(d) {
+  const sc = cmScope(), one = !!DR, fb = one ? new Set(DRB) : new Set(), fl = one && fb.size ? drbLabel() : '', fc = one ? DRCF : '', fq = one ? DRQ.trim().toUpperCase() : '';
+  const D = await cmLoad(d, sc); if (!D) return;
+  const {L, opOf, cmOf, txt, cmp, co, cl, mcc, nc} = D, num = v => Number(v || 0);
+  const O = new Map();   // operation -> customer -> {l: invoices}
+  L.forEach(r => { if (fb.size && !fb.has(drBand(r.days))) return; const o = opOf(r), c = r.customer || '(no name)';
+    if (!O.has(o)) O.set(o, new Map()); const m = O.get(o); if (!m.has(c)) m.set(c, {cu: c, l: [], t: 0, a: 0, old: 0, cm: 0, ci: 0}); const g = m.get(c), seen = new Set(), cm = cmOf(r).filter(x => { const k = (x.by_name || '') + '|' + x.comment.trim() + '|' + fmtT(x.at).slice(0, 10); return !seen.has(k) && seen.add(k); });   // the same text saved twice by one person on one day = one comment
+    g.l.push({r, cm}); g.t += num(r.remaining); g.a += num(r.amount); g.old = Math.max(g.old, num(r.days)); g.cm += cm.length; if (cm.length) g.ci++; });
+  const ops = [...O.entries()].map(([n, m]) => { const C = [...m.values()].filter(g => (!fq || g.cu.toUpperCase().includes(fq)) && (!fc || (g.cm > 0) === (fc === 'yes'))).sort((a, b) => b.t - a.t || cmp(a.cu, b.cu));
+    const S = k => C.reduce((a, g) => a + (typeof k === 'function' ? k(g) : g[k]), 0);
+    return {n, C, t: S('t'), a: S('a'), q: S(g => g.l.length), ci: S('ci'), cc: S(g => g.cm ? 1 : 0), tc: S(g => g.l.reduce((a, x) => a + (x.cm.length ? num(x.r.remaining) : 0), 0))}; })
+    .filter(o => o.C.length).sort((a, b) => cmp(a.n, b.n));
+  if (!ops.length) { alert('There are no customers for this selection.'); return; }
+  const used = new Set(['summary']), sheetName = n => { const s = n.replace(/[\[\]:*?\/\\']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || 'Operation'; let x = s, i = 2; while (used.has(x.toLowerCase())) x = s.slice(0, 28) + ' ' + i++; used.add(x.toLowerCase()); return x; };
+  const name = sc === 'ALL' ? (ACC.all ? 'All operations' : 'My operations') : cl || co + ' all classes', flt = [fl ? fl + ' days only' : '', fc === 'yes' ? 'customers with comments' : fc ? 'customers without comments' : '', fq ? 'search "' + DRQ.trim() + '"' : ''].filter(Boolean).join(', ');
+  const sub = `Open invoices as at ${fmtD(d)} (C40 B2011) · downloaded ${new Date().toLocaleString('en-GB')}${nc ? ' · without Cargills' : ''}${mcc || one ? '' : ' · MCC Colombo not included'}${flt ? ' · filter: ' + flt : ''}`;
+  const bn = k => BANDS.find(x => x[0] === k)[1];
+  const sheets = ops.map(o => { const mx = Math.max(2, ...o.C.map(g => Math.max(...g.l.map(x => x.cm.length)))), bl = [...Array(mx - 1)].fill(''), rows = [];
+    o.C.forEach((g, i) => {
+      rows.push({t: 1, a: [{i: i + 1}, g.cu, {i: g.l.length}, '', '', '', '', {i: g.old}, '', {m: g.a}, {m: g.a - g.t}, {m: g.t}, g.cm ? g.cm + (g.cm === 1 ? ' comment' : ' comments') + ' on ' + g.ci + (g.ci === 1 ? ' invoice' : ' invoices') : '', ...bl]});
+      g.l.sort((x, y) => num(y.r.days) - num(x.r.days) || cmp(x.r.ref_no, y.r.ref_no)).forEach(x => { const r = x.r;
+        rows.push({lv: 1, a: ['', {g: g.cu}, '', r.ref_no, r.txn_type, {d: r.txn_date}, {d: r.due_date}, {i: num(r.days)}, bn(drBand(r.days)), {m: r.amount}, {m: num(r.amount) - num(r.remaining)}, {m: r.remaining}, ...[...Array(mx)].map((_, j) => ({w: x.cm[j] ? txt(x.cm[j]) : ''}))]}); }); });
+    return {name: sheetName(o.n), title: o.n + ' · Customers and open invoices', sub, freeze: 2, filter: 1, rows,
+      head: ['#', 'Customer', 'Open Invoices', 'Ref No', 'Type', 'Invoice Date', 'Due Date', 'Days', 'Age Band', 'Amount (Rs)', 'Paid / Credited (Rs)', 'Outstanding (Rs)', ...[...Array(mx)].map((_, j) => 'Comment ' + (j + 1) + (j ? '' : ' (latest)'))],
+      w: [6, 42, 10, 23, 17, 12, 12, 8, 11, 16, 16, 16, ...Array(mx).fill(46)],
+      total: {t: 2, a: ['', `Total · ${o.C.length} customers`, {i: o.q}, '', '', '', '', '', '', {m: o.a}, {m: o.a - o.t}, {m: o.t}, '', ...bl]}}; });
+  const T = k => ops.reduce((a, o) => a + o[k], 0), row = (n, c, q, t, cc, ci, tc) => [n, {i: c}, {i: q}, {m: t}, {i: cc}, {i: ci}, {m: tc}, {m: t - tc}];
+  await cmXlsx([{name: 'Summary', title: name + ' · Outstanding customers, open invoices and comments', sub, freeze: 1,
+    head: ['Operation', 'Customers', 'Open Invoices', 'Outstanding (Rs)', 'Customers with comments', 'Invoices with comments', 'Outstanding with comments (Rs)', 'Outstanding without comments (Rs)'], w: [36, 12, 12, 19, 14, 14, 21, 21],
+    rows: ops.map(o => row(o.n, o.C.length, o.q, o.t, o.cc, o.ci, o.tc)), total: {t: 2, a: row('Total', ops.reduce((a, o) => a + o.C.length, 0), T('q'), T('t'), T('cc'), T('ci'), T('tc'))},
+    notes: ['Each operation has its own sheet: blue row = customer (largest outstanding first), the rows under it = its open invoices and returned cheques (oldest first).',
+      'The 1 / 2 buttons at the left of a sheet show the customers only / the customers with their invoices. Comment 1 = the latest comment.',
+      'Outstanding = open invoices and returned cheques (journals left out), before unapplied receipts and credit notes.']}, ...sheets],
+    ('Outstanding customers and invoices ' + name + ' ' + d + (nc ? ' without Cargills' : '') + (fl ? ' ' + fl : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.xlsx');
+}
+// plain data workbook: rows = [cells] or {a: cells, t: 1 blue row / 2 navy total, lv: outline level}; cells = text, {m} money, {i} whole number, {d} date, {ok} Commented / No comment, {w} wrapped text
+async function cmXlsx(sheets, file) {
   const xe = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
   const col = n => { let s = ''; n++; while (n) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
   const F = (x, c) => `<font>${x.includes('b') ? '<b/>' : ''}<sz val="${x.replace('b', '')}"/><color rgb="FF${c}"/><name val="Calibri"/></font>`, P = c => `<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/><bgColor indexed="64"/></patternFill></fill>`;
-  // styles: 1 title 2 note 3 head 4 text 5 money 6 int 7 date 8 wrap 9 commented 10 no comment; total row: 11 text 12 money 13 int
+  // styles: 1 title 2 note 3 head 4 text 5 money 6 int 7 date 8 wrap 9 commented 10 no comment; total row: 11 text 12 money 13 int; navy total: 14 text 15 money 16 int; 17 repeated name
   const X = (nf, fo, fi, bo, h, wr) => `<xf numFmtId="${nf}" fontId="${fo}" fillId="${fi}" borderId="${bo}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="${h}" vertical="${wr === 2 ? 'top' : 'center'}"${wr ? ' wrapText="1"' : ''}/></xf>`;
   const xf = [X(0, 0, 0, 0, 'left'), X(0, 1, 0, 0, 'left'), X(0, 2, 0, 0, 'left'), X(0, 3, 2, 1, 'center', 1), X(0, 0, 0, 1, 'left', 2), X(164, 0, 0, 1, 'right', 2), X(3, 0, 0, 1, 'right', 2), X(165, 0, 0, 1, 'center', 2), X(0, 0, 0, 1, 'left', 2),
-    X(0, 4, 3, 1, 'center', 2), X(0, 5, 4, 1, 'center', 2), X(0, 6, 5, 1, 'left'), X(164, 6, 5, 1, 'right'), X(3, 6, 5, 1, 'right')];
+    X(0, 4, 3, 1, 'center', 2), X(0, 5, 4, 1, 'center', 2), X(0, 6, 5, 1, 'left'), X(164, 6, 5, 1, 'right'), X(3, 6, 5, 1, 'right'), X(0, 3, 2, 1, 'left'), X(164, 3, 2, 1, 'right'), X(3, 3, 2, 1, 'right'), X(0, 7, 0, 1, 'left', 2)];
   const ln = n => `<${n} style="thin"><color rgb="FFD3DAE3"/></${n}>`;
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0.00"/><numFmt numFmtId="165" formatCode="dd\\-mm\\-yyyy"/></numFmts>`
-    + `<fonts count="7">${F('10', '1B2733')}${F('b15', '0D3B66')}${F('9', '5A6B7D')}${F('b10', 'FFFFFF')}${F('b10', '1D6F42')}${F('b10', 'B3261E')}${F('b10', '0D3B66')}</fonts>`
+    + `<fonts count="8">${F('10', '1B2733')}${F('b15', '0D3B66')}${F('9', '5A6B7D')}${F('b10', 'FFFFFF')}${F('b10', '1D6F42')}${F('b10', 'B3261E')}${F('b10', '0D3B66')}${F('9', '8A97A5')}</fonts>`
     + `<fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${P('0D3B66')}${P('E3F3E8')}${P('FDE9E7')}${P('DCE8F5')}</fills>`
     + `<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${ln('left')}${ln('right')}${ln('top')}${ln('bottom')}<diagonal/></border></borders>`
     + `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xf.length}">${xf.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
   const str = (ref, s, t) => t === '' || t == null ? `<c r="${ref}" s="${s}"/>` : `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xe(t)}</t></is></c>`, num = (ref, s, v) => `<c r="${ref}" s="${s}"><v>${v}</v></c>`;
   const serial = x => { const [y, m, dd] = String(x).slice(0, 10).split('-').map(Number); return Math.round(Date.UTC(y, m - 1, dd) / 864e5) + 25569; };
-  const cell = (c, ref, t) => c === null || typeof c !== 'object' ? str(ref, t ? 11 : 4, c) : 'm' in c ? num(ref, t ? 12 : 5, Math.round(Number(c.m || 0) * 100) / 100) : 'i' in c ? num(ref, t ? 13 : 6, c.i)
+  const cell = (c, ref, t) => c === null || typeof c !== 'object' ? str(ref, t ? 8 + 3 * t : 4, c) : 'g' in c ? str(ref, 17, c.g) : 'm' in c ? num(ref, t ? 9 + 3 * t : 5, Math.round(Number(c.m || 0) * 100) / 100) : 'i' in c ? num(ref, t ? 10 + 3 * t : 6, c.i)
     : 'd' in c ? (c.d ? num(ref, 7, serial(c.d)) : str(ref, 7, '')) : 'ok' in c ? str(ref, c.ok ? 9 : 10, c.ok ? 'Commented' : 'No comment') : str(ref, 8, c.w);
   const body = s => { const n = s.head.length, e = 4 + s.rows.length; let r = 4;
     let sd = `<row r="1" ht="24" customHeight="1">${str('A1', 1, s.title)}</row><row r="2">${str('A2', 2, s.sub)}</row><row r="4" ht="46" customHeight="1">${s.head.map((h, c) => str(col(c) + 4, 3, h)).join('')}</row>`;
-    const row = (a, t) => { r++; let k = 1; a.forEach((c, j) => { const x = c && typeof c === 'object' ? c.w : c; if (x) k = Math.max(k, String(x).split('\n').reduce((z, p) => z + Math.max(1, Math.ceil(p.length * 1.15 / (s.w[j] - 1))), 0)); });
-      sd += `<row r="${r}"${k > 1 ? ` ht="${Math.min(400, k * 13.5 + 2)}" customHeight="1"` : ''}>${a.map((c, j) => cell(c, col(j) + r, t)).join('')}</row>`; };
+    const row = (x0, t0) => { const a = x0.a || x0, t = x0.t || t0; r++; let k = 1; a.forEach((c, j) => { const x = c && typeof c === 'object' ? c.w : c; if (x) k = Math.max(k, String(x).split('\n').reduce((z, p) => z + Math.max(1, Math.ceil(p.length * 1.15 / (s.w[j] - 1))), 0)); });
+      sd += `<row r="${r}"${k > 1 ? ` ht="${Math.min(400, k * 13.5 + 2)}" customHeight="1"` : ''}${x0.lv ? ` outlineLevel="${x0.lv}"` : ''}>${a.map((c, j) => cell(c, col(j) + r, t)).join('')}</row>`; };
     s.rows.forEach(a => row(a)); if (s.total) row(s.total, 1);
     (s.notes || []).forEach((t, j) => { r++; if (!j) r++; sd += `<row r="${r}">${str('A' + r, 2, t)}</row>`; });
-    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>`
-      + `<sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane xSplit="${s.freeze}" ySplit="4" topLeftCell="${col(s.freeze)}5" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>`
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><outlinePr summaryBelow="0"/><pageSetUpPr fitToPage="1"/></sheetPr>`
+      + `<sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane xSplit="${s.freeze}" ySplit="4" topLeftCell="${col(s.freeze)}5" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>${s.rows.some(x => x.lv) ? '<sheetFormatPr defaultRowHeight="15" outlineLevelRow="1"/>' : ''}`
       + `<cols>${s.w.map((w, j) => `<col min="${j + 1}" max="${j + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sd}</sheetData>` + (s.filter && s.rows.length ? `<autoFilter ref="A4:${col(n - 1)}${e}"/>` : '')
       + `<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`; };
   const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', K = 'application/vnd.openxmlformats-officedocument.spreadsheetml.', H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -2228,7 +2288,7 @@ function cmXlsx(sheets, file) {
     ['xl/workbook.xml', `${H}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${R}"><sheets>${sheets.map((s, j) => `<sheet name="${xe(s.name)}" sheetId="${j + 1}" r:id="rId${j + 1}"/>`).join('')}</sheets><definedNames>${filt}${names}</definedNames></workbook>`],
     ['xl/_rels/workbook.xml.rels', `${H}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s, j) => `<Relationship Id="rId${j + 1}" Type="${R}/worksheet" Target="worksheets/sheet${j + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
     ['xl/styles.xml', styles], ...sheets.map((s, j) => [`xl/worksheets/sheet${j + 1}.xml`, body(s)])];
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([xlZip(files)], {type: K + 'sheet'})); a.download = file;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([await xlZipD(files)], {type: K + 'sheet'})); a.download = file;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 function csvName() {
