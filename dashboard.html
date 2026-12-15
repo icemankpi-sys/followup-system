@@ -988,6 +988,8 @@ document.addEventListener('click', e => { if (curReport !== 'rtn' || !RO) return
 // C40 B2011 (Open Invoice) lines by the class summary rule: Remaining > 0, Journal lines left out, banded by Days
 // (C40 counts Days from the invoice date: <=0 Current, 1-30 ... >120 Over 120). Click a customer = its invoices.
 let DR = null, DRSORT = 'total', DRQ = '', DRL = [], DRN = 30;   // DRN = customers shown (top 30 first; Show more / Show all)   // DR = {rk, company, cls}; DRL = customers as shown (index = data-cu)
+let DRCF = '';   // v8.6 comment filter (Oshan 2026-12-15): '' = all customers, 'yes' = with comments (no top-30 limit), 'no' = no comment
+function drCmSet(k) { DRCF = k; DRE = null; DRT = ''; DRD = null; DRN = 30; render(); }
 let DRB = new Set();   // v7.34 age band filter (Oshan 2026-12-12): bands chosen, empty = all bands
 const DRBG = [['o30', 'Over 30', ['d31_60', 'd61_90', 'd91_120', 'over120']], ['o60', 'Over 60', ['d61_90', 'd91_120', 'over120']], ['o90', 'Over 90', ['d91_120', 'over120']]];
 const drbIs = a => DRB.size === a.length && a.every(k => DRB.has(k));
@@ -1006,7 +1008,7 @@ async function apiAll(path) {   // the database gives at most 1000 rows per requ
 }
 function openDrill(rk) {
   const i = rk.indexOf('|'); DR = {rk, company: rk.slice(0, i), cls: rk.slice(i + 1)};
-  DRX.clear(); DRB = new Set(); DRQ = ''; DRSORT = 'total'; DRN = 30; DRE = null; DRT = ''; DRD = null; loadDrill();
+  DRX.clear(); DRB = new Set(); DRCF = ''; DRQ = ''; DRSORT = 'total'; DRN = 30; DRE = null; DRT = ''; DRD = null; loadDrill();
 }
 // ---------- Invoice comments (v7.20, Oshan 2026-12-07: click any invoice and save a comment) ----------
 // Table c40_invoice_comments (Supabase/61): key company + customer + ref_no, so a comment stays with the invoice on later dates.
@@ -1069,6 +1071,7 @@ async function icSave() {
   if (!t && !set) { $('icMsg').textContent = 'Type something or choose a deadline first'; return; }
   if (dl && dl !== cur && dl < today) { $('icMsg').textContent = 'The deadline is before today'; return; }
   if (dl && +dl.slice(0, 4) > +today.slice(0, 4) + 2) { $('icMsg').textContent = 'Check the year of the deadline'; return; }
+  if (icSave.busy) return; icSave.busy = true;   // v8.6: a double click saved the comment twice
   $('icMsg').textContent = 'Saving…';
   const text = t || (dl ? 'Deadline: ' + fmtD(dl) : 'Deadline removed');
   const refs = all ? ROL.filter(r => r.customer === DRE.cu).map(r => r.ref_no || '') : [DRE.ref];
@@ -1077,6 +1080,7 @@ async function icSave() {
     L.forEach(x => { const k = icKey(x.company, x.customer, x.ref_no); if (!ICM.has(k)) ICM.set(k, []); ICM.get(k).unshift(x); }); DRT = ''; DRALL = false; render();
     const m = $('icMsg'); if (m) m.textContent = 'Saved ✓';
   } catch (e) { $('icMsg').textContent = 'Could not save: ' + (/row-level security/i.test(e.message) ? 'you have view only access to this operation' : e.message); }
+  finally { icSave.busy = false; }
 }
 async function icDel(id) {
   if (DRD !== id) { DRD = id; render(); return; }   // first click asks, second click deletes
@@ -1120,7 +1124,9 @@ function renderDrill() {
   const all = [...byC.entries()].map(([c, ls]) => agg(c, ls)), T = agg('Total', L), TA = bf ? agg('All', LA) : T, nAll = new Set(LA.map(r => r.customer || '(no name)')).size;
   const q = DRQ.trim().toUpperCase();
   const SK = {name: ['Customer', null], ...Object.fromEntries(BANDS.map(b => [b[0], [b[1]]])), total: [bf ? bl : 'Total'], n: ['Invoices'], old: ['Oldest (days)']};
-  DRL = all.filter(c => !q || c.name.toUpperCase().includes(q))
+  // comments on the customer's invoices shown here; the customer being commented stays in the list until its box is closed
+  all.forEach(c => c.cm = icCount(DR.company, c.name, c.lines)); const nCm = all.filter(c => c.cm > 0).length;
+  DRL = all.filter(c => (!q || c.name.toUpperCase().includes(q)) && (!DRCF || (c.cm > 0) === (DRCF === 'yes') || (DRE && DRE.cu === c.name)))
     .sort((a, b) => DRSORT === 'name' ? a.name.localeCompare(b.name) : (b[DRSORT] - a[DRSORT]) || (b.total - a.total));
   const S = DRL.length === all.length ? T : agg('Shown', DRL.flatMap(c => c.lines));
   const shade = (k, v) => !heat || v < 0.5 ? '' : k === 'over120' ? ' h3' : k === 'd91_120' ? ' h2' : k === 'd61_90' ? ' h1' : '';
@@ -1131,10 +1137,10 @@ function renderDrill() {
   const th = (k, label, extra) => `<th data-ds="${k}" class="${DRSORT === k ? 'on' : ''}" title="Click: sort by ${esc(label)}${k === 'name' ? '' : ' (largest first)'}"${extra || ''}>${label}${DRSORT === k ? ' ▼' : ''}</th>`;
   const NC = cols.length + 5;
   let body = '';
-  const VIS = q ? DRL : DRL.slice(0, DRN), cut = DRL.length - VIS.length;   // a search shows every match
+  const lim = !q && DRCF !== 'yes', VIS = lim ? DRL.slice(0, DRN) : DRL, cut = DRL.length - VIS.length;   // a search and "With comments" show every match
   VIS.forEach((c, i) => {
     const open = DRX.has(c.name), id = 'c|' + c.name;
-    body += `<tr data-cu="${i}"${open ? ' class="rx"' : ''}><td class="rk">${i + 1}</td><td class="cu"><span class="tw">${open ? '▼' : '▶'}</span>${esc(c.name)}${icBadge(icCount(DR.company, c.name, c.lines))}</td>` +
+    body += `<tr data-cu="${i}"${open ? ' class="rx"' : ''}><td class="rk">${i + 1}</td><td class="cu"><span class="tw">${open ? '▼' : '▶'}</span>${esc(c.name)}${icBadge(c.cm)}</td>` +
       cols.map(b => num(id, b[0], c[b[0]])).join('') +
       `<td class="n tt${cs(id + '|total')}" style="--w:${(c.total / maxT * 100).toFixed(1)}%"${ck(id + '|total', c.total)}>${money(c.total)}</td>` +
       `<td class="n">${c.n}</td><td class="n${shade(drBand(c.old), 1)}">${c.old}</td></tr>`;
@@ -1159,6 +1165,7 @@ function renderDrill() {
     notes.push(`<b>Main table shows ${esc(DR.cls)} Rs ${rs(Number(src.total))} (${src.src === 'summary' ? 'C40 B2001 class summary' : 'B2011'}); these B2011 lines add up to Rs ${rs(TA.total)}, difference Rs ${rs(Number(src.total) - TA.total)} (B2011 is exported a few minutes after the summary)</b>`);
   if (bf) notes.push(`<b>Age band filter: ${bl}</b> (only the invoices in this band; the tiles show the whole operation)`);
   if (!bf && !showCur && T.cur >= 0.5) notes.push(`Total includes Current Rs ${rs(T.cur)} (column hidden; tick "Current column" to show it)`);
+  if (DRCF) notes.push('<b>' + (DRCF === 'yes' ? 'Only customers with comments' : 'Only customers without a comment') + '</b> (the tiles show the whole operation)');
   if (nc) notes.push('<b>Without Cargills</b>');
   if (curReport === 'lw') notes.push(`Details are for ${fmtD(d)} only (this week)`);
   notes.push('Days and age bands count from the invoice date, as in C40');
@@ -1170,18 +1177,19 @@ function renderDrill() {
     <div class="drbar"><button class="back" onclick="closeDrill()" title="Back to all operations (Esc)">← All operations</button>
       <input id="drq" placeholder="Search customer…" value="${esc(DRQ)}" oninput="drSearch(this.value)">
       <button onclick="drAll(true)">Open all</button><button onclick="drAll(false)">Close all</button>
-      ${DRN < 1e9 && !q && DRL.length > 30 ? `<button onclick="drMore(1e9)">Show all ${DRL.length}</button>` : !q && DRL.length > 30 ? '<button onclick="drMore(30)">Top 30 only</button>' : ''}
+      ${DRN < 1e9 && lim && DRL.length > 30 ? `<button onclick="drMore(1e9)">Show all ${DRL.length}</button>` : lim && DRL.length > 30 ? '<button onclick="drMore(30)">Top 30 only</button>' : ''}
       <span>${DRL.length === all.length ? all.length + ' customers' : DRL.length + ' of ' + all.length + ' customers'} · click a customer for its invoices · click a heading to sort</span></div>
     <div class="drbar"><b class="lb">Age band (days):</b><button class="${bf ? '' : 'on'}" onclick="drBandSet('')" title="All age bands">All</button>
       ${BANDS.filter(b => b[0] !== 'cur' || showCur || DRB.has('cur')).map(b => `<button class="${DRB.has(b[0]) ? 'on' : ''}" onclick="drBandSet('${b[0]}')" title="Click: show / hide this band (several can be chosen)">${b[1]}</button>`).join('')}<i class="sep"></i>
       ${DRBG.map(g => `<button class="${drbIs(g[2]) ? 'on' : ''}" onclick="drBandSet('${g[0]}')" title="Click: only the invoices ${g[1].toLowerCase()} days">${g[1]}</button>`).join('')}
       ${bf ? `<span>${bl}: Rs ${rs(T.total)} · ${all.length} of ${nAll} customers · ${T.n} invoices · ${TA.total ? (T.total / TA.total * 100).toFixed(1) : 0}% of ${esc(DR.cls)}</span>` : ''}</div>
+    <div class="drbar"><b class="lb">Comments:</b><button class="${DRCF ? '' : 'on'}" onclick="drCmSet('')">All customers</button><button class="${DRCF === 'yes' ? 'on' : ''}" onclick="drCmSet('yes')" title="Every customer with a comment on an open invoice (no top-30 limit)">💬 With comments (${nCm})</button><button class="${DRCF === 'no' ? 'on' : ''}" onclick="drCmSet('no')" title="Customers without any comment on their open invoices">No comment (${all.length - nCm})</button></div>
     ${tiles}
     ${DRL.length ? `<table class="drt"><thead><tr><th>#</th>${th('name', 'Customer', ' style="text-align:left"')}${cols.map(b => th(b[0], b[1])).join('')}${th('total', bf ? bl : 'Total')}${th('n', 'Invoices')}${th('old', 'Oldest (days)')}</tr></thead>
-      <tbody>${body}${cut ? totRow(`Top ${VIS.length} shown`, agg('Top', VIS.flatMap(c => c.lines)), 'top') + totRow(`Other ${cut} customers`, agg('Other', DRL.slice(VIS.length).flatMap(c => c.lines)), 'oth') : ''}${DRL.length === all.length ? '' : totRow('Shown (search)', S, 'shown')}${totRow('Total ' + esc(DR.cls) + (bf ? ' · ' + bl : ''), T, 'tot')}</tbody></table>
+      <tbody>${body}${cut ? totRow(`Top ${VIS.length} shown`, agg('Top', VIS.flatMap(c => c.lines)), 'top') + totRow(`Other ${cut} customers`, agg('Other', DRL.slice(VIS.length).flatMap(c => c.lines)), 'oth') : ''}${DRL.length === all.length ? '' : totRow('Shown (' + [q ? 'search' : '', DRCF === 'yes' ? 'with comments' : DRCF ? 'no comment' : ''].filter(Boolean).join(', ') + ')', S, 'shown')}${totRow('Total ' + esc(DR.cls) + (bf ? ' · ' + bl : ''), T, 'tot')}</tbody></table>
       ${cut ? `<div class="drmore">Top ${VIS.length} of ${DRL.length} customers shown (by ${esc((SK[DRSORT] || ['Total'])[0])})<button onclick="drMore(${DRN + 30})">Show 30 more</button><button onclick="drMore(1e9)">Show all ${DRL.length}</button></div>`
         : DRN < 1e9 || DRL.length <= 30 ? '' : `<div class="drmore"><button onclick="drMore(30)">Show top 30 only</button></div>`}`
-      : `<div style="text-align:center;padding:30px;color:var(--mute);font-size:18px">${all.length ? 'No customer matches the search.' : bf ? 'No open invoices in this age band.' : 'No open invoices for this operation on this date.'}</div>`}
+      : `<div style="text-align:center;padding:30px;color:var(--mute);font-size:18px">${all.length ? (DRCF && !q ? (DRCF === 'yes' ? 'No customer has a comment here.' : 'Every customer has a comment here.') : 'No customer matches the search.') : bf ? 'No open invoices in this age band.' : 'No open invoices for this operation on this date.'}</div>`}
     <div class="foot"><div></div><div>${notes.join(' · ')} · Source: C40 B2011 (Open Invoice) · IMS</div></div>`;
   const live = new Map([...$('board').querySelectorAll('td[data-cell]')].map(td => [td.dataset.cell, Number(td.dataset.v)]));
   [...CS.keys()].forEach(k => { if (live.has(k)) CS.set(k, live.get(k)); else CS.delete(k); });
