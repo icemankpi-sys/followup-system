@@ -2186,8 +2186,16 @@ async function cmBuild(d) {
     .sort((a, b) => cmp(a.op, b.op) || (b.cm.length > 0) - (a.cm.length > 0) || b.t - a.t);
   const otMax = Math.max(1, ...ot.map(x => x.cm.length));
   ot.forEach(x => { const o = op(x.op); o.o++; o.t += x.t; if (x.cm.length) o.oc++; else o.tn += x.t; });
-  const otRows = ot.map(x => [x.op, x.cu, {m: x.t}, ...BANDS.map(b => ({m: x.s[b[0]]})), {m: x.rq}, {i: x.old}, {ok: x.cm.length > 0}, {i: x.cm.length}, x.dl ? {d: x.dl} : '',
-    ...[...Array(otMax)].map((_, j) => { const e = x.cm[j]; return {w: e ? txt(e.c, e.refs.size > 1 ? e.refs.size + ' bills' : [...e.refs][0]) : ''}; })]);
+  // v8.8 (Oshan 2026-12-15): blue row = outlet, its open invoices and cheques under it (oldest first), each with its own comments
+  const otRows = []; ot.forEach(x => {
+    otRows.push({t: 1, a: [x.op, x.cu, {i: x.l.length}, '', '', '', {m: x.t}, ...BANDS.map(b => ({m: x.s[b[0]]})), {m: x.rq}, {i: x.old}, {ok: x.cm.length > 0}, {i: x.cm.length}, x.dl ? {d: x.dl} : '',
+      ...[...Array(otMax)].map((_, j) => { const e = x.cm[j]; return {w: e ? txt(e.c, e.refs.size > 1 ? e.refs.size + ' bills' : [...e.refs][0]) : ''}; })]});
+    x.l.slice().sort((a, b) => Number(b.days || 0) - Number(a.days || 0) || cmp(a.ref_no, b.ref_no)).forEach(r => { const a0 = cmOf(r), seen = new Set(), dl = dlOf(a0), bd = drBand(r.days);
+      const a = a0.filter(c => { const k = (c.by_name || '') + '|' + c.comment.trim(); return !seen.has(k) && seen.add(k); });   // the same text saved twice = one comment
+      otRows.push({lv: 1, a: [{g: x.op}, {g: x.cu}, '', r.ref_no, r.txn_type, {d: r.txn_date}, {m: r.remaining}, ...BANDS.map(b => b[0] === bd ? {m: r.remaining} : ''), r.txn_type === 'Returned Cheque' ? {m: r.remaining} : '', {i: Number(r.days || 0)},
+        a.length ? {ok: true} : '', a.length ? {i: a.length} : '', dl ? {d: dl} : '', ...[...Array(otMax)].map((_, j) => ({w: a[j] ? txt(a[j]) : ''}))]}); }); });
+  const oS = k => ot.reduce((a, x) => a + (typeof k === 'function' ? k(x) : x[k]), 0);
+  const otTot = {t: 2, a: ['Total', ot.length + ' outlets', {i: oS(x => x.l.length)}, '', '', '', {m: oS('t')}, ...BANDS.map(b => ({m: oS(x => x.s[b[0]])})), {m: oS('rq')}, '', '', '', '', ...Array(otMax).fill('')]};
   // summary
   const S = [...O.values()].sort((a, b) => cmp(a.n, b.n)), T = S.reduce((a, x) => { Object.keys(x).forEach(k => { if (k !== 'n') a[k] = (a[k] || 0) + x[k]; }); return a; }, {n: 'Total'});
   const sr = x => [x.n, {i: x.q}, {i: x.qc}, {i: x.q - x.qc}, {m: x.qr}, {m: x.qn}, {i: x.o}, {i: x.oc}, {i: x.o - x.oc}, {m: x.t}, {m: x.tn}];
@@ -2198,11 +2206,12 @@ async function cmBuild(d) {
     {name: 'Summary', title: 'Comments summary', sub, freeze: 1, head: ['Operation', 'RTN cheques', 'RTN with comment', 'RTN without comment', 'RTN outstanding (Rs)', 'RTN without comment (Rs)', 'Outlets', 'Outlets with comment', 'Outlets without comment', 'Outstanding (Rs)', 'Outlets without comment (Rs)'],
       w: [34, 11, 12, 13, 17, 17, 10, 12, 13, 18, 19], rows: S.map(sr), total: sr(T),
       notes: ['An outlet counts as commented when at least one of its open invoices or cheques has a comment. Comments on bills that are already settled are not listed.',
-        'Outstanding = open invoices and returned cheques (journals left out), before unapplied receipts and credit notes.']},
+        'Outstanding = open invoices and returned cheques (journals left out), before unapplied receipts and credit notes.',
+        'Outstanding Outlets: blue row = outlet, the rows under it = its open invoices and returned cheques. The 1 / 2 buttons at the left show the outlets only / the outlets with their invoices.']},
     {name: 'RTN Cheques', title: 'RTN cheques with comments', sub, freeze: 3, head: ['Operation', 'Outlet', 'Ref No', 'Returned On', 'Days', 'Face Value (Rs)', 'Outstanding (Rs)', 'Comment Status', 'No. of Comments', 'Deadline', 'Deadline Status', ...cH(rtMax)],
       w: [28, 34, 12, 12, 8, 15, 15, 14, 11, 12, 16, ...Array(rtMax).fill(46)], rows: rtRows, filter: 1},
-    {name: 'Outstanding Outlets', title: 'Outstanding by outlet with comments', sub, freeze: 2, head: ['Operation', 'Outlet', 'Outstanding (Rs)', ...BANDS.map(x => x[1] + (x[0] === 'cur' ? '' : ' days')), 'RTN Cheques (Rs)', 'Oldest (days)', 'Comment Status', 'No. of Comments', 'Nearest Deadline', ...cH(otMax)],
-      w: [28, 40, 16, 14, 14, 14, 14, 14, 14, 14, 9, 14, 11, 12, ...Array(otMax).fill(46)], rows: otRows, filter: 1}
+    {name: 'Outstanding Outlets', title: 'Outstanding by outlet, with its open invoices and comments', sub, freeze: 2, head: ['Operation', 'Outlet', 'Open Invoices', 'Ref No', 'Type', 'Invoice Date', 'Outstanding (Rs)', ...BANDS.map(x => x[1] + (x[0] === 'cur' ? '' : ' days')), 'RTN Cheques (Rs)', 'Oldest (days)', 'Comment Status', 'No. of Comments', 'Nearest Deadline', ...cH(otMax)],
+      w: [33, 42, 10, 23, 17, 12, 16, 14, 14, 14, 14, 14, 14, 14, 9, 14, 11, 12, ...Array(otMax).fill(46)], rows: otRows, total: otTot, filter: 1}
   ], ('Outstanding and RTN comments ' + name + ' ' + d + (nc ? ' without Cargills' : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.xlsx');
 }
 // ---------- Excel (with design) of All Operation Total and Operation details (v8.7, Oshan 2026-12-15) ----------
@@ -2256,10 +2265,10 @@ async function cmXlsx(sheets, file) {
   const xe = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
   const col = n => { let s = ''; n++; while (n) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
   const F = (x, c) => `<font>${x.includes('b') ? '<b/>' : ''}<sz val="${x.replace('b', '')}"/><color rgb="FF${c}"/><name val="Calibri"/></font>`, P = c => `<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/><bgColor indexed="64"/></patternFill></fill>`;
-  // styles: 1 title 2 note 3 head 4 text 5 money 6 int 7 date 8 wrap 9 commented 10 no comment; total row: 11 text 12 money 13 int; navy total: 14 text 15 money 16 int; 17 repeated name
+  // styles: 1 title 2 note 3 head 4 text 5 money 6 int 7 date 8 wrap 9 commented 10 no comment; total row: 11 text 12 money 13 int; navy total: 14 text 15 money 16 int; 17 repeated name; blue row: 18 date 19 wrap
   const X = (nf, fo, fi, bo, h, wr) => `<xf numFmtId="${nf}" fontId="${fo}" fillId="${fi}" borderId="${bo}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="${h}" vertical="${wr === 2 ? 'top' : 'center'}"${wr ? ' wrapText="1"' : ''}/></xf>`;
   const xf = [X(0, 0, 0, 0, 'left'), X(0, 1, 0, 0, 'left'), X(0, 2, 0, 0, 'left'), X(0, 3, 2, 1, 'center', 1), X(0, 0, 0, 1, 'left', 2), X(164, 0, 0, 1, 'right', 2), X(3, 0, 0, 1, 'right', 2), X(165, 0, 0, 1, 'center', 2), X(0, 0, 0, 1, 'left', 2),
-    X(0, 4, 3, 1, 'center', 2), X(0, 5, 4, 1, 'center', 2), X(0, 6, 5, 1, 'left'), X(164, 6, 5, 1, 'right'), X(3, 6, 5, 1, 'right'), X(0, 3, 2, 1, 'left'), X(164, 3, 2, 1, 'right'), X(3, 3, 2, 1, 'right'), X(0, 7, 0, 1, 'left', 2)];
+    X(0, 4, 3, 1, 'center', 2), X(0, 5, 4, 1, 'center', 2), X(0, 6, 5, 1, 'left', 2), X(164, 6, 5, 1, 'right', 2), X(3, 6, 5, 1, 'right', 2), X(0, 3, 2, 1, 'left'), X(164, 3, 2, 1, 'right'), X(3, 3, 2, 1, 'right'), X(0, 7, 0, 1, 'left', 2), X(165, 6, 5, 1, 'center', 2), X(0, 0, 5, 1, 'left', 2)];
   const ln = n => `<${n} style="thin"><color rgb="FFD3DAE3"/></${n}>`;
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0.00"/><numFmt numFmtId="165" formatCode="dd\\-mm\\-yyyy"/></numFmts>`
     + `<fonts count="8">${F('10', '1B2733')}${F('b15', '0D3B66')}${F('9', '5A6B7D')}${F('b10', 'FFFFFF')}${F('b10', '1D6F42')}${F('b10', 'B3261E')}${F('b10', '0D3B66')}${F('9', '8A97A5')}</fonts>`
@@ -2269,7 +2278,7 @@ async function cmXlsx(sheets, file) {
   const str = (ref, s, t) => t === '' || t == null ? `<c r="${ref}" s="${s}"/>` : `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xe(t)}</t></is></c>`, num = (ref, s, v) => `<c r="${ref}" s="${s}"><v>${v}</v></c>`;
   const serial = x => { const [y, m, dd] = String(x).slice(0, 10).split('-').map(Number); return Math.round(Date.UTC(y, m - 1, dd) / 864e5) + 25569; };
   const cell = (c, ref, t) => c === null || typeof c !== 'object' ? str(ref, t ? 8 + 3 * t : 4, c) : 'g' in c ? str(ref, 17, c.g) : 'm' in c ? num(ref, t ? 9 + 3 * t : 5, Math.round(Number(c.m || 0) * 100) / 100) : 'i' in c ? num(ref, t ? 10 + 3 * t : 6, c.i)
-    : 'd' in c ? (c.d ? num(ref, 7, serial(c.d)) : str(ref, 7, '')) : 'ok' in c ? str(ref, c.ok ? 9 : 10, c.ok ? 'Commented' : 'No comment') : str(ref, 8, c.w);
+    : 'd' in c ? (c.d ? num(ref, t === 1 ? 18 : 7, serial(c.d)) : str(ref, 7, '')) : 'ok' in c ? str(ref, c.ok ? 9 : 10, c.ok ? 'Commented' : 'No comment') : str(ref, t === 1 ? 19 : 8, c.w);
   const body = s => { const n = s.head.length, e = 4 + s.rows.length; let r = 4;
     let sd = `<row r="1" ht="24" customHeight="1">${str('A1', 1, s.title)}</row><row r="2">${str('A2', 2, s.sub)}</row><row r="4" ht="46" customHeight="1">${s.head.map((h, c) => str(col(c) + 4, 3, h)).join('')}</row>`;
     const row = (x0, t0) => { const a = x0.a || x0, t = x0.t || t0; r++; let k = 1; a.forEach((c, j) => { const x = c && typeof c === 'object' ? c.w : c; if (x) k = Math.max(k, String(x).split('\n').reduce((z, p) => z + Math.max(1, Math.ceil(p.length * 1.15 / (s.w[j] - 1))), 0)); });
