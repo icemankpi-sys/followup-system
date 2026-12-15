@@ -298,6 +298,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <button onclick="load()">Refresh</button>
   <button onclick="window.print()">Print / PDF</button>
   <button class="xlb" onclick="downloadXlsx()" title="Download the report as an Excel file (.xlsx) with the same colours and layout as the screen">⬇ Excel (with design)</button>
+  <button class="xlb" id="cmXl" onclick="commentsXlsx()" title="RTN cheques and Outstanding by outlet, with and without comments; every comment in its own column">⬇ Excel with comments</button>
   <button onclick="downloadCsv()" title="Download the report's tables as a CSV file: plain data, no colours or layout">⬇ CSV (data only)</button>
   <button class="pri" onclick="present(true)">▶ Present</button>
 </div>
@@ -2100,6 +2101,126 @@ function xlsxBuild() {
     ['xl/styles.xml', styles], ['xl/worksheets/sheet1.xml', sheet]];
   const blob = new Blob([xlZip(files)], {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = csvName() + '.xlsx';
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+// ---------- Excel with comments (v8.5, Oshan 2026-12-15) ----------
+// One file, three sheets: Summary, RTN Cheques (one row per open cheque, under its outlet), Outstanding Outlets (one row per outlet).
+// Each row says Commented / No comment; every comment has its own column, newest first. Scope = the operation that is open or
+// chosen (RTN Cheque, Operation details), else every operation this user may see. Uses the MCC Colombo and Without Cargills ticks.
+const CM_MMT = /KEELLS|CARGILLS|LAUGFS|ARPICO|SPAR|GLOMARK|SATHOSA|SOFTLOGIC|SUPER K|SAMPATH|FOOD ?CITY|LAFFS|DAILY MART|\bSUPER\b|SUPERMARKET|SUPER MARKET|\bMART\b/;
+const CM_HOR = /HOTEL|RESORT|BEACH|COURT ?YARD|RESTAURANT|RESTURANT|CAFE|BISTRO|PIZZ|BURGER|BAKERY|CATER|CANTEEN|VILLA|BUNGALOW|LODGE|INN\b/;
+async function apiPages(path) {   // as apiAll, six pages at a time
+  const out = [];
+  for (let off = 0; ; off += 6000) {
+    const p = await Promise.all([0, 1, 2, 3, 4, 5].map(i => api(`${path}&limit=1000&offset=${off + i * 1000}`)));
+    p.forEach(r => out.push(...r)); if (p.some(r => r.length < 1000)) return out;
+  }
+}
+async function commentsXlsx() {
+  const b = $('cmXl'), d = $('dsel').value; if (!d || b.disabled) return;
+  const was = b.textContent; b.disabled = true; b.textContent = 'Preparing…';
+  try { await cmBuild(d); } catch (e) { alert('The comments file could not be made: ' + e.message); }
+  b.disabled = false; b.textContent = was;
+}
+async function cmBuild(d) {
+  let sc = 'ALL';   // ALL, C:<company> or K:<company>|<class>
+  if (curReport === 'rtn') sc = RO ? 'K:' + RO : $('rtOp').value || 'ALL';
+  else if (curReport === 'o60' && O6K) sc = 'K:' + O6K;
+  else if (DR && (curReport === 'total' || curReport === 'lw')) sc = 'K:' + DR.rk;
+  const i = sc.indexOf('|'), co = sc === 'ALL' ? '' : sc.slice(2, 5), cl = i > 0 ? sc.slice(i + 1) : '', q = encodeURIComponent;
+  const fl = (co ? '&company=eq.' + q(co) : '') + (cl ? '&class=eq.' + q(cl) : ''), fc = (co ? '&company=eq.' + q(co) : '') + (cl ? '&cls=eq.' + q(cl) : '');
+  let [L, C, M] = await Promise.all([
+    apiPages(`/rest/v1/c40_b2011?report_date=eq.${d}${fl}&remaining=gt.0&txn_type=not.ilike.journal*&select=company,class,customer,txn_type,ref_no,txn_date,days,amount,remaining&order=company,class,customer,txn_date,ref_no,txn_type,remaining,amount,days`),
+    apiAll(`/rest/v1/c40_invoice_comments?select=id,company,cls,customer,ref_no,comment,by_name,at,deadline,deadline_set${fc}&order=at.desc,id.desc`),
+    cl && !/^MODERN TRADE/.test(cl) ? [] : apiAll('/rest/v1/c40_mt_channel?select=company,customer,channel&order=company,customer')]);
+  const mcc = $('oMcc').checked, nc = $('oNoCg').checked;
+  L = L.filter(r => (mcc || !/^MCC\b/i.test(r.class || '')) && (!nc || !CGRX.test(r.customer || '')));
+  if (!L.length) { alert('There are no open invoices or cheques for this selection.'); return; }
+  const ch = new Map(M.map(m => [m.company + '|' + m.customer, m.channel]));
+  const opOf = r => { if (!/^MODERN TRADE/.test(r.class || '')) return r.class || 'No class';   // Modern Trade: MMT and Horeca apart
+    const u = String(r.customer || '').toUpperCase(), c = ch.get(r.company + '|' + r.customer) || (CM_MMT.test(u) ? 'MMT' : CM_HOR.test(u) ? 'HORECA' : 'MMT');
+    return r.class + ' - ' + (/^HORECA$/i.test(c) ? 'Horeca' : 'MMT'); };
+  const by = new Map(); C.forEach(c => { const k = icKey(c.company, c.customer, c.ref_no); if (!by.has(k)) by.set(k, []); by.get(k).push(c); });
+  const cmOf = r => by.get(icKey(r.company, r.customer, r.ref_no || '')) || [];
+  const dlOf = a => { const x = a.find(c => c.deadline_set); return x && x.deadline ? String(x.deadline) : ''; };
+  const txt = (c, ref) => `${fmtT(c.at).slice(0, 10)} · ${c.by_name || ''}${ref ? ' · ' + ref : ''}: ${c.comment}`;
+  const cmp = (a, b) => String(a).localeCompare(String(b), 'en');
+  const O = new Map(), op = n => { if (!O.has(n)) O.set(n, {n, q: 0, qc: 0, qr: 0, qn: 0, o: 0, oc: 0, t: 0, tn: 0}); return O.get(n); };
+  // RTN cheques
+  const rt = L.filter(r => r.txn_type === 'Returned Cheque').map(r => ({r, op: opOf(r), cm: cmOf(r)}))
+    .sort((a, b) => cmp(a.op, b.op) || cmp(a.r.customer, b.r.customer) || cmp(a.r.txn_date, b.r.txn_date) || cmp(a.r.ref_no, b.r.ref_no));
+  const rtMax = Math.max(1, ...rt.map(x => x.cm.length));
+  rt.forEach(x => { const o = op(x.op), v = Number(x.r.remaining); o.q++; o.qr += v; if (x.cm.length) o.qc++; else o.qn += v; });
+  const rtRows = rt.map(x => { const r = x.r, dl = dlOf(x.cm);
+    return [x.op, r.customer, r.ref_no, {d: r.txn_date}, {i: Number(r.days || 0)}, {m: r.amount}, {m: r.remaining}, {ok: x.cm.length > 0}, {i: x.cm.length}, dl ? {d: dl} : '', dl ? dlState(dl)[1] : '', ...[...Array(rtMax)].map((_, j) => ({w: x.cm[j] ? txt(x.cm[j]) : ''}))]; });
+  // Outstanding by outlet: the same text saved by one person on several invoices is one comment, with the number of invoices
+  const G = new Map(); L.forEach(r => { const o = opOf(r), k = r.company + '|' + o + '|' + r.customer; if (!G.has(k)) G.set(k, {op: o, cu: r.customer, l: []}); G.get(k).l.push(r); });
+  const ot = [...G.values()].map(g => { const s = {cur: 0, d1_30: 0, d31_60: 0, d61_90: 0, d91_120: 0, over120: 0}, all = new Map(); let t = 0, rq = 0, old = 0, dl = '';
+    const seen = new Set();
+    g.l.forEach(r => { const v = Number(r.remaining); s[drBand(r.days)] += v; t += v; old = Math.max(old, Number(r.days || 0)); if (r.txn_type === 'Returned Cheque') rq += v;
+      if (seen.has(r.ref_no || '')) return; seen.add(r.ref_no || ''); const a = cmOf(r), x = dlOf(a); if (x && (!dl || x < dl)) dl = x;
+      a.forEach(c => { const k = (c.by_name || '') + '|' + c.comment.trim(); if (!all.has(k)) all.set(k, {c, refs: new Set()}); const e = all.get(k); e.refs.add(r.ref_no || ''); if (c.at > e.c.at) e.c = c; }); });
+    return {...g, s, t, rq, old, dl, cm: [...all.values()].sort((a, b) => a.c.at < b.c.at ? 1 : a.c.at > b.c.at ? -1 : b.c.id - a.c.id)}; })
+    .sort((a, b) => cmp(a.op, b.op) || (b.cm.length > 0) - (a.cm.length > 0) || b.t - a.t);
+  const otMax = Math.max(1, ...ot.map(x => x.cm.length));
+  ot.forEach(x => { const o = op(x.op); o.o++; o.t += x.t; if (x.cm.length) o.oc++; else o.tn += x.t; });
+  const otRows = ot.map(x => [x.op, x.cu, {m: x.t}, ...BANDS.map(b => ({m: x.s[b[0]]})), {m: x.rq}, {i: x.old}, {ok: x.cm.length > 0}, {i: x.cm.length}, x.dl ? {d: x.dl} : '',
+    ...[...Array(otMax)].map((_, j) => { const e = x.cm[j]; return {w: e ? txt(e.c, e.refs.size > 1 ? e.refs.size + ' bills' : [...e.refs][0]) : ''}; })]);
+  // summary
+  const S = [...O.values()].sort((a, b) => cmp(a.n, b.n)), T = S.reduce((a, x) => { Object.keys(x).forEach(k => { if (k !== 'n') a[k] = (a[k] || 0) + x[k]; }); return a; }, {n: 'Total'});
+  const sr = x => [x.n, {i: x.q}, {i: x.qc}, {i: x.q - x.qc}, {m: x.qr}, {m: x.qn}, {i: x.o}, {i: x.oc}, {i: x.o - x.oc}, {m: x.t}, {m: x.tn}];
+  const name = sc === 'ALL' ? (ACC.all ? 'All operations' : 'My operations') : cl || co + ' all classes';
+  const sub = `${name} · C40 B2011 as at ${fmtD(d)} · downloaded ${new Date().toLocaleString('en-GB')}${nc ? ' · without Cargills' : ''}${mcc ? '' : ' · MCC Colombo not included'}`;
+  const cH = n => [...Array(n)].map((_, j) => 'Comment ' + (j + 1) + (j ? '' : ' (latest)'));
+  cmXlsx([
+    {name: 'Summary', title: 'Comments summary', sub, freeze: 1, head: ['Operation', 'RTN cheques', 'RTN with comment', 'RTN without comment', 'RTN outstanding (Rs)', 'RTN without comment (Rs)', 'Outlets', 'Outlets with comment', 'Outlets without comment', 'Outstanding (Rs)', 'Outlets without comment (Rs)'],
+      w: [34, 11, 12, 13, 17, 17, 10, 12, 13, 18, 19], rows: S.map(sr), total: sr(T),
+      notes: ['An outlet counts as commented when at least one of its open invoices or cheques has a comment. Comments on bills that are already settled are not listed.',
+        'Outstanding = open invoices and returned cheques (journals left out), before unapplied receipts and credit notes.']},
+    {name: 'RTN Cheques', title: 'RTN cheques with comments', sub, freeze: 3, head: ['Operation', 'Outlet', 'Ref No', 'Returned On', 'Days', 'Face Value (Rs)', 'Outstanding (Rs)', 'Comment Status', 'No. of Comments', 'Deadline', 'Deadline Status', ...cH(rtMax)],
+      w: [28, 34, 12, 12, 8, 15, 15, 14, 11, 12, 16, ...Array(rtMax).fill(46)], rows: rtRows, filter: 1},
+    {name: 'Outstanding Outlets', title: 'Outstanding by outlet with comments', sub, freeze: 2, head: ['Operation', 'Outlet', 'Outstanding (Rs)', ...BANDS.map(x => x[1] + (x[0] === 'cur' ? '' : ' days')), 'RTN Cheques (Rs)', 'Oldest (days)', 'Comment Status', 'No. of Comments', 'Nearest Deadline', ...cH(otMax)],
+      w: [28, 40, 16, 14, 14, 14, 14, 14, 14, 14, 9, 14, 11, 12, ...Array(otMax).fill(46)], rows: otRows, filter: 1}
+  ], ('Outstanding and RTN comments ' + name + ' ' + d + (nc ? ' without Cargills' : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.xlsx');
+}
+// plain data workbook: cells = text, {m} money, {i} whole number, {d} date, {ok} Commented / No comment, {w} wrapped text
+function cmXlsx(sheets, file) {
+  const xe = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+  const col = n => { let s = ''; n++; while (n) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+  const F = (x, c) => `<font>${x.includes('b') ? '<b/>' : ''}<sz val="${x.replace('b', '')}"/><color rgb="FF${c}"/><name val="Calibri"/></font>`, P = c => `<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/><bgColor indexed="64"/></patternFill></fill>`;
+  // styles: 1 title 2 note 3 head 4 text 5 money 6 int 7 date 8 wrap 9 commented 10 no comment; total row: 11 text 12 money 13 int
+  const X = (nf, fo, fi, bo, h, wr) => `<xf numFmtId="${nf}" fontId="${fo}" fillId="${fi}" borderId="${bo}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="${h}" vertical="${wr === 2 ? 'top' : 'center'}"${wr ? ' wrapText="1"' : ''}/></xf>`;
+  const xf = [X(0, 0, 0, 0, 'left'), X(0, 1, 0, 0, 'left'), X(0, 2, 0, 0, 'left'), X(0, 3, 2, 1, 'center', 1), X(0, 0, 0, 1, 'left', 2), X(164, 0, 0, 1, 'right', 2), X(3, 0, 0, 1, 'right', 2), X(165, 0, 0, 1, 'center', 2), X(0, 0, 0, 1, 'left', 2),
+    X(0, 4, 3, 1, 'center', 2), X(0, 5, 4, 1, 'center', 2), X(0, 6, 5, 1, 'left'), X(164, 6, 5, 1, 'right'), X(3, 6, 5, 1, 'right')];
+  const ln = n => `<${n} style="thin"><color rgb="FFD3DAE3"/></${n}>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0.00"/><numFmt numFmtId="165" formatCode="dd\\-mm\\-yyyy"/></numFmts>`
+    + `<fonts count="7">${F('10', '1B2733')}${F('b15', '0D3B66')}${F('9', '5A6B7D')}${F('b10', 'FFFFFF')}${F('b10', '1D6F42')}${F('b10', 'B3261E')}${F('b10', '0D3B66')}</fonts>`
+    + `<fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${P('0D3B66')}${P('E3F3E8')}${P('FDE9E7')}${P('DCE8F5')}</fills>`
+    + `<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${ln('left')}${ln('right')}${ln('top')}${ln('bottom')}<diagonal/></border></borders>`
+    + `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xf.length}">${xf.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  const str = (ref, s, t) => t === '' || t == null ? `<c r="${ref}" s="${s}"/>` : `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xe(t)}</t></is></c>`, num = (ref, s, v) => `<c r="${ref}" s="${s}"><v>${v}</v></c>`;
+  const serial = x => { const [y, m, dd] = String(x).slice(0, 10).split('-').map(Number); return Math.round(Date.UTC(y, m - 1, dd) / 864e5) + 25569; };
+  const cell = (c, ref, t) => c === null || typeof c !== 'object' ? str(ref, t ? 11 : 4, c) : 'm' in c ? num(ref, t ? 12 : 5, Math.round(Number(c.m || 0) * 100) / 100) : 'i' in c ? num(ref, t ? 13 : 6, c.i)
+    : 'd' in c ? (c.d ? num(ref, 7, serial(c.d)) : str(ref, 7, '')) : 'ok' in c ? str(ref, c.ok ? 9 : 10, c.ok ? 'Commented' : 'No comment') : str(ref, 8, c.w);
+  const body = s => { const n = s.head.length, e = 4 + s.rows.length; let r = 4;
+    let sd = `<row r="1" ht="24" customHeight="1">${str('A1', 1, s.title)}</row><row r="2">${str('A2', 2, s.sub)}</row><row r="4" ht="46" customHeight="1">${s.head.map((h, c) => str(col(c) + 4, 3, h)).join('')}</row>`;
+    const row = (a, t) => { r++; let k = 1; a.forEach((c, j) => { const x = c && typeof c === 'object' ? c.w : c; if (x) k = Math.max(k, String(x).split('\n').reduce((z, p) => z + Math.max(1, Math.ceil(p.length * 1.15 / (s.w[j] - 1))), 0)); });
+      sd += `<row r="${r}"${k > 1 ? ` ht="${Math.min(400, k * 13.5 + 2)}" customHeight="1"` : ''}>${a.map((c, j) => cell(c, col(j) + r, t)).join('')}</row>`; };
+    s.rows.forEach(a => row(a)); if (s.total) row(s.total, 1);
+    (s.notes || []).forEach((t, j) => { r++; if (!j) r++; sd += `<row r="${r}">${str('A' + r, 2, t)}</row>`; });
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>`
+      + `<sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane xSplit="${s.freeze}" ySplit="4" topLeftCell="${col(s.freeze)}5" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>`
+      + `<cols>${s.w.map((w, j) => `<col min="${j + 1}" max="${j + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sd}</sheetData>` + (s.filter && s.rows.length ? `<autoFilter ref="A4:${col(n - 1)}${e}"/>` : '')
+      + `<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`; };
+  const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', K = 'application/vnd.openxmlformats-officedocument.spreadsheetml.', H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const names = sheets.map((s, j) => `<definedName name="_xlnm.Print_Titles" localSheetId="${j}">'${s.name}'!$4:$4</definedName>` ).join(''), filt = sheets.map((s, j) => s.filter && s.rows.length ? `<definedName name="_xlnm._FilterDatabase" localSheetId="${j}" hidden="1">'${s.name}'!$A$4:$${col(s.head.length - 1)}$${4 + s.rows.length}</definedName>` : '').join('');
+  const files = [
+    ['[Content_Types].xml', `${H}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${K}sheet.main+xml"/>${sheets.map((s, j) => `<Override PartName="/xl/worksheets/sheet${j + 1}.xml" ContentType="${K}worksheet+xml"/>`).join('')}<Override PartName="/xl/styles.xml" ContentType="${K}styles+xml"/></Types>`],
+    ['_rels/.rels', `${H}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', `${H}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${R}"><sheets>${sheets.map((s, j) => `<sheet name="${xe(s.name)}" sheetId="${j + 1}" r:id="rId${j + 1}"/>`).join('')}</sheets><definedNames>${filt}${names}</definedNames></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `${H}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s, j) => `<Relationship Id="rId${j + 1}" Type="${R}/worksheet" Target="worksheets/sheet${j + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', styles], ...sheets.map((s, j) => [`xl/worksheets/sheet${j + 1}.xml`, body(s)])];
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([xlZip(files)], {type: K + 'sheet'})); a.download = file;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 function csvName() {
