@@ -475,7 +475,7 @@ async function copyHtml(el) {
   catch (e) { return copySync(el); }
 }
 function copySync(el) { const s = getSelection(), r = document.createRange(); r.selectNodeContents(el); s.removeAllRanges(); s.addRange(r); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} s.removeAllRanges(); return ok; }
-const mailOnly = s => addrs(s).map(x => (x.match(/<([^>]+)>/) || [0, x])[1]).filter(x => x.includes('@')).join(';');
+const mailOnly = s => addrs(s).map(x => (x.match(/<([^>]+)>/) || [0, x])[1]).filter(x => x.includes('@')).join(',');
 async function saveContact(op, f, v) { const c = R.contacts[op] || (R.contacts[op] = {op_name: op, dear: '', to_list: '', cc_list: ''}); if (c[f] === v) return; const old = c[f]; c[f] = v; try { await api('/rest/v1/my_rtn_contacts', {op_name: op, dear: c.dear, to_list: c.to_list, cc_list: c.cc_list, note: null, updated_at: now()}, 'POST', {Prefer: 'resolution=merge-duplicates,return=minimal'}); c.note = null; } catch (e) { c[f] = old; alert('Contact එක save වුණේ නැහැ: ' + e.message); } }
 function rcard(g) {
   const d = draft(g, R.lang), sent = g.rows.every(r => r.sent_at), c = mk('div', 'rt-card' + (sent ? ' sent' : '')), solo = g.ops.length === 1;
@@ -491,8 +491,9 @@ function rcard(g) {
   b.appendChild(btn('main', '✉ Outlook draft එක open කරන්න', () => {
     // copied first, while this page still has the focus; only To, CC and Subject go in the link, never the email text
     const ok = copySync(m);
-    window.open('https://outlook.office.com/mail/deeplink/compose?to=' + encodeURIComponent(mailOnly(inp.to.value)) + '&cc=' + encodeURIComponent(mailOnly(inp.cc.value)) + '&subject=' + encodeURIComponent(inp.subject.value), '_blank', 'noopener');
-    msg.textContent = ok ? 'Email එක copy වුණා. Outlook එකේ body එක click කරලා Ctrl+V කරන්න' : 'Copy වුණේ නැහැ. "Email එක copy කරන්න" click කරන්න';
+    // (Outlook's own to / cc link drops the CC; a mailto link inside it keeps To, several CC and the subject)
+    window.open('https://outlook.office.com/mail/deeplink/compose?mailtouri=' + encodeURIComponent('mailto:' + mailOnly(inp.to.value) + '?' + (mailOnly(inp.cc.value) ? 'cc=' + mailOnly(inp.cc.value) + '&' : '') + 'subject=' + encodeURIComponent(inp.subject.value)), '_blank', 'noopener');
+    msg.textContent = ok ? 'Email එක copy වුණා. Outlook window එක open වුණාම Ctrl+V කරන්න' : 'Copy වුණේ නැහැ. "Email එක copy කරන්න" click කරන්න';
   }));
   b.appendChild(btn('', '📋 Email එක copy කරන්න', async () => { msg.textContent = await copyHtml(m) ? 'Copy වුණා' : 'Copy වුණේ නැහැ'; }));
   b.appendChild(btn('', sent ? '↩ Sent mark එක අයින් කරන්න' : '✓ යැව්වා කියලා mark කරන්න', async () => {
