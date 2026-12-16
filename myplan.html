@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="si">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>My Daily Plan</title>
+<!-- Iceman IMS v8.9 (2026-12-16): My Daily Plan. Opens inside the IMS (ims-myplan.js) with the same sign-in.
+     No plan text, names, e-mail addresses or figures are in this file: everything is read from the database, which gives
+     it to one login only (Supabase/70, my_is_owner). Tabs: Daily Plan, Discuss with Director, New RTN Cheques. -->
+<style>
+@page { size: A4; margin: 10mm 10mm 12mm; }
+:root{
+  --navy:#1D1F63; --primary:#2E3192; --ink:#0f1b2d; --ink2:#334155; --muted:#64748b; --line:#e2e8f0; --bg:#f5f7fb;
+  --p1:#c62828; --p1s:#fdecea; --p2:#b45309; --p2s:#fdf3e2; --p3:#0f7a55; --p3s:#e5f6ef;
+  --blue:#1d4ed8; --blues:#e8efff; --violet:#6d28d9; --violets:#f1ebff; --teal:#0f766e; --teals:#e3f6f4; --gray:#475569; --grays:#eef2f6;
+}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+html,body{margin:0;background:#fff;color:var(--ink);font-family:"Segoe UI","Nirmala UI","Iskoola Pota",Arial,sans-serif;font-size:10.5pt;line-height:1.45}
+.head{background:linear-gradient(120deg,var(--navy) 0%,var(--primary) 70%,#4a4fd0 100%);color:#fff;border-radius:14px;padding:14px 18px;display:flex;align-items:center;gap:14px}
+.head img{height:52px;background:#fff;border-radius:10px;padding:4px}
+.head h1{margin:0;font-size:17pt;letter-spacing:.2px}
+.head .sub{opacity:.85;font-size:9.5pt;margin-top:2px}
+.head .date{margin-left:auto;text-align:right}
+.head .date b{display:block;font-size:15pt}
+.head .date span{font-size:9pt;opacity:.85}
+.tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:12px 0}
+.tile{border-radius:10px;padding:9px 10px;border:1px solid transparent}
+.tile b{display:block;font-size:17pt;line-height:1.1}
+.tile span{font-size:8.5pt;color:var(--ink2)}
+.t-p1{background:var(--p1s);border-color:#f5c2bd} .t-p1 b{color:var(--p1)}
+.t-p2{background:var(--p2s);border-color:#f3d9ad} .t-p2 b{color:var(--p2)}
+.t-p3{background:var(--p3s);border-color:#b9e6d3} .t-p3 b{color:var(--p3)}
+.t-blue{background:var(--blues);border-color:#c7d6fb} .t-blue b{color:var(--blue)}
+.t-violet{background:var(--violets);border-color:#dccdfb} .t-violet b{color:var(--violet)}
+.t-gray{background:var(--grays);border-color:#d8e0e8} .t-gray b{color:var(--gray)}
+.card{border:1px solid var(--line);border-left:6px solid var(--primary);border-radius:12px;padding:9px 14px;margin:8px 0;break-inside:avoid;background:#fff}
+.card h2{margin:0 0 6px;font-size:12pt;color:var(--navy)}
+.c-today{border-left-color:var(--primary)} .c-week{border-left-color:var(--p2)} .c-follow{border-left-color:var(--blue)}
+.c-claude{border-left-color:var(--violet)} .c-done{border-left-color:var(--p3)} .c-guide{border-left-color:var(--teal);background:#fbfefe} .c-note{border-left-color:var(--gray)}
+.timeline{display:grid;gap:5px}
+.slot{display:grid;grid-template-columns:112px 1fr;border-radius:9px;overflow:hidden;border:1px solid var(--line);break-inside:avoid}
+.slot .time{padding:6px 8px;font-weight:700;font-size:9.5pt;white-space:nowrap;color:#fff;display:flex;align-items:center}
+.slot .what{padding:5px 10px}
+.slot .what b{font-size:10.5pt}
+.slot .meta{font-size:8.5pt;color:var(--muted)}
+.slot.p1 .time{background:var(--p1)} .slot.p1 .what{background:var(--p1s)}
+.slot.p2 .time{background:var(--p2)} .slot.p2 .what{background:var(--p2s)}
+.slot.p3 .time{background:var(--p3)} .slot.p3 .what{background:var(--p3s)}
+.slot.fixed .time{background:var(--primary)} .slot.fixed .what{background:var(--blues)}
+.slot.break .time,.slot.buffer .time{background:#94a3b8} .slot.break .what,.slot.buffer .what{background:var(--grays);color:var(--ink2)}
+.list{margin:0;padding:0;list-style:none}
+.list li{padding:5px 0;border-bottom:1px dashed var(--line);display:flex;gap:8px;align-items:baseline}
+.list li:last-child{border-bottom:0}
+.list .due{margin-left:auto;white-space:nowrap;font-size:9pt;color:var(--muted);font-weight:600}
+.pill{display:inline-block;min-width:30px;text-align:center;border-radius:999px;padding:1px 7px;font-size:8pt;font-weight:700;color:#fff;flex:none}
+.pill.p1{background:var(--p1)} .pill.p2{background:var(--p2)} .pill.p3{background:var(--p3)} .pill.over{background:#7f1d1d}
+.pill.done{background:var(--p3)} .pill.wait{background:var(--blue)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cols .card{margin:0}
+.tip{background:var(--teals);border-radius:9px;padding:7px 10px;margin:6px 0;font-size:10pt;break-inside:avoid}
+.tip b{color:var(--teal);display:block}
+code{background:var(--violets);color:var(--violet);padding:1px 5px;border-radius:5px;font-family:Consolas,monospace;font-size:9pt;white-space:nowrap}
+.foot{margin-top:10px;font-size:8pt;color:var(--muted);display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:6px}
+.tk-bar{position:sticky;top:0;z-index:9;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin:10px 0;box-shadow:0 2px 8px rgba(15,27,45,.08)}
+.tk-bar .tk-prog{font-weight:700;color:var(--navy)}
+.tk-bar .tk-meter{flex:1;min-width:120px;height:8px;background:var(--grays);border-radius:99px;overflow:hidden}
+.tk-bar .tk-meter i{display:block;height:100%;width:0;background:var(--p3);transition:width .2s}
+.tk-bar button,.tk-c{font:inherit;font-size:9.5pt;border:1px solid var(--line);background:#fff;border-radius:8px;padding:4px 10px;cursor:pointer}
+.tk-bar .tk-save{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:700}
+.tk-bar .tk-msg{font-size:8.5pt;color:var(--muted)}
+.tk-x{width:17px;height:17px;margin:0 6px 0 0;accent-color:var(--p3);cursor:pointer;flex:none;vertical-align:-3px}
+.tk-c{padding:0 6px;font-size:9pt;line-height:18px;margin-left:6px;flex:none;opacity:.6}
+.tk-c.has{opacity:1;border-color:var(--violet)}
+.list li{flex-wrap:wrap}
+.list li .det{flex-basis:100%;font-size:8.6pt;color:var(--ink2);padding-left:6px;margin-top:1px;line-height:1.4}
+.subh{font-weight:700;color:var(--navy);font-size:10pt;margin:8px 0 2px;padding-top:4px;border-top:1px solid var(--line)}
+.subh:first-of-type{border-top:0}
+.figs{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin:4px 0 6px}
+.figs div{background:var(--grays);border-radius:8px;padding:5px 7px}
+.figs b{display:block;font-size:10.5pt;color:var(--navy)}
+.figs span{font-size:8pt;color:var(--muted)}
+.figs i{display:block;font-style:normal;font-size:8pt;color:var(--ink2)}
+.tk-done .what b,.tk-done .what .meta,li.tk-done>.tk-t{text-decoration:line-through;text-decoration-thickness:2px;opacity:.5}
+li.tk-done .pill{opacity:.5}
+.slot.tk-done .time{opacity:.6}
+.tk-note{display:block;width:100%;flex-basis:100%;margin-top:4px;font:inherit;font-size:9.5pt;border:1px solid #dccdfb;background:var(--violets);border-radius:8px;padding:5px 8px;min-height:34px;resize:vertical}
+.tk-day textarea{width:100%;min-height:90px;font:inherit;font-size:10pt;border:1px solid var(--line);border-radius:8px;padding:8px}
+.dd-tabs{display:flex;gap:6px;margin:12px 0 0;border-bottom:2px solid var(--primary)}
+.dd-tabs button{font:inherit;font-weight:700;font-size:10.5pt;border:1px solid var(--line);border-bottom:0;background:var(--grays);color:var(--ink2);border-radius:10px 10px 0 0;padding:7px 16px;cursor:pointer}
+.dd-tabs button.on{background:var(--primary);border-color:var(--primary);color:#fff}
+.dd-tabs .dd-n{display:inline-block;min-width:20px;text-align:center;border-radius:99px;background:var(--p1);color:#fff;font-size:8pt;padding:1px 6px;margin-left:6px}
+.dd-hide{display:none!important}
+.dd-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.dd button.dd-b{font:inherit;font-size:9.5pt;border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 11px;cursor:pointer}
+.dd button.dd-main{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:700}
+.dd .dd-msg{font-size:8.5pt;color:var(--muted)}
+.dd-card{border:1px solid var(--line);border-left:6px solid var(--p2);border-radius:12px;padding:10px 14px;margin:10px 0;background:#fff;break-inside:avoid}
+.dd-card.P1{border-left-color:var(--p1)} .dd-card.P2{border-left-color:var(--p2)} .dd-card.P3{border-left-color:var(--p3)}
+.dd-card.fin{opacity:.65} .dd-card.fin .dd-title{text-decoration:line-through}
+.dd input,.dd select,.dd textarea{font:inherit;font-size:9.5pt;border:1px solid var(--line);border-radius:8px;padding:5px 8px;background:#fff;color:var(--ink)}
+.dd textarea{width:100%;min-height:44px;resize:vertical;overflow:hidden}
+.dd .dd-title{width:100%;font-weight:700;font-size:11.5pt;color:var(--navy)}
+.dd-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:7px 0}
+.dd-row label,.dd-lb{font-size:8.5pt;font-weight:700;color:var(--muted)}
+.dd-row label>*{margin-left:5px;font-weight:400}
+.dd-lb{display:block;margin:7px 0 3px}
+.dd-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.dd-min{background:#fffdf4!important}
+.dd select.P1{background:var(--p1s);color:var(--p1);font-weight:700} .dd select.P2{background:var(--p2s);color:var(--p2);font-weight:700} .dd select.P3{background:var(--p3s);color:var(--p3);font-weight:700}
+.dd select.s-done{background:var(--p3s);color:var(--p3);font-weight:700} .dd select.s-wait{background:var(--blues);color:var(--blue);font-weight:700} .dd select.s-prog{background:var(--violets);color:var(--violet);font-weight:700}
+.dd input.late{border-color:var(--p1);background:var(--p1s);color:var(--p1);font-weight:700}
+.dd-step{display:grid;grid-template-columns:22px minmax(150px,1fr) 110px 62px 134px 112px 30px;gap:6px;align-items:center;margin:4px 0}
+.dd-step.fin .dd-st{text-decoration:line-through;opacity:.6}
+.dd-x{border:0!important;background:none!important;color:var(--muted);cursor:pointer;font-size:11pt;padding:2px 6px}
+.dd-x:hover{color:var(--p1)}
+@media screen and (max-width:760px){.dd-two{grid-template-columns:1fr}.dd-step{grid-template-columns:22px 1fr 62px 30px}.dd-step .dd-st{grid-column:2/5}}
+.pv{display:none}
+@media print{
+  .tk-ui{display:none!important}
+  .tk-note.has{display:block!important;height:auto!important;min-height:0;field-sizing:content;resize:none;font-size:8.5pt;padding:3px 7px}
+  html,body{font-size:9pt;line-height:1.35}
+  .head{padding:9px 14px;border-radius:10px} .head img{height:38px} .head h1{font-size:14pt} .head .date b{font-size:12pt}
+  .tiles{gap:6px;margin:8px 0} .tile{padding:5px 8px} .tile b{font-size:13pt} .tile span{display:block;font-size:7.5pt;line-height:1.25}
+  .card{padding:6px 11px;margin:6px 0;break-inside:auto;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+  .card h2{font-size:11pt;margin-bottom:3px;break-after:avoid} .subh{break-after:avoid;font-size:9.5pt;margin:5px 0 1px}
+  .timeline{gap:3px} .slot{grid-template-columns:92px 1fr} .slot .time{padding:3px 7px;font-size:8.5pt} .slot .what{padding:3px 8px} .slot .what b{font-size:9.2pt} .slot .meta{font-size:7.8pt}
+  .list li{padding:3px 0;gap:6px;break-inside:avoid} .list .due{font-size:8.2pt} .list li .det{font-size:8pt;line-height:1.3;margin-top:0}
+  .card h2+.meta,.card h2+p,.subh+.meta,.subh+p{break-after:avoid;break-inside:avoid}
+  .list li:has(>.due){position:relative;padding-right:112px} .list li>.due{position:absolute;right:0;top:4px} .list li:has(>.due)>.det{flex:0 0 calc(100% + 112px);margin-right:-112px}
+  .tip{padding:4px 8px;margin:4px 0;font-size:8.8pt} .figs{gap:5px} .figs div{padding:4px 6px;break-inside:avoid} .figs b{font-size:9.2pt} .figs span{display:block;line-height:1.25;font-size:7.5pt} .figs i{font-size:7.3pt;line-height:1.25}
+  .dd>*:not(.pv){display:none!important} .pv{display:block}
+  .pv-t{border:1px solid #cbd5e1;border-left:5px solid var(--p2);border-radius:8px;padding:7px 11px;margin:8px 0;break-inside:avoid}
+  .pv-t.P1{border-left-color:var(--p1)} .pv-t.P3{border-left-color:var(--p3)}
+  .pv-h{display:flex;gap:8px;align-items:baseline} .pv-h b{font-size:11pt;color:var(--navy);flex:1}
+  .pv-h .pv-s{font-size:8.5pt;white-space:nowrap;color:var(--ink2)} .pv-h .late{color:var(--p1);font-weight:700}
+  .pv-2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px}
+  .pv-l{font-size:8pt;font-weight:700;color:var(--muted);margin-bottom:1px}
+  .pv-x{white-space:pre-wrap;overflow-wrap:anywhere}
+  .pv-ln{height:21px;border-bottom:1px solid #b6c2d1}
+  .pv table{width:100%;border-collapse:collapse;margin-top:6px;font-size:8.6pt;table-layout:fixed}
+  .pv th{background:var(--grays);text-align:left;font-size:7.8pt;color:var(--ink2)} .pv th,.pv td{border:1px solid #cbd5e1;padding:3px 6px;vertical-align:top;overflow-wrap:anywhere}
+  .pv tr.fin td:nth-child(2){text-decoration:line-through;color:var(--muted)} .pv tr.blank td{height:21px}
+  .pv .pill{font-size:7.5pt}
+  .foot{margin-top:6px;font-size:7pt}
+}
+@page{@bottom-right{content:counter(page) " / " counter(pages);font-size:8pt;color:#64748b}}
+html,body{color-scheme:light}
+body{padding:10px 12px}
+.mp-date{font:inherit;font-size:9.5pt;border:1px solid rgba(255,255,255,.5);background:rgba(255,255,255,.12);color:#fff;border-radius:8px;padding:4px 8px}
+.mp-date option{color:#0f1b2d}
+.mp-save{font-size:8.5pt;color:var(--muted)} .mp-save.err{color:var(--p1);font-weight:700}
+.mp-empty{border:1px dashed var(--line);border-radius:12px;padding:18px;color:var(--ink2);margin:12px 0}
+.rt-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.rt button,.rt select,.rt input{font:inherit;font-size:9.5pt;border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 10px}
+.rt button{cursor:pointer}.rt button.on,.rt button.main{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:700}
+.rt-sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:8px 0}
+.rt-sum div{background:var(--grays);border-radius:10px;padding:8px 12px}.rt-sum b{display:block;font-size:14pt;color:var(--navy)}.rt-sum span{font-size:8.5pt;color:var(--muted)}
+.rt-card{border:1px solid var(--line);border-left:6px solid var(--p1);border-radius:12px;padding:10px 14px;margin:10px 0;background:#fff}
+.rt-card.sent{border-left-color:var(--p3)}
+.rt-card h2{margin:0 0 4px;font-size:12pt;color:var(--navy)}
+.rt-f{display:grid;grid-template-columns:64px 1fr;gap:6px 8px;align-items:center;margin:8px 0;font-size:9.5pt}
+.rt-f b{color:var(--muted);font-size:8.5pt}.rt-f input{width:100%}
+.rt-warn{background:var(--p2s);color:var(--p2);border-radius:8px;padding:5px 9px;font-size:9pt;margin:6px 0}
+.rt-mail{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#fffdf8;overflow-x:auto;outline-color:var(--primary)}
+.rt-btns{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.rt-msg{font-size:8.8pt;color:var(--p3);font-weight:700}
+@media screen and (max-width:760px){.tiles,.figs{grid-template-columns:repeat(2,1fr)}.cols{grid-template-columns:1fr}.slot{grid-template-columns:92px 1fr}.head{flex-wrap:wrap}.tk-bar{position:static}}
+@media print{body{padding:0}.mp-date{display:none}.rt-card{break-inside:avoid}.rt-btns,.rt-top,.rt-f,.rt-warn{display:none!important}.rt-mail{border:0;padding:0}}
+</style>
+</head>
+<body>
+<div class="head">
+  <img src="icon-192.png" alt="">
+  <div><h1 id="ttl">Daily Plan</h1><div class="sub" id="sub"></div></div>
+  <div class="date"><b id="hd"></b><span id="hw"></span><div class="tk-ui" style="margin-top:4px"><select id="dsel" class="mp-date" title="දිනය"></select></div></div>
+</div>
+<div class="dd-tabs tk-ui" id="tabs"></div>
+<div id="tab-plan"><div class="mp-empty" id="load">Loading...</div></div>
+<div id="tab-director" class="dd dd-hide"></div>
+<div id="tab-rtn" class="rt dd-hide"></div>
+<script>
+'use strict';
+const URL_ = 'https://wsskyomrvhcfpsdukwaw.supabase.co';
+const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Indzc2t5b21ydmhjZnBzZHVrd2F3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM0NjczNDIsImV4cCI6MjEwOTA0MzM0Mn0.IztfmYjaxoxcNFr8JDc-e6rtidcNeicmjy5pGJBoP0Y';
+const $ = id => document.getElementById(id);
+let sess = null;
+// ---------- API: the IMS sign-in in localStorage; always the newest copy, so a refresh token is never used twice ----------
+function latest() {
+  let st = null; try { st = JSON.parse(localStorage.getItem('fu_session') || 'null'); } catch (e) {}
+  if (st && st.access_token && (!sess || (st.expires_at || 0) > (sess.expires_at || 0))) sess = st;
+  return sess;
+}
+function raw(path, body, method, headers) {
+  latest();
+  const h = Object.assign({apikey: KEY, 'Content-Type': 'application/json'}, headers || {});
+  if (sess) h.Authorization = 'Bearer ' + sess.access_token;
+  return fetch(URL_ + path, {method: method || (body === undefined ? 'GET' : 'POST'), headers: h, body: body === undefined ? undefined : JSON.stringify(body)});
+}
+let refP = null;
+function refresh() { if (!refP) refP = refresh1().finally(() => { refP = null; }); return refP; }
+async function refresh1() {
+  // inside the IMS the app renews the login, so both pages share one renewal
+  try { if (window.parent !== window && typeof parent.IMS_REFRESH === 'function') { const ok = await parent.IMS_REFRESH(); latest(); return ok; } } catch (e) {}
+  const was = sess && sess.access_token; latest();
+  if (sess && sess.access_token !== was && (sess.expires_at || 0) * 1000 > Date.now() + 30000) return true;
+  if (!sess || !sess.refresh_token) return false;
+  const r = await fetch(URL_ + '/auth/v1/token?grant_type=refresh_token', {method: 'POST', headers: {apikey: KEY, 'Content-Type': 'application/json'}, body: JSON.stringify({refresh_token: sess.refresh_token})});
+  if (!r.ok) return false;
+  sess = await r.json(); localStorage.setItem('fu_session', JSON.stringify(sess)); return true;
+}
+async function api(path, body, method, headers) {
+  let r = await raw(path, body, method, headers);
+  if (r.status === 401 && await refresh()) r = await raw(path, body, method, headers);
+  if (!r.ok) { let m = ''; try { m = (await r.json()).message || ''; } catch (e) {} throw new Error(m || 'HTTP ' + r.status); }
+  const t = await r.text(); return t ? JSON.parse(t) : null;
+}
+const rpc = (f, b) => api('/rest/v1/rpc/' + f, b || {});
+
+// ---------- helpers ----------
+function mk(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+function btn(cls, txt, fn) { const b = mk('button', cls, txt); b.type = 'button'; b.addEventListener('click', fn); return b; }
+const ymd = d => d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+const today = () => ymd(new Date());
+const dmy = d => d ? d.slice(0, 10).split('-').reverse().join('-') : '';
+const now = () => new Date().toISOString();
+const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], DAYS = ['ඉරිදා', 'සඳුදා', 'අඟහරුවාදා', 'බදාදා', 'බ්‍රහස්පතින්දා', 'සිකුරාදා', 'සෙනසුරාදා'];
+const dobj = s => new Date(s + 'T12:00:00');
+const longD = s => { const d = dobj(s); return d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); };
+const rs = v => Number(v || 0).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const hash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return 'h' + h.toString(36); };
+// the plan's HTML comes from the morning task: scripts, event handlers and outside links are taken out before it is shown
+function clean(html) {
+  const d = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html');
+  d.querySelectorAll('script,style,iframe,object,embed,link,meta,form,img,svg,base').forEach(e => e.remove());
+  d.querySelectorAll('*').forEach(e => [...e.attributes].forEach(a => { if (!['class', 'style', 'title'].includes(a.name) || /url\s*\(|expression/i.test(a.value)) e.removeAttribute(a.name); }));
+  return d.body.innerHTML;
+}
+
+// ---------- saving: changes wait here until the database has them; a copy stays in this browser until then ----------
+const DIRTY = 'myplan-unsaved';
+let dirty = {state: {}, topics: {}}, timer = null, saving = null;
+try { const x = JSON.parse(localStorage.getItem(DIRTY) || 'null'); if (x && x.state && x.topics) dirty = x; } catch (e) {}
+const hasDirty = () => Object.keys(dirty.state).length + Object.keys(dirty.topics).length > 0;
+function keep() { try { if (hasDirty()) localStorage.setItem(DIRTY, JSON.stringify(dirty)); else localStorage.removeItem(DIRTY); } catch (e) {} }
+function note(t, err) { document.querySelectorAll('.mp-save').forEach(e => { e.textContent = t; e.classList.toggle('err', !!err); }); }
+function queue() { keep(); note('Save වෙනවා...'); clearTimeout(timer); timer = setTimeout(flush, 700); }
+function flush() {
+  clearTimeout(timer); if (saving) return saving.then(flush); if (!hasDirty()) return Promise.resolve();
+  const out = dirty; dirty = {state: {}, topics: {}};
+  saving = (async () => {
+    try {
+      for (const d of Object.keys(out.state)) { const s = out.state[d]; const r = await rpc('my_put_state', {p_date: d, p_items: s.items || {}, p_note: s.note === undefined ? null : s.note, p_note_at: s.note_at || null}); delete out.state[d]; if (d === P.date) P.remote = r; }
+      const t = Object.values(out.topics); if (t.length) { await rpc('my_put_topics', {p: t}); out.topics = {}; }
+      if (!hasDirty()) note('Save වුණා ' + new Date().toTimeString().slice(0, 5));
+    } catch (e) {
+      // put back what was not saved, unless something newer was typed meanwhile
+      for (const d in out.state) { const a = out.state[d], b = dirty.state[d]; dirty.state[d] = b ? Object.assign({}, a, b, {items: Object.assign({}, a.items, b.items)}) : a; }
+      dirty.topics = Object.assign({}, out.topics, dirty.topics);
+      note('තාම save වුණේ නැහැ (' + e.message + '). Connection එක ආවම save වෙනවා', true); clearTimeout(timer); timer = setTimeout(flush, 15000);
+    }
+    keep();
+  })().finally(() => { saving = null; });
+  return saving;
+}
+window.addEventListener('online', flush);
+window.addEventListener('pagehide', keep);
+
+// ---------- tab 1: Daily Plan ----------
+const P = {date: '', items: [], days: [], note: null};
+async function loadPlan(d) {
+  P.date = d; const box = $('tab-plan');
+  const day = P.days.find(x => x.plan_date === d);
+  $('hd').textContent = d ? longD(d) : ''; $('hw').textContent = d ? (day && day.day_label || DAY[dobj(d).getDay()]) : '';
+  if (!day) { box.innerHTML = '<div class="mp-empty">තාම plan එකක් නැහැ. උදේ 7.30 task එක ඉවර වුණාම මෙතන පේනවා.</div>'; return; }
+  const [b, s] = await Promise.all([api('/rest/v1/my_plan_days?plan_date=eq.' + d + '&select=body'), api('/rest/v1/my_plan_state?plan_date=eq.' + d + '&select=items,day_note,note_at')]);
+  if (P.date !== d) return;
+  box.innerHTML = clean(b[0].body);
+  const r = s[0] || {items: {}, day_note: ''}, loc = dirty.state[d] || {};
+  const it = Object.assign({}, r.items, loc.items), seen = {};
+  P.items = [];
+  box.querySelectorAll('.timeline .slot:not(.break):not(.buffer), section.card:not(.c-done) .list li').forEach(el => {
+    const sec = el.closest('section'), h = sec && sec.querySelector('h2'), H = h ? h.textContent.trim() : '';
+    const text = (el.classList.contains('slot') ? el.querySelector('.time').textContent + ' · ' + (el.querySelector('.what b') || el.querySelector('.what')).textContent : el.textContent).replace(/\s+/g, ' ').trim();
+    let id = hash(H + '|' + text); seen[id] = (seen[id] || 0) + 1; if (seen[id] > 1) id += '_' + seen[id];
+    P.items.push({id, el, sec: H, text});
+  });
+  const bar = mk('div', 'tk-bar tk-ui');
+  bar.innerHTML = '<span class="tk-prog"></span><span class="tk-meter"><i></i></span>';
+  bar.appendChild(btn('', '📝 අද සටහන', () => { dn.scrollIntoView({behavior: 'smooth', block: 'center'}); dn.focus(); }));
+  bar.appendChild(btn('', '🖨 Print', () => window.print()));
+  bar.appendChild(mk('span', 'mp-save', 'Tick කළ ගමන් save වෙනවා · 💬 = comment'));
+  const tiles = box.querySelector('.tiles'); if (tiles) tiles.insertAdjacentElement('afterend', bar); else box.prepend(bar);
+  P.items.forEach(x => {
+    const el = x.el, s0 = it[x.id] || {}, c = mk('input', 'tk-x tk-ui'), n = mk('textarea', 'tk-note tk-ui'); c.type = 'checkbox'; c.title = 'ඉවරයි';
+    n.placeholder = 'Comment (මොකද වුණේ, ඊළඟට මොකද කරන්නේ)';
+    const b = btn('tk-c tk-ui', '💬', () => { n.style.display = ''; n.focus(); }); b.title = 'Comment';
+    if (el.classList.contains('slot')) { const w = el.querySelector('.what'); w.insertBefore(c, w.firstChild); w.appendChild(b); w.appendChild(n); }
+    else {
+      [...el.childNodes].forEach(t => { if (t.nodeType === 3 && t.textContent.trim()) { const sp = mk('span', 'tk-t'); el.insertBefore(sp, t); sp.appendChild(t); } });
+      el.insertBefore(c, el.firstChild); el.appendChild(b); el.appendChild(n);
+    }
+    c.checked = !!s0.d; n.value = s0.n || ''; n.style.display = n.value ? '' : 'none';
+    x.c = c; x.n = n; x.b = b;
+    const ch = () => { const q = dirty.state[d] = dirty.state[d] || {items: {}}; q.items = q.items || {}; q.items[x.id] = {d: c.checked, n: n.value, at: now(), s: x.sec, t: x.text.slice(0, 400)}; paintPlan(); queue(); };
+    c.addEventListener('change', ch); n.addEventListener('input', ch);
+  });
+  const sec = mk('section', 'card c-note tk-day'); sec.appendChild(mk('h2', '', 'අද සටහන / අලුත් වැඩ'));
+  const dn = mk('textarea'); dn.placeholder = 'දවස තුළ ආපු අලුත් වැඩ, තීරණ, Claude ට කියන්න ඕන දේ මෙතන ලියන්න (එක පේළියකට එකක්)';
+  dn.value = loc.note !== undefined ? loc.note : r.day_note || '';
+  dn.addEventListener('input', () => { const q = dirty.state[d] = dirty.state[d] || {items: {}}; q.note = dn.value; q.note_at = now(); sec.classList.toggle('tk-ui', !dn.value.trim()); queue(); });
+  sec.classList.toggle('tk-ui', !dn.value.trim()); sec.appendChild(dn); box.appendChild(sec); P.note = dn;
+  paintPlan();
+}
+function paintPlan() {
+  let n = 0; P.items.forEach(x => { x.el.classList.toggle('tk-done', x.c.checked); x.b.classList.toggle('has', !!x.n.value); x.n.classList.toggle('has', !!x.n.value); if (x.c.checked) n++; });
+  const g = document.querySelector('.tk-prog'); if (!g) return; g.textContent = 'ඉවර ' + n + ' / ' + P.items.length;
+  document.querySelector('.tk-meter i').style.width = (P.items.length ? n * 100 / P.items.length : 0) + '%';
+}
+// the other device may have ticked something: bring it in, without touching the box being typed in
+async function pullPlan() {
+  const d = P.date; if (!d || !P.items.length) return;
+  const s = (await api('/rest/v1/my_plan_state?plan_date=eq.' + d + '&select=items,day_note'))[0]; if (!s || P.date !== d) return;
+  const q = dirty.state[d] || {};
+  P.items.forEach(x => { const v = s.items[x.id]; if (!v || (q.items && q.items[x.id]) || document.activeElement === x.n) return; x.c.checked = !!v.d; x.n.value = v.n || ''; x.n.style.display = x.n.value ? '' : 'none'; });
+  if (P.note && q.note === undefined && document.activeElement !== P.note) P.note.value = s.day_note || '';
+  paintPlan();
+}
+
+// ---------- tab 2: Discuss with Director ----------
+const TS = ['To discuss', 'Discussed', 'In progress', 'Waiting', 'Done'], SS = ['To do', 'In progress', 'Waiting', 'Done'];
+let list = [], filter = 'open';
+const dbox = $('tab-director');
+function merge(src) {
+  let ch = false;
+  src.forEach(x => { if (!x || !x.id) return; const i = list.findIndex(y => y.id === x.id); if (i < 0) { list.push(x); ch = true; } else if ((x.updatedAt || '') > (list[i].updatedAt || '')) { list[i] = x; ch = true; } });
+  list.forEach(x => { if (!Array.isArray(x.steps)) x.steps = x.steps ? [x.steps] : []; if (!/^P[123]$/.test(x.priority)) x.priority = 'P2'; if (!TS.includes(x.status)) x.status = 'To discuss'; });
+  return ch;
+}
+async function pullTopics() { const r = await api('/rest/v1/my_director_topics?select=data'); if (merge(r.map(x => x.data)) && !dbox.contains(document.activeElement)) renderD(); count(); }
+function touch(x) { x.updatedAt = now(); dirty.topics[x.id] = x; count(); queue(); }
+const uid = () => 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const live = () => list.filter(x => !x.deleted);
+function sel(opts, val, fn, cls) { const s = mk('select', cls || ''); opts.forEach(o => { const p = mk('option', '', o); p.value = o; s.appendChild(p); }); s.value = val; s.addEventListener('change', () => fn(s.value)); return s; }
+const stCls = v => v === 'Done' ? 's-done' : v === 'Waiting' ? 's-wait' : (v === 'In progress' || v === 'Discussed') ? 's-prog' : '';
+function dateIn(x, fin, fn) { const d = mk('input'); d.type = 'date'; d.value = x.date || ''; d.title = 'කරන්න තියෙන දිනය'; const late = () => d.classList.toggle('late', !!d.value && d.value < today() && !fin()); late(); d.addEventListener('change', () => { x.date = d.value; late(); fn(); }); return d; }
+function area(val, ph, cls, fn) { const a = mk('textarea', cls || ''); a.value = val || ''; a.placeholder = ph; const fit = () => { a.style.height = 'auto'; a.style.height = Math.max(44, a.scrollHeight + 2) + 'px'; }; a.addEventListener('input', () => { fit(); fn(a.value); }); setTimeout(fit, 0); return a; }
+function label(t, el) { const l = mk('label', '', t); l.appendChild(el); return l; }
+function card(x) {
+  const c = mk('div', 'dd-card ' + x.priority + (x.status === 'Done' ? ' fin' : '')); c.dataset.id = x.id;
+  const t = mk('input', 'dd-title'); t.value = x.title || ''; t.placeholder = 'Title: Director එක්ක කතා කරන මාතෘකාව'; t.addEventListener('input', () => { x.title = t.value; touch(x); }); c.appendChild(t);
+  const r = mk('div', 'dd-row');
+  r.appendChild(label('Priority', sel(['P1', 'P2', 'P3'], x.priority, v => { x.priority = v; touch(x); renderD(); }, x.priority)));
+  r.appendChild(label('Date', dateIn(x, () => x.status === 'Done', () => touch(x))));
+  r.appendChild(label('Status', sel(TS, x.status, v => { x.status = v; touch(x); renderD(); }, stCls(x.status))));
+  const del = btn('dd-x tk-ui', '🗑', () => { if (del.dataset.ask) { x.deleted = true; touch(x); renderD(); } else { del.dataset.ask = '1'; del.textContent = 'Delete කරන්නද? ආයෙත් click කරන්න'; setTimeout(() => { delete del.dataset.ask; del.textContent = '🗑'; }, 4000); } });
+  del.title = 'Delete'; del.style.marginLeft = 'auto'; r.appendChild(del); c.appendChild(r);
+  const two = mk('div', 'dd-two'), a1 = mk('div'), a2 = mk('div');
+  a1.appendChild(mk('span', 'dd-lb', 'කතා කරන්න ඕන දේවල්')); a1.appendChild(area(x.points, 'Director ට කියන්න / අහන්න ඕන දේ', '', v => { x.points = v; touch(x); }));
+  a2.appendChild(mk('span', 'dd-lb', 'Minutes (meeting එකේ කතා වුණ දේ සහ තීරණ)')); a2.appendChild(area(x.minutes, 'Director කිව්ව දේ, ගත්ත තීරණය', 'dd-min', v => { x.minutes = v; touch(x); }));
+  two.appendChild(a1); two.appendChild(a2); c.appendChild(two);
+  c.appendChild(mk('span', 'dd-lb', 'Steps (meeting එකෙන් පස්සේ කරන්න ඕන දේ)'));
+  x.steps.forEach(s => c.appendChild(step(x, s)));
+  c.appendChild(btn('dd-b tk-ui', '+ Step එකක්', () => { x.steps.push({id: uid(), text: '', who: '', priority: x.priority, date: '', status: 'To do'}); touch(x); renderD(); const f = dbox.querySelectorAll('[data-id="' + x.id + '"] .dd-st'); if (f.length) f[f.length - 1].focus(); }));
+  return c;
+}
+function step(x, s) {
+  const r = mk('div', 'dd-step' + (s.status === 'Done' ? ' fin' : '')), k = mk('input'); k.type = 'checkbox'; k.checked = s.status === 'Done'; k.title = 'ඉවරයි';
+  k.addEventListener('change', () => { s.status = k.checked ? 'Done' : 'To do'; touch(x); renderD(); });
+  const t = mk('input', 'dd-st'); t.value = s.text || ''; t.placeholder = 'කරන්න ඕන දේ'; t.addEventListener('input', () => { s.text = t.value; touch(x); });
+  const w = mk('input'); w.value = s.who || ''; w.placeholder = 'කවුද'; w.addEventListener('input', () => { s.who = w.value; touch(x); });
+  [k, t, w, sel(['P1', 'P2', 'P3'], s.priority || 'P2', v => { s.priority = v; touch(x); renderD(); }, s.priority || 'P2'), dateIn(s, () => s.status === 'Done', () => touch(x)),
+    sel(SS, s.status || 'To do', v => { s.status = v; touch(x); renderD(); }, stCls(s.status)), btn('dd-x tk-ui', '✕', () => { x.steps = x.steps.filter(y => y !== s); touch(x); renderD(); })].forEach(e => r.appendChild(e));
+  return r;
+}
+function addTopic() { filter = 'open'; const x = {id: uid(), title: '', points: '', minutes: '', priority: 'P2', date: '', status: 'To discuss', steps: [], createdAt: now()}; list.push(x); touch(x); renderD(); const f = dbox.querySelector('[data-id="' + x.id + '"] .dd-title'); if (f) { f.scrollIntoView({block: 'center'}); f.focus(); } }
+function shown() { return live().filter(x => filter === 'all' || (filter === 'done') === (x.status === 'Done')).sort((a, b) => (a.status === 'Done') - (b.status === 'Done') || a.priority.localeCompare(b.priority) || (a.date || '9999').localeCompare(b.date || '9999') || (a.createdAt || '').localeCompare(b.createdAt || '')); }
+function printView() {
+  const old = dbox.querySelector('.pv'); if (old) old.remove(); const pv = mk('div', 'pv'); dbox.appendChild(pv);
+  shown().forEach(x => {
+    const c = mk('div', 'pv-t ' + x.priority), h = mk('div', 'pv-h'); h.appendChild(mk('span', 'pill ' + x.priority.toLowerCase(), x.priority)); h.appendChild(mk('b', '', x.title || '(Title නැහැ)'));
+    const s = mk('span', 'pv-s'); if (x.date) { s.appendChild(mk('span', x.date < today() && x.status !== 'Done' ? 'late' : '', dmy(x.date))); s.append(' · '); } s.append(x.status); h.appendChild(s); c.appendChild(h);
+    const g = mk('div', 'pv-2'), p = mk('div'), m = mk('div');
+    p.appendChild(mk('div', 'pv-l', 'කතා කරන්න ඕන දේවල්')); p.appendChild(mk('div', 'pv-x', x.points || ''));
+    m.appendChild(mk('div', 'pv-l', 'Minutes')); if ((x.minutes || '').trim()) m.appendChild(mk('div', 'pv-x', x.minutes)); else for (let i = 0; i < 4; i++) m.appendChild(mk('div', 'pv-ln'));
+    g.appendChild(p); g.appendChild(m); c.appendChild(g);
+    const t = mk('table'), tr = mk('tr'); [['', '4%'], ['Step', '48%'], ['කවුද', '15%'], ['Priority', '9%'], ['Date', '12%'], ['Status', '12%']].forEach(q => { const th = mk('th', '', q[0]); th.style.width = q[1]; tr.appendChild(th); }); t.appendChild(tr);
+    x.steps.forEach(y => { const r = mk('tr', y.status === 'Done' ? 'fin' : ''); [y.status === 'Done' ? '☑' : '☐', y.text, y.who, y.priority, dmy(y.date), y.status].forEach(q => r.appendChild(mk('td', '', q || ''))); t.appendChild(r); });
+    if (x.status !== 'Done') for (let i = x.steps.length; i < Math.max(2, x.steps.length + 1); i++) { const b = mk('tr', 'blank'); for (let k = 0; k < 6; k++) b.appendChild(mk('td', '', k ? '' : '☐')); t.appendChild(b); }
+    c.appendChild(t); pv.appendChild(c);
+  });
+  if (!pv.childNodes.length) pv.appendChild(mk('p', '', 'මාතෘකා නැහැ.'));
+}
+window.addEventListener('beforeprint', printView);
+function renderD() {
+  dbox.textContent = ''; const top = mk('div', 'dd-top tk-ui');
+  top.appendChild(btn('dd-b dd-main', '+ මාතෘකාවක් එකතු කරන්න', addTopic));
+  [['open', 'ඉතුරු ඒවා'], ['done', 'ඉවර ඒවා'], ['all', 'ඔක්කොම']].forEach(f => top.appendChild(btn('dd-b' + (filter === f[0] ? ' dd-main' : ''), f[1], () => { filter = f[0]; renderD(); })));
+  top.appendChild(btn('dd-b', '🖨 Print', () => window.print())); top.appendChild(mk('span', 'mp-save', 'ලියන ගමන් save වෙනවා')); dbox.appendChild(top);
+  const v = shown(); v.forEach(x => dbox.appendChild(card(x))); if (!v.length) dbox.appendChild(mk('p', 'dd-msg', 'මෙතන පෙන්නන්න මාතෘකා නැහැ.')); printView();
+}
+
+// ---------- tab 3: New RTN Cheques (in this export, not in the export before it) + email drafts ----------
+const R = {data: null, contacts: {}, mode: 'op', lang: 'en', due: '', err: ''};
+const rbox = $('tab-rtn');
+const opN = s => s === s.toUpperCase() && s.length > 4 ? s.toLowerCase().replace(/\b\w/g, c => c.toUpperCase()) : s;
+const repN = s => s ? s.replace(/[\s-]+(?:H\d+|\d{4,6})$/i, '').trim() : '';
+const nextDay = () => { const d = new Date(); d.setDate(d.getDate() + 1); if (d.getDay() === 0) d.setDate(d.getDate() + 1); return ymd(d); };
+async function loadR(d) {
+  const [x, c] = await Promise.all([rpc('my_rtn_new', d ? {p_date: d} : {}), api('/rest/v1/my_rtn_contacts?select=*&order=sort')]);
+  R.data = x; R.contacts = {}; c.forEach(k => { R.contacts[k.op_name] = k; }); if (!R.due) R.due = nextDay(); count();
+}
+function groups() {
+  const m = new Map(); R.data.rows.forEach(r => { if (!m.has(r.op_name)) m.set(r.op_name, []); m.get(r.op_name).push(r); });
+  return [...m].map(([op, rows]) => ({op, ops: [op], rows}));
+}
+const addrs = s => s.split(/[;\n]+/).map(x => x.trim()).filter(Boolean);
+const uniq = a => [...new Set(a)];
+function draft(g, lang) {
+  const en = lang === 'en', n = g.rows.length, one = n === 1, sum = g.rows.reduce((a, r) => a + Number(r.amount), 0), D = R.data.date, pr = g.rows.reduce((a, r) => r.prev > a ? r.prev : a, '');
+  const all = g.ops.length > 1, ct = R.contacts[g.op] || {}, sg = R.contacts._sign || {}, names = g.ops.map(opN);
+  const opTxt = names.length > 1 ? names.slice(0, -1).join(', ') + (en ? ' and ' : ' සහ ') + names[names.length - 1] : names[0];
+  const part = g.rows.some(r => Number(r.remaining) !== Number(r.amount));
+  const subject = en ? 'New Returned Cheque' + (one ? '' : 's') + ' Recorded in C40 – ' + opTxt + ' – Rs ' + rs(sum) : opTxt + ': C40 එකට අලුතෙන් දාපු RTN Cheque' + (one ? ' එක' : 's ' + n + 'ක්') + ' (රු. ' + rs(sum) + ')';
+  const td = 'style="border:1px solid #bfc7d1;padding:4px 8px;vertical-align:top"', tr = 'style="border:1px solid #bfc7d1;padding:4px 8px;text-align:right;white-space:nowrap;vertical-align:top"', th = 'style="border:1px solid #bfc7d1;padding:4px 8px;background:#eef2f6;text-align:left"';
+  let t = '<table style="border-collapse:collapse;font-size:11pt"><tr>' + ['No'].concat(all ? ['Operation'] : [], ['Customer', 'Ref No', 'C40 Txn Date', en ? 'Amount (Rs)' : 'ගාන (රු.)'], part ? [en ? 'Balance (Rs)' : 'ඉතුරු (රු.)'] : [], ['Sales Rep']).map(x => '<th ' + th + '>' + x + '</th>').join('') + '</tr>';
+  g.rows.forEach((r, i) => { t += '<tr><td ' + td + '>' + (i + 1) + '</td>' + (all ? '<td ' + td + '>' + esc(opN(r.op_name)) + '</td>' : '') + '<td ' + td + '>' + esc(r.customer) + '</td><td ' + td + '>' + esc(r.ref_no) + '</td><td ' + td + '>' + dmy(r.txn_date) + '</td><td ' + tr + '>' + rs(r.amount) + '</td>' + (part ? '<td ' + tr + '>' + rs(r.remaining) + '</td>' : '') + '<td ' + td + '>' + esc(repN(r.rep) || (en ? 'not assigned in C40' : 'C40 එකේ දාලා නැහැ')) + '</td></tr>'; });
+  if (!one) t += '<tr><td ' + td + ' colspan="' + (all ? 5 : 4) + '"><b>Total</b></td><td ' + tr + '><b>' + rs(sum) + '</b></td>' + (part ? '<td ' + tr + '><b>' + rs(g.rows.reduce((a, r) => a + Number(r.remaining), 0)) + '</b></td>' : '') + '<td ' + td + '></td></tr>';
+  t += '</table>';
+  // facts, only where the C40 data shows them
+  const pts = [], seen = {};
+  g.rows.forEach(r => {
+    const c = r.cust || {}, a = [], k = r.company + r.customer, gap = Math.round((dobj(r.prev) - dobj(r.txn_date)) / 864e5);
+    if (gap >= 3) a.push(en ? 'the C40 transaction date is ' + dmy(r.txn_date) + ', but the cheque first appeared in the C40 report of ' + dmy(D) + '.' : 'C40 එකේ transaction date එක ' + dmy(r.txn_date) + '. ඒත් C40 report එකට මුලින්ම ආවේ ' + dmy(D) + ' දින.');
+    if (!seen[k]) {
+      if (c.after_n) a.push(en ? c.after_n + ' open invoice' + (c.after_n > 1 ? 's' : '') + ' (Rs ' + rs(c.after_rs) + ') ' + (c.after_n > 1 ? 'are' : 'is') + (c.after_n > 1 ? ' dated after that day, the latest on ' : ' dated ') + dmy(c.after_last) + (c.after_n > 1 ? '.' : ', after that day.') : 'ඒ දිනෙන් පස්සේ දාපු invoice' + (c.after_n > 1 ? 's ' + c.after_n + 'ක්' : ' එකක්') + ' (රු. ' + rs(c.after_rs) + ') open තියෙනවා. ' + (c.after_n > 1 ? 'අන්තිම එක ' : 'ඒකේ දිනය ') + dmy(c.after_last) + '.');
+      if (c.o30_n) a.push(en ? c.o30_n + ' invoice' + (c.o30_n > 1 ? 's' : '') + ' (Rs ' + rs(c.o30_rs) + ') ' + (c.o30_n > 1 ? 'are' : 'is') + ' over 30 days.' : 'Invoice' + (c.o30_n > 1 ? 's ' + c.o30_n + 'ක්' : ' එකක්') + ' (රු. ' + rs(c.o30_rs) + ') දවස් 30 පැනලා.');
+      const mine = g.rows.filter(y => y.company + y.customer === k).length;
+      if (c.rtn_n > mine) a.push(en ? 'the customer now has ' + c.rtn_n + ' open returned cheques (Rs ' + rs(c.rtn_rs) + ').' : 'මේ customer ගේ open RTN cheques දැන් ' + c.rtn_n + 'ක් තියෙනවා (රු. ' + rs(c.rtn_rs) + ').');
+      if (Number(c.total) > Number(c.rtn_rs) + 0.5) a.push(en ? 'the total balance is Rs ' + rs(c.total) + '.' : 'මුළු balance එක රු. ' + rs(c.total) + '.');
+      seen[k] = 1;
+    }
+    if (!repN(r.rep)) a.push(en ? 'no sales rep is assigned in C40; please name the person who will follow it up.' : 'C40 එකේ Sales Rep කෙනෙක් දාලා නැහැ. Follow up කරන කෙනාගේ නම එවන්න.');
+    if (a.length) pts.push('<li><b>' + esc(r.customer) + (g.rows.filter(y => y.customer === r.customer).length > 1 ? ' (' + esc(r.ref_no) + ')' : '') + ':</b> ' + a.map(s => s[0].toUpperCase() + s.slice(1)).join(' ') + '</li>');
+  });
+  const due = dobj(R.due), p = s => '<p style="margin:0 0 10px">' + s + '</p>', dear = all ? 'All' : ct.dear || (en ? '[Name]' : '[නම]');
+  const sign = esc(sg.to_list || '').replace(/\n/g, '<br>');
+  let h = '';
+  if (en) {
+    h = p('Dear ' + esc(dear) + ',')
+      + p('According to the C40 report of ' + longD(D) + ', the following returned cheque' + (one ? '' : 's') + ', Rs ' + rs(sum) + (one ? '' : ' in total') + ', ' + (one ? 'has' : 'have') + ' been newly recorded in C40. ' + (one ? 'It was' : 'They were') + ' not in the report of ' + longD(pr) + '.')
+      + t + '<br>' + (pts.length ? p('Please note the following:') + '<ul style="margin:0 0 10px">' + pts.join('') + '</ul>' : '') + p('Please take the following action:')
+      + '<ul style="margin:0 0 10px"><li><b>Finance Manager:</b> confirm the date the bank returned ' + (one ? 'the' : 'each') + ' cheque, the reason for the return, and the reason for any delay in recording it in C40.</li>'
+      + '<li><b>Operation Head and Outstanding Officer:</b> contact ' + (one ? 'the' : 'each') + ' customer, recover the amount (cash or a replacement cheque), and send the expected recovery date' + (one ? '' : ' for each cheque') + '.</li>'
+      + '<li><b>Credit hold:</b> confirm whether further credit supplies are on hold until the cheque' + (one ? ' is' : 's are') + ' settled.</li></ul>'
+      + p('Please send the above details <b>before 12.00 noon on ' + DAY[due.getDay()] + ', ' + longD(R.due) + '</b>, and enter the recovery date and a remark in IMS.')
+      + (sg.dear ? p('This is for the kind information of ' + esc(sg.dear) + '.') : '') + p('Thank you,') + p(sign);
+  } else {
+    h = p(esc(dear === 'All' ? 'සියලුම දෙනා වෙත' : dear.replace(' and ', ' සහ ')) + ',')
+      + p(dmy(D).split('-').reverse().join('.') + ' C40 report එක අනුව, පහත RTN cheque' + (one ? ' එක' : 's ' + n + 'ක්') + ' (රු. ' + rs(sum) + ') C40 එකට අලුතෙන් දාලා තියෙනවා. ' + (one ? 'මේක' : 'මේවා') + ' ' + dmy(pr).split('-').reverse().join('.') + ' report එකේ තිබුණේ නැහැ.')
+      + t + '<br>' + (pts.length ? p('මේ කරුණු බලන්න:') + '<ul style="margin:0 0 10px">' + pts.join('') + '</ul>' : '') + p('කරුණාකරලා මේ දේවල් කරන්න:')
+      + '<ul style="margin:0 0 10px"><li><b>Finance Manager:</b> Bank එකෙන් cheque එක return කළ දිනය, return වුණ හේතුව සහ C40 එකට දාන්න පරක්කු වුණා නම් ඒකට හේතුව එවන්න.</li>'
+      + '<li><b>Operation Head සහ Outstanding Officer:</b> Customer එක්ක කතා කරලා මුදල් (cash හෝ අලුත් cheque එකක්) අයකරගන්න. මුදල් ලැබෙන දිනය එවන්න.</li>'
+      + '<li><b>Credit hold:</b> Cheque එක settle වෙනකම් credit එකට බඩු දෙන එක නවත්තලාද කියලා දැනුම් දෙන්න.</li></ul>'
+      + p('මේ විස්තර <b>' + R.due.replace(/-/g, '.') + ' (' + DAYS[due.getDay()] + ') දහවල් 12.00 ට කලින්</b> එවන්න. Recovery date එක සහ remark එක IMS එකටත් දාන්න.')
+      + (sg.dear ? p('මේ email එක ' + esc(sg.dear) + ' ගේ දැනගැනීම සඳහාත් යොමු කරනවා.') : '') + p('ස්තූතියි,') + p(sign);
+  }
+  return {subject, html: '<div style="font-family:' + (en ? 'Calibri,Arial' : "'Iskoola Pota',Calibri") + ',sans-serif;font-size:11pt;color:#000">' + h + '</div>',
+    to: uniq(g.ops.flatMap(o => addrs((R.contacts[o] || {}).to_list || ''))).join('; '), cc: uniq(g.ops.flatMap(o => addrs((R.contacts[o] || {}).cc_list || ''))).join('; ')};
+}
+async function copyHtml(el) {
+  try { await navigator.clipboard.write([new ClipboardItem({'text/html': new Blob([el.innerHTML], {type: 'text/html'}), 'text/plain': new Blob([el.innerText], {type: 'text/plain'})})]); return true; }
+  catch (e) { return copySync(el); }
+}
+function copySync(el) { const s = getSelection(), r = document.createRange(); r.selectNodeContents(el); s.removeAllRanges(); s.addRange(r); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} s.removeAllRanges(); return ok; }
+const mailOnly = s => addrs(s).map(x => (x.match(/<([^>]+)>/) || [0, x])[1]).filter(x => x.includes('@')).join(';');
+async function saveContact(op, f, v) { const c = R.contacts[op] || (R.contacts[op] = {op_name: op, dear: '', to_list: '', cc_list: ''}); if (c[f] === v) return; const old = c[f]; c[f] = v; try { await api('/rest/v1/my_rtn_contacts', {op_name: op, dear: c.dear, to_list: c.to_list, cc_list: c.cc_list, note: null, updated_at: now()}, 'POST', {Prefer: 'resolution=merge-duplicates,return=minimal'}); c.note = null; } catch (e) { c[f] = old; alert('Contact එක save වුණේ නැහැ: ' + e.message); } }
+function rcard(g) {
+  const d = draft(g, R.lang), sent = g.rows.every(r => r.sent_at), c = mk('div', 'rt-card' + (sent ? ' sent' : '')), solo = g.ops.length === 1;
+  const h = mk('h2', '', (solo ? opN(g.op) : 'All operations') + ': ' + g.rows.length + ' cheque' + (g.rows.length > 1 ? 's' : '') + ', Rs ' + rs(g.rows.reduce((a, r) => a + Number(r.amount), 0)) + ' '); if (sent) h.appendChild(mk('span', 'pill done', 'Email sent')); c.appendChild(h);
+  g.rows.filter(r => r.remark).forEach(r => c.appendChild(mk('div', 'meta', 'IMS remark, ' + r.customer + ': ' + r.remark.text + ' (' + r.remark.by + ', ' + dmy(r.remark.at) + ')')));
+  g.ops.forEach(o => { const k = R.contacts[o]; if (!k) c.appendChild(mk('div', 'rt-warn', opN(o) + ': addresses නැහැ. To සහ CC ලියන්න.')); else if (k.note) c.appendChild(mk('div', 'rt-warn', opN(o) + ': ' + k.note)); });
+  const f = mk('div', 'rt-f'), inp = {};
+  [['To', 'to', 'to_list'], ['CC', 'cc', 'cc_list'], ['Subject', 'subject']].forEach(q => { f.appendChild(mk('b', '', q[0])); const i = mk('input'); i.value = d[q[1]]; inp[q[1]] = i; if (q[2]) { i.placeholder = 'Name <email>; Name <email>'; if (solo) i.addEventListener('change', () => saveContact(g.op, q[2], i.value.trim())); } f.appendChild(i); });
+  if (solo) { f.appendChild(mk('b', '', 'Dear')); const i = mk('input'); i.value = (R.contacts[g.op] || {}).dear || ''; i.placeholder = 'Mr. ...'; i.addEventListener('change', async () => { await saveContact(g.op, 'dear', i.value.trim()); renderR(); }); f.appendChild(i); }
+  c.appendChild(f);
+  const m = mk('div', 'rt-mail'); m.contentEditable = 'true'; m.spellcheck = false; m.innerHTML = d.html; c.appendChild(m);
+  const b = mk('div', 'rt-btns'), msg = mk('span', 'rt-msg');
+  b.appendChild(btn('main', '✉ Outlook draft එක open කරන්න', () => {
+    // copied first, while this page still has the focus; only To, CC and Subject go in the link, never the email text
+    const ok = copySync(m);
+    window.open('https://outlook.office.com/mail/deeplink/compose?to=' + encodeURIComponent(mailOnly(inp.to.value)) + '&cc=' + encodeURIComponent(mailOnly(inp.cc.value)) + '&subject=' + encodeURIComponent(inp.subject.value), '_blank', 'noopener');
+    msg.textContent = ok ? 'Email එක copy වුණා. Outlook එකේ body එක click කරලා Ctrl+V කරන්න' : 'Copy වුණේ නැහැ. "Email එක copy කරන්න" click කරන්න';
+  }));
+  b.appendChild(btn('', '📋 Email එක copy කරන්න', async () => { msg.textContent = await copyHtml(m) ? 'Copy වුණා' : 'Copy වුණේ නැහැ'; }));
+  b.appendChild(btn('', sent ? '↩ Sent mark එක අයින් කරන්න' : '✓ යැව්වා කියලා mark කරන්න', async () => {
+    try {
+      if (sent) for (const r of g.rows) await api('/rest/v1/my_rtn_mail?company=eq.' + r.company + '&ref_no=eq.' + encodeURIComponent(r.ref_no) + '&customer=eq.' + encodeURIComponent(r.customer), undefined, 'DELETE', {Prefer: 'return=minimal'});
+      else await api('/rest/v1/my_rtn_mail', g.rows.map(r => ({company: r.company, customer: r.customer, ref_no: r.ref_no, report_date: R.data.date})), 'POST', {Prefer: 'resolution=merge-duplicates,return=minimal'});
+      g.rows.forEach(r => { r.sent_at = sent ? null : now(); }); count(); renderR();
+    } catch (e) { msg.textContent = e.message; }
+  }));
+  b.appendChild(msg); c.appendChild(b); return c;
+}
+function renderR() {
+  rbox.textContent = ''; if (!R.data) { rbox.appendChild(mk('div', 'mp-empty', R.err || 'Loading...')); return; }
+  const x = R.data, top = mk('div', 'rt-top tk-ui'), s = mk('select');
+  (x.dates || []).forEach(d => { const o = mk('option', '', dmy(d)); o.value = d; s.appendChild(o); }); s.value = x.date;
+  s.addEventListener('change', async () => { try { await loadR(s.value); R.err = ''; } catch (e) { alert(e.message); } renderR(); });
+  top.append('C40 export: '); top.appendChild(s);
+  [['op', 'Operation එකකට එක email'], ['all', 'ඔක්කොම එක email එකක']].forEach(q => top.appendChild(btn(R.mode === q[0] ? 'on' : '', q[1], () => { R.mode = q[0]; renderR(); })));
+  [['en', 'English'], ['si', 'සිංහල']].forEach(q => top.appendChild(btn(R.lang === q[0] ? 'on' : '', q[1], () => { R.lang = q[0]; renderR(); })));
+  top.append('Reply එක ඕන දිනය: '); const du = mk('input'); du.type = 'date'; du.value = R.due; du.addEventListener('change', () => { if (du.value) { R.due = du.value; renderR(); } }); top.appendChild(du); rbox.appendChild(top);
+  x.companies.filter(c => !c.has_today).forEach(c => rbox.appendChild(mk('div', 'rt-warn', c.company + ': ' + dmy(x.date) + ' B2011 export එක IMS එකට ඇවිත් නැහැ, ඒ නිසා ' + c.company + ' cheques මේ ලැයිස්තුවේ නැහැ.')));
+  const prev = uniq(x.companies.map(c => dmy(c.prev))).join(' / '), g = groups();
+  rbox.appendChild(mk('p', 'mp-save', dmy(x.date) + ' C40 export එකේ තියෙන, ඒත් ඊට කලින් export එකේ (' + prev + ') නොතිබුණු open RTN cheques.'));
+  const sm = mk('div', 'rt-sum'); [[x.rows.length, 'අලුත් RTN cheques'], ['Rs ' + rs(x.rows.reduce((a, r) => a + Number(r.amount), 0)), 'එකතුව'], [g.length, 'Operations'], [x.rows.filter(r => !r.sent_at).length, 'Email එකක් යවන්න තියෙන cheques']].forEach(q => { const d = mk('div'); d.appendChild(mk('b', '', q[0])); d.appendChild(mk('span', '', q[1])); sm.appendChild(d); }); rbox.appendChild(sm);
+  if (!x.rows.length) { rbox.appendChild(mk('div', 'mp-empty', 'මේ දවසේ අලුත් RTN cheques නැහැ.')); return; }
+  if (R.mode === 'all' && g.length > 1) rbox.appendChild(rcard({op: '', ops: g.map(q => q.op), rows: x.rows})); else g.forEach(q => rbox.appendChild(rcard(q)));
+}
+
+// ---------- tabs ----------
+const V = {plan: ['items', '📋 Daily Plan', 'Daily Plan'], director: ['dash', '🤝 Discuss with Director', 'Discuss with Director'], rtn: ['report', '🏦 New RTN Cheques', 'New RTN Cheques']};
+let view = 'plan';
+function count() {
+  const n = $('n-director'), r = $('n-rtn'); if (n) n.textContent = live().filter(x => x.status !== 'Done').length;
+  if (r) { const k = R.data ? R.data.rows.filter(x => !x.sent_at).length : 0; r.textContent = k; r.style.display = k ? '' : 'none'; }
+}
+function show(v, quiet) {
+  view = V[v] ? v : 'plan'; for (const k in V) { $('tab-' + k).classList.toggle('dd-hide', k !== view); $('t-' + k).classList.toggle('on', k === view); }
+  $('ttl').textContent = V[view][2]; document.title = V[view][2] + ' ' + (view === 'rtn' && R.data ? R.data.date : P.date); $('dsel').style.display = view === 'plan' ? '' : 'none';
+  if (view === 'director') renderD(); if (view === 'rtn') renderR();
+  if (!quiet) { try { history.replaceState(null, '', '#' + view); } catch (e) {} try { if (window.parent !== window && parent.IMS_MYPLAN) parent.IMS_MYPLAN(V[view][0]); } catch (e) {} }
+}
+window.showView = v => { for (const k in V) if (V[k][0] === v) show(k, true); };
+async function pull() { if (hasDirty()) await flush(); if (hasDirty()) return; try { await Promise.all([pullPlan(), pullTopics()]); } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (hasDirty()) flush(); } else pull(); });
+setInterval(() => { if (!document.hidden) pull(); }, 90000);
+async function start() {
+  for (const k in V) { const b = btn('', V[k][1], () => show(k)); b.id = 't-' + k; if (k !== 'plan') { const n = mk('span', 'dd-n'); n.id = 'n-' + k; b.appendChild(n); } $('tabs').appendChild(b); }
+  try {
+    if (!latest()) throw new Error('IMS එකට login වෙලා නැහැ. මුලින්ම IMS එකට login වෙලා, My Daily Plan menu එකෙන් open කරන්න.');
+    if (!await rpc('my_is_owner')) throw new Error('This page is private.');
+    P.days = await api('/rest/v1/my_plan_days?select=plan_date,day_label&order=plan_date.desc&limit=120');
+  } catch (e) { $('tabs').remove(); $('load').textContent = e.message; return; }
+  merge(Object.values(dirty.topics));
+  const ds = $('dsel'); P.days.forEach(x => { const o = mk('option', '', dmy(x.plan_date)); o.value = x.plan_date; ds.appendChild(o); });
+  ds.addEventListener('change', async () => { await flush(); loadPlan(ds.value).catch(e => { $('tab-plan').textContent = e.message; }); });
+  show(location.hash.slice(1), true);
+  loadPlan(P.days.length ? P.days[0].plan_date : '').catch(e => { $('tab-plan').textContent = e.message; });
+  pullTopics().then(() => { if (view === 'director') renderD(); }).catch(() => {});
+  loadR().then(() => { if (view === 'rtn') renderR(); }).catch(e => { R.err = e.message; if (view === 'rtn') renderR(); });
+  if (hasDirty()) flush();
+}
+start();
+</script>
+</body>
+</html>
