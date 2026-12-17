@@ -695,7 +695,9 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   // ---- v7.33 (2026-12-11, Oshan): Daily collection by operation (week) = the "by account" report with the operation totals only (no bank accounts)
   function arOpw() {
     const R = C.ar; R.wws = R.wws || R.ws || monday(new Date());
-    const X = arWkData(), {ws, days, rows} = X, we = days[6];
+    const X = arWkData();
+    X.rows = X.rows.filter(r => r.gl.length || r.n !== 'GT - Madawala');   // v8.9.1 (2026-12-17, Oshan): not shown in this report (row, its target, Excel) while it has no collection account
+    const {ws, days, rows} = X, we = days[6];
     const xs = (c, t) => t ? '<td class="n"><span class="' + (c - t >= 0 ? 'up' : 'down') + '">' + am(c - t) + '</span></td><td class="n">' + pct(c, t) + '%</td>' : '<td></td><td></td>';
     const dc = (v, d) => '<td class="n">' + (v == null ? '<span class="hint">' + (ymd(d) > X.tk ? '' : '-') + '</span>' : money0(v)) + '</td>';
     const D = days.map((d, i) => ymd(d) > X.tk ? null : sumA(rows.map(r => r.dv[i] || 0))), TT = sumA(rows.map(r => r.tot)), anyT = rows.some(r => r.t != null), TG = sumA(rows.map(r => r.t || 0));
