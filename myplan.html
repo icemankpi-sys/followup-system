@@ -452,7 +452,7 @@ function draft(g, lang) {
     h = p('Dear ' + esc(dear) + ',')
       + p('According to the C40 report of ' + longD(D) + ', the following returned cheque' + (one ? '' : 's') + ', Rs ' + rs(sum) + (one ? '' : ' in total') + ', ' + (one ? 'has' : 'have') + ' been newly recorded in C40. ' + (one ? 'It was' : 'They were') + ' not in the report of ' + longD(pr) + '.')
       + t + '<br>' + (pts.length ? p('Please note the following:') + '<ul style="margin:0 0 10px">' + pts.join('') + '</ul>' : '') + p('Please take the following action:')
-      + '<ul style="margin:0 0 10px"><li><b>Finance Manager:</b> confirm the date the bank returned ' + (one ? 'the' : 'each') + ' cheque, the reason for the return, and the reason for any delay in recording it in C40.</li>'
+      + '<ul style="margin:0 0 10px"><li><b>Finance Manager:</b> resolve the returned cheque' + (one ? '' : 's') + ' / give instructions for further action / follow up.</li>'
       + '<li><b>Operation Head and Outstanding Officer:</b> contact ' + (one ? 'the' : 'each') + ' customer, recover the amount (cash or a replacement cheque), and send the expected recovery date' + (one ? '' : ' for each cheque') + '.</li>'
       + '<li><b>Credit hold:</b> confirm whether further credit supplies are on hold until the cheque' + (one ? ' is' : 's are') + ' settled.</li></ul>'
       + p('Please send the above details <b>before 12.00 noon on ' + DAY[due.getDay()] + ', ' + longD(R.due) + '</b>, and enter the recovery date and a remark in IMS.')
@@ -461,7 +461,7 @@ function draft(g, lang) {
     h = p(esc(dear === 'All' ? 'සියලුම දෙනා වෙත' : dear.replace(' and ', ' සහ ')) + ',')
       + p(dmy(D).split('-').reverse().join('.') + ' C40 report එක අනුව, පහත RTN cheque' + (one ? ' එක' : 's ' + n + 'ක්') + ' (රු. ' + rs(sum) + ') C40 එකට අලුතෙන් දාලා තියෙනවා. ' + (one ? 'මේක' : 'මේවා') + ' ' + dmy(pr).split('-').reverse().join('.') + ' report එකේ තිබුණේ නැහැ.')
       + t + '<br>' + (pts.length ? p('මේ කරුණු බලන්න:') + '<ul style="margin:0 0 10px">' + pts.join('') + '</ul>' : '') + p('කරුණාකරලා මේ දේවල් කරන්න:')
-      + '<ul style="margin:0 0 10px"><li><b>Finance Manager:</b> Bank එකෙන් cheque එක return කළ දිනය, return වුණ හේතුව සහ C40 එකට දාන්න පරක්කු වුණා නම් ඒකට හේතුව එවන්න.</li>'
+      + '<ul style="margin:0 0 10px"><li><b>Finance Manager:</b> Cheque RTN එක නිරාකරණය / ඉදිරි කටයුතු කිරීමට උපදෙස් / Follow-up කරන්න.</li>'
       + '<li><b>Operation Head සහ Outstanding Officer:</b> Customer එක්ක කතා කරලා මුදල් (cash හෝ අලුත් cheque එකක්) අයකරගන්න. මුදල් ලැබෙන දිනය එවන්න.</li>'
       + '<li><b>Credit hold:</b> Cheque එක settle වෙනකම් credit එකට බඩු දෙන එක නවත්තලාද කියලා දැනුම් දෙන්න.</li></ul>'
       + p('මේ විස්තර <b>' + R.due.replace(/-/g, '.') + ' (' + DAYS[due.getDay()] + ') දහවල් 12.00 ට කලින්</b> එවන්න. Recovery date එක සහ remark එක IMS එකටත් දාන්න.')
