@@ -9,6 +9,7 @@
 // Pages: items = PO Approval, dash = Purchase Orders, report = Plans, Stock & Sales. Access: module 'po' per operation
 // (View = see, Edit = upload plans and POs, Full = also decide on a PO and cancel it). Needs Supabase/64 purchase orders vs demand plan.sql.
 // v9.3 (2026-12-18, Supabase/71): Stock on the way = approved items of other POs not marked Received; added to the stock in the buffer check. Received date on the Purchase Orders list (Edit access); over 14 days not received = red warning.
+// v9.4 (2026-12-18, Supabase/72): what came per PO line is found from the morning stock files (po_match_receipts, run by Push-CblPoDataToIMS.ps1); on the way = line qty - what came.
 // Uses the main script's globals at run time only (api, fetchAll, $, esc, money, lvl, rank, me, mod, page, go).
 (function () {
   const css = document.createElement('style');
@@ -68,7 +69,8 @@
   // ---------- data ----------
   async function load(force) {
     if (S.loaded && !force) return;
-    const [p, o, k, f, ap, ct] = await Promise.all([fetchAll('/rest/v1/po_plans?select=*&order=month.desc,operation,version.desc'), fetchAll('/rest/v1/po_orders?select=*&order=po_date.desc,id.desc'), fetchAll('/rest/v1/po_packs?select=code,pack&order=code'), fetchAll('/rest/v1/po_files?select=id,operation,kind,from_date,to_date,full_period,file_name,by_name,updated_at&order=to_date.desc,id.desc'), fetchAll('/rest/v1/po_approvals?select=*&order=id.desc'), fetchAll('/rest/v1/po_contacts?select=*&order=operation')]);
+    const [p, o, k, f, ap, ct, rc] = await Promise.all([fetchAll('/rest/v1/po_plans?select=*&order=month.desc,operation,version.desc'), fetchAll('/rest/v1/po_orders?select=*&order=po_date.desc,id.desc'), fetchAll('/rest/v1/po_packs?select=code,pack&order=code'), fetchAll('/rest/v1/po_files?select=id,operation,kind,from_date,to_date,full_period,file_name,by_name,updated_at&order=to_date.desc,id.desc'), fetchAll('/rest/v1/po_approvals?select=*&order=id.desc'), fetchAll('/rest/v1/po_contacts?select=*&order=operation'), fetchAll('/rest/v1/po_receipts?select=order_id,row_no,found,qty,recv,first_date,last_date&order=order_id,row_no').catch(() => [])]);
+    S.rc = {}; rc.forEach(x => (S.rc[x.order_id] = S.rc[x.order_id] || []).push(x));
     S.plans = p; S.orders = o; S.files = f; S.appr = ap; S.ct = {}; ct.forEach(x => S.ct[x.operation] = x); S.packs = {}; k.forEach(x => S.packs[x.code] = Number(x.pack)); S.ol = {}; S.loaded = true;
   }
   const planOf = (o, m) => S.plans.find(p => p.operation === o && p.month.slice(0, 7) === m);   // newest version first
@@ -126,6 +128,13 @@
   // v9.3 (Oshan, 2026-12-18): stock on the way = items OK / OK to special order on other approved POs of the operation that are not received yet
   //   (or received on / after the day of the stock file, so not in it yet); it is added to the current stock in the buffer check
   const LATE = 14, daysAgo = d => d ? Math.floor((Date.now() - new Date(d + 'T00:00:00').getTime()) / 864e5) : 0;
+  // v9.4 (Supabase/72): received per PO line, found by po_match_receipts() from the morning stock files; under 10% of the line = noise, not counted
+  const rcOf = (id, row) => (S.rc[id] || []).find(x => x.row_no === row) || null;
+  const rcGot = x => x && Number(x.recv) >= Number(x.qty) * 0.1 ? Number(x.recv) : 0;
+  function rcSum(id) {   // a PO: lines received in full (90%), in part, not yet, and the last stock file that showed goods
+    const a = S.rc[id] || [], full = a.filter(x => rcGot(x) >= Number(x.qty) * 0.9).length, part = a.filter(x => rcGot(x) && rcGot(x) < Number(x.qty) * 0.9).length;
+    return {n: a.length, full, part, last: a.reduce((m, x) => x.last_date && rcGot(x) && x.last_date > m ? x.last_date : m, '')};
+  }
   function approve(po, lines, prior, find, stock, sales, dec, onway) {
     return lines.map(x => {
       const p = find(x), codes = new Set([codeKey(x.code), p && codeKey(p.fg)].filter(Boolean)), hc = new Set([hKey(x.code), p && hKey(p.hc)].filter(Boolean)), names = new Set([nameKey(x.description), p && nameKey(p.product)].filter(Boolean));
@@ -143,7 +152,7 @@
       const up = n => r.pack ? Math.ceil(n / r.pack) * r.pack : n;
       const wl = (onway || []).filter(w => codes.has(codeKey(w.l.code)) || names.has(nameKey(w.l.description)));
       r.way = wl.reduce((s, w) => s + Number(w.l.qty || 0), 0); r.wayLate = wl.some(w => w.late);
-      r.wayTxt = wl.map(w => q(w.l.qty) + ' on ' + w.po.po_no + ' (' + dmy(w.po.po_date) + (w.late ? ', not received after ' + daysAgo(w.po.po_date) + ' days' : '') + ')').join(', ');
+      r.wayTxt = wl.map(w => q(w.l.qty) + ' on ' + w.po.po_no + ' (' + dmy(w.po.po_date) + (w.got ? ', ' + q(w.got) + ' of ' + q(w.all) + ' already came' : '') + (w.late ? ', not received after ' + daysAgo(w.po.po_date) + ' days' : '') + ')').join(', ');
       r.room = r.stock == null || r.buf == null ? null : up(Math.max(0, r.buf - Math.max(0, r.stock) - r.way));
       // a decided row keeps its figures; the status is worked out from them with the present rule
       r.d = dec.find(d => d.row_no === x.row_no) || null;
@@ -235,7 +244,9 @@
     const wc = po ? S.orders.filter(x => x.operation === o && x.status === 'active' && x.id !== po.id && x.po_date && daysAgo(x.po_date) <= 120 && (!x.received_at || (sf && x.received_at >= sf.to_date))) : [];
     const ids = [...new Set(asc.map(x => x.id).concat(wc.map(x => x.id)))];
     const [pl, ol, stock, sales, dec, wol] = await Promise.all([plan ? planLines(plan.id) : [], orderLines(asc.map(x => x.id)), sf ? fileLines(sf) : null, lf ? fileLines(lf) : null, ids.length ? fetchAll('/rest/v1/po_decisions?select=*&order_id=in.(' + ids.join(',') + ')&order=order_id,row_no') : [], orderLines(wc.map(x => x.id))]);
-    const onway = []; wc.forEach((y, k) => wol[k].forEach(l => { const z = dec.find(e => e.order_id === y.id && e.row_no === l.row_no); if (z && (z.decision === 'ok' || z.decision === 'special')) onway.push({po: y, l, late: !y.received_at && daysAgo(y.po_date) > LATE}); }));
+    const onway = []; wc.forEach((y, k) => wol[k].forEach(l => { const z = dec.find(e => e.order_id === y.id && e.row_no === l.row_no); if (!z || (z.decision !== 'ok' && z.decision !== 'special')) return;
+      const got = rcGot(rcOf(y.id, l.row_no)), rem = Number(l.qty || 0) - got; if (rem < 0.5) return;
+      onway.push({po: y, l: Object.assign({}, l, {qty: rem}), got, all: Number(l.qty || 0), late: !y.received_at && daysAgo(y.po_date) > LATE}); }));
     const wayIds = new Set(onway.map(w => w.po.id)), lateP = [...new Set(onway.filter(w => w.late).map(w => w.po.po_no))];
     if (!here('items') || o !== S.op || m !== S.month) return;
     const ap = po && apprOf(po.id), canDo = can(o, 'full'), full = canDo && !ap, edit = can(o, 'edit');
@@ -269,7 +280,7 @@
       if (S.view !== 'po') { const a2 = also(r); return '<tr' + (r.need ? ' class="need"' : '') + '><td>' + esc(r.code) + '</td><td>' + esc(r.item) + sm(r.cdo ? 'CDO plan: ' + esc(r.cdo) : '') + '</td><td class="n">' + stk(r) + '</td><td class="n">' + wy(r) + '</td><td class="n">' + bfr(r) + '</td><td class="n"><b>' + q(r.qty) + '</b>' + sm((Number(r.x.cases) ? q(r.x.cases) + ' ' + esc(r.x.case_type || '') + ' &middot; ' : '') + 'Rs ' + money(r.value)) + sm(a2 ? '<span style="color:#8a5a00">' + a2 + '</span>' : '') + '</td><td>' + stat + '</td><td>' + dcs + '</td></tr>'; }
       return '<tr><td>' + esc(r.code) + '</td><td>' + esc(r.item) + '</td><td class="n">' + money(r.x.cases) + '</td><td>' + esc(r.x.case_type || '') + '</td><td>' + esc(r.x.uom || '') + '</td><td class="n"><b>' + q(r.qty) + '</b></td><td class="n">' + (r.x.rate == null ? '' : Number(r.x.rate).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 5})) + '</td><td class="n">' + money(r.value) + '</td><td class="n ap1">' + stk(r) + '</td><td class="n">' + wy(r) + '</td><td class="n">' + bfr(r) + '</td><td>' + stat + '</td><td>' + dcs + '</td></tr>'; }).join('');
     $('poNt').innerHTML = '<b>Approval check</b> (Iceman IMS): ' + (sf ? 'stock as of ' + dmy(sf.to_date) : 'stock not uploaded') + (lf ? ', sales ' + dmy(lf.from_date) + ' to ' + dmy(lf.to_date) + (lf.full_period ? '' : ' (less than 2 months, so the buffer is low)') : ', sales not uploaded') + (plan ? ', demand plan ' + esc(mName(m)) + ' version ' + plan.version : ', no demand plan') + '. Decisions: OK ' + dn('ok').length + ', Reject ' + dn('reject').length + ', Special ' + dn('special').length + ', not decided ' + rows.filter(r => !r.d).length + '. Approved value before VAT ' + money(sv(dn('ok')) + sv(dn('special'))) + (po.kind === 'extra' ? '. Special order PO, outside the demand plan' + (po.approved_by ? ', requested by ' + esc(po.approved_by) : '') : '') + (ap ? '. <b>Approval finished: ' + RES[ap.result][0] + '</b>, ' + esc(ap.by_name || '') + ' ' + dmy(ap.at) : '') + (po.note ? '. Note: ' + esc(po.note) : '')
-      + '.<br>Quantities in pieces. Current Stock = stock in the location (expired / short expiry not counted). Stock on the way = items approved (OK / OK to special order) on other POs of the operation that are not marked Received yet; it is added to the current stock in the buffer check. Buffer Stock = 40% of the sales of the last 2 months. Inside the buffer = in the plan, and the stock + on the way + this PO stays inside the buffer; anything over the plan is shown next to it. Over demand plan = above both the plan and the buffer. With plan = within the plan, but above the buffer. A decided item keeps the figures of the time of the decision.' + (canDo ? '' : ' Decisions need Full access.');
+      + '.<br>Quantities in pieces. Current Stock = stock in the location (expired / short expiry not counted). Stock on the way = items approved (OK / OK to special order) on other POs of the operation that have not come yet (what came is found each morning from the C40 stock files, or the PO is marked Received by hand); it is added to the current stock in the buffer check. Buffer Stock = 40% of the sales of the last 2 months. Inside the buffer = in the plan, and the stock + on the way + this PO stays inside the buffer; anything over the plan is shown next to it. Over demand plan = above both the plan and the buffer. With plan = within the plan, but above the buffer. A decided item keeps the figures of the time of the decision.' + (canDo ? '' : ' Decisions need Full access.');
     Object.assign(PR, {po, rows, decT, note: $('poNt').innerHTML}); if (!PR.on) { PR.on = true; addEventListener('beforeprint', printFoot); }
     if (ap) mailOn(po, ap);
     if (!full) return;
@@ -458,8 +469,10 @@
   function rcvCell(x, o) {
     if (x.status !== 'active') return '';
     if (x.received_at) return '<span class="po-st po-ok">Received ' + dmy(x.received_at) + '</span><div class="hint" style="margin:0">' + esc(x.received_by || '') + '</div>' + (can(o, 'edit') ? '<button type="button" class="btn" data-rv="' + x.id + '" style="padding:2px 8px;font-size:12px">Undo</button>' : '');
-    const late = apprOf(x.id) && daysAgo(x.po_date) > LATE;
-    return (late ? '<div class="po-bad" style="font-size:12px">Received? ' + daysAgo(x.po_date) + ' days since the PO</div>' : apprOf(x.id) ? '<div class="hint" style="margin:0">on the way</div>' : '')
+    const rs = rcSum(x.id), done = rs.n && rs.full === rs.n, late = apprOf(x.id) && !done && daysAgo(x.po_date) > LATE;
+    const auto = !rs.n ? '' : done ? '<span class="po-st po-ok" title="Found in the C40 stock files">Received (stock ' + dmy(rs.last) + ')</span>' : rs.full || rs.part ? '<span class="po-st po-case" title="Found in the C40 stock files">Came: ' + rs.full + ' of ' + rs.n + ' items in full' + (rs.part ? ', ' + rs.part + ' in part' : '') + '</span>' : '';
+    if (done) return auto + '<div class="hint" style="margin:0">from the stock file</div>';
+    return auto + (late ? '<div class="po-bad" style="font-size:12px">Received? ' + daysAgo(x.po_date) + ' days since the PO</div>' : apprOf(x.id) && !auto ? '<div class="hint" style="margin:0">on the way</div>' : '')
       + (can(o, 'edit') ? '<span style="display:flex;gap:4px;align-items:center"><input type="date" data-rd="' + x.id + '" value="' + today() + '" min="' + (x.po_date || '') + '" max="' + today() + '" style="padding:2px 4px"><button type="button" class="btn" data-rv="' + x.id + '" style="padding:2px 8px;font-size:12px">Received</button></span>' : '');
   }
   async function pgOrders() {
