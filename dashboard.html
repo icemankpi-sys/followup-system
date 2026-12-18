@@ -285,7 +285,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <span id="rtCtl"><select id="rtYear" onchange="store('c40d_rtYear', this.value); $('rtMon').value = ''; store('c40d_rtMon', ''); render()" title="Year the cheque was returned"></select>
     <select id="rtMon" onchange="store('c40d_rtMon', this.value); render()" title="Month the cheque was returned"></select>
     <select id="rtOp" onchange="rtnPick(this.value)" title="Operation"></select></span>
-  <span id="tvCtl"><select id="tvWeek" onchange="store('c40d_tvWeek', this.value); load()" title="Week: Tuesday to Tuesday (ERP of the Tuesday, collections in the exports Wed to next Tue)"></select></span>
+  <span id="tvCtl"><select id="tvWeek" onchange="store('c40d_tvWeek', this.value + '|' + tvToday()); load()" title="Week: Tuesday to Tuesday (ERP of the Tuesday, collections in the exports Wed to next Tue)"></select></span>
   <select id="units" onchange="render()"><option value="rs">Rs (as C40)</option><option value="mn">Rs Mn</option></select>
   <label><input type="checkbox" id="oCur" onchange="render()">Current column</label>
   <label><input type="checkbox" id="oMcc" onchange="render()">MCC Colombo</label>
@@ -1179,7 +1179,7 @@ function renderDrill() {
   VIS.forEach((c, i) => {
     const open = DRX.has(c.name), id = 'c|' + c.name;
     body += `<tr data-cu="${i}"${open ? ' class="rx"' : ''}><td class="rk">${i + 1}</td><td class="cu"><span class="tw">${open ? '▼' : '▶'}</span>${esc(c.name)}${icBadge(c.cm)}</td>` +
-      cols.map(b => num(id, b[0], c[b[0]])).join('') +
+      cols.map(b => num(id, b[0], c[b[0]])).join('') +
       `<td class="n tt${cs(id + '|total')}" style="--w:${(c.total / maxT * 100).toFixed(1)}%"${ck(id + '|total', c.total)}>${money(c.total)}</td>` +
       `<td class="n">${c.n}</td><td class="n${shade(drBand(c.old), 1)}">${c.old}</td></tr>`;
     if (open) body += `<tr class="bd"><td colspan="${NC}"><table class="bdt"><thead><tr><th>Ref No</th><th>Type</th><th>Invoice date</th><th>Due date</th><th>Days</th><th>Age band</th><th>Amount</th><th>Paid / credited</th><th>Remaining</th><th>Comment</th></tr></thead><tbody>` +
@@ -1612,6 +1612,7 @@ async function tvLines() {
   l.forEach(x => { if (x.parent && !l.some(p => p.ord === x.parent)) x.parent = null; });
   return l;
 }
+function tvToday() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 // week list for the week picker (#tvWeek), shared by Target vs Achieved and Daily Growth
 async function tvWeeks(force) {
     if (!TVW || force) {
@@ -1621,7 +1622,9 @@ async function tvWeeks(force) {
         api(`/rest/v1/c40_week_sheet_history?select=week_start,week_label&variant=eq.all&ord=eq.${o1}&band=eq.61-90&order=week_start.desc`)]);
       TVW = [...a.filter(x => x.week_start >= TV_CUT).map(x => ({w: x.week_start, live: true, through: x.through})),
              ...h.filter(x => x.week_start < TV_CUT).map(x => ({w: x.week_start, live: false, label: x.week_label}))];
-      const keep = $('tvWeek').value || store('c40d_tvWeek');
+      // v9.1: a week picked by hand is kept for that day only; on a new day the newest week opens
+      const sv = (store('c40d_tvWeek') || '').split('|');
+      const keep = $('tvWeek').value || (sv[1] === tvToday() ? sv[0] : '');
       $('tvWeek').innerHTML = TVW.map(w => `<option value="${w.w}">${esc(w.live ? tvLabel(w) : w.label + ' · as published')}</option>`).join('');
       $('tvWeek').value = TVW.some(w => w.w === keep) ? keep : (TVW[0] || {}).w || '';
     }
