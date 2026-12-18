@@ -245,7 +245,7 @@
     const ids = [...new Set(asc.map(x => x.id).concat(wc.map(x => x.id)))];
     const [pl, ol, stock, sales, dec, wol] = await Promise.all([plan ? planLines(plan.id) : [], orderLines(asc.map(x => x.id)), sf ? fileLines(sf) : null, lf ? fileLines(lf) : null, ids.length ? fetchAll('/rest/v1/po_decisions?select=*&order_id=in.(' + ids.join(',') + ')&order=order_id,row_no') : [], orderLines(wc.map(x => x.id))]);
     const onway = []; wc.forEach((y, k) => wol[k].forEach(l => { const z = dec.find(e => e.order_id === y.id && e.row_no === l.row_no); if (!z || (z.decision !== 'ok' && z.decision !== 'special')) return;
-      const got = rcGot(rcOf(y.id, l.row_no)), rem = Number(l.qty || 0) - got; if (rem < 0.5) return;
+      const got = rcGot(rcOf(y.id, l.row_no)), rem = Number(l.qty || 0) - got; if (rem < 0.5 || got >= Number(l.qty || 0) * 0.9) return;   // 90% in = the line is in (as on the list)
       onway.push({po: y, l: Object.assign({}, l, {qty: rem}), got, all: Number(l.qty || 0), late: !y.received_at && daysAgo(y.po_date) > LATE}); }));
     const wayIds = new Set(onway.map(w => w.po.id)), lateP = [...new Set(onway.filter(w => w.late).map(w => w.po.po_no))];
     if (!here('items') || o !== S.op || m !== S.month) return;
