@@ -297,7 +297,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <button onclick="toggleTheme()">Light / Dark</button>
   <button onclick="load()">Refresh</button>
   <button onclick="window.print()">Print / PDF</button>
-  <button class="xlb" id="dsXl" onclick="designXlsx()" title="All Operation Total and Operation details: every customer with its open invoices, Comment 1, Comment 2 …, one sheet per operation. Other reports: the report as on the screen">⬇ Excel (with design)</button>
+  <button class="xlb" id="dsXl" onclick="designXlsx()" title="The report as on the screen (tiles, table, colours). Inside Operation details: every customer with its open invoices, Comment 1, Comment 2 …">⬇ Excel (with design)</button>
   <button class="xlb" id="cmXl" onclick="commentsXlsx()" title="RTN cheques and Outstanding by outlet, with and without comments; every comment in its own column">⬇ Excel with comments</button>
   <button onclick="downloadCsv()" title="Download the report's tables as a CSV file: plain data, no colours or layout">⬇ CSV (data only)</button>
   <button class="pri" onclick="present(true)">▶ Present</button>
@@ -2050,7 +2050,7 @@ function xlsxBuild() {
   const rows = [], merges = []; let r = 0, maxC = 1;
   const put = (row, col, cell) => { (rows[row] = rows[row] || [])[col] = cell; maxC = Math.max(maxC, col + 1); };
   const val = (txt, base) => {   // text as shown -> number + format, or text
-    const s = String(txt).replace(/\s+/g, ' ').trim().replace(/−/g, '-');
+    const s = String(txt).replace(/[▸▾►▶]/g, '').replace(/\s+/g, ' ').trim().replace(/−/g, '-');
     let m = s.match(/^([+-]?)(\d+(?:\.(\d+))?)%$/);
     if (m) { const d = m[3] ? m[3].length : 0, f = '0' + (d ? '.' + '0'.repeat(d) : '') + '%'; return {v: (m[1] === '-' ? -1 : 1) * m[2] / 100, s: {...base, fmt: m[1] ? '+' + f + ';-' + f + ';' + f : f}}; }
     m = s.match(/^(\()?([+-]?)([\d,]*\d(?:\.(\d+))?)\)?$/);
@@ -2060,7 +2060,7 @@ function xlsxBuild() {
   };
   const cellStyle = el => {
     const cs = getComputedStyle(el); let fill = null, hatch = false;
-    if (cs.backgroundImage && cs.backgroundImage !== 'none' && /gradient/.test(cs.backgroundImage)) hatch = true;
+    if (cs.backgroundImage && /repeating-linear-gradient/.test(cs.backgroundImage)) hatch = true;   // v9.2: the Total share bar (plain linear-gradient) is not hatching
     for (let e = el; e && e !== b; e = e.parentElement) { const c = argb(getComputedStyle(e).backgroundColor); if (c) { fill = c; break; } }
     return {fill: fill === 'FFFFFFFF' ? null : fill, hatch, color: argb(cs.color), b: +cs.fontWeight >= 600 ? 1 : 0, i: cs.fontStyle === 'italic' ? 1 : 0,
       h: /center/.test(cs.textAlign) ? 'center' : /right|end/.test(cs.textAlign) ? 'right' : 'left', bd: 1,
@@ -2265,7 +2265,8 @@ async function cmBuild(d) {
 // and every comment of the invoice in its own column (Comment 1 = latest). First sheet = summary. In Operation details the age band
 // filter, the comment filter and the search on the screen apply. Every other report keeps the file that looks like the screen.
 async function designXlsx() {
-  if (!(curReport === 'total' || (DR && curReport === 'lw'))) { downloadXlsx(); return; }
+  // v9.2 (Oshan 2026-12-18): All Operation Total itself = the board as on the screen (tiles + class table); the customer / invoice file only inside Operation details
+  if (!(DR && (curReport === 'total' || curReport === 'lw'))) { downloadXlsx(); return; }
   const b = $('dsXl'), d = $('dsel').value; if (!d || b.disabled) return;
   const was = b.textContent; b.disabled = true; b.textContent = 'Preparing…';
   try { await cuBuild(d); } catch (e) { alert('The Excel file could not be made: ' + e.message); }
