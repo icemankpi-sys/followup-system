@@ -445,7 +445,7 @@ async function load() {
       nc ? api(`/rest/v1/c40_cargills_class?report_date=eq.${d}&select=company,class,total`) : [],
       prevDate ? api(`/rest/v1/${view}?report_date=eq.${prevDate}&select=${cols}`) : [],
       // v9.5: the journal lines of the day, and what is needed to see whether that day's B2001 has them in its total
-      tot ? apiAll(`/rest/v1/c40_b2011?report_date=eq.${d}&txn_type=ilike.journal*&select=company,class,customer,ref_no,txn_date,days,remaining&order=company,class,customer,ref_no,txn_date,remaining`) : [],
+      tot ? apiAll(`/rest/v1/c40_b2011?report_date=eq.${d}&txn_type=ilike.journal*&select=company,class,customer,txn_type,ref_no,txn_date,due_date,days,amount,remaining&order=company,class,customer,ref_no,txn_date,remaining`) : [],
       tot ? api(`/rest/v1/c40_class_summary?report_date=eq.${d}&select=company,class,total,src`) : [],
       tot ? api(`/rest/v1/c40_class_b2011?report_date=eq.${d}&select=company,class,total`) : []
     ]);
@@ -458,7 +458,7 @@ async function load() {
 // ---------- Journal (net) column (v9.5, Oshan 2026-12-19) ----------
 // C40's B2001 has the journal entries in its total since 11-12-2026 (CCS) / 14-12-2026 (DIS); before that it left them out.
 // All Operation Total: age bands and "Invoices + Cheques" without journals (as in every other report), Journal (net) apart, Total = B2001.
-let JNL = [], JND = '', JIN = {}, JOUT = 0, DRJ = false;   // journal lines, their date, company -> in the total?, net journals not in the total, list open in Operation details
+let JNL = [], JND = '', JIN = {}, JOUT = 0;   // journal lines, their date, company -> in the total?, net journals not in the total
 const jKey = r => r.company + '|' + String(r.class || '').toUpperCase();
 function jSum(L) {   // class -> net journals by age band
   const M = new Map(); L.forEach(r => { const k = jKey(r); if (!M.has(k)) M.set(k, {company: r.company, class: r.class, total: 0}); const o = M.get(k), v = Number(r.remaining), b = drBand(r.days); o[b] = (o[b] || 0) + v; o.total += v; });
@@ -483,7 +483,9 @@ function withJournal(R, sm, bx, nc, d) {
     if (Math.abs(j.total) >= 0.005) out.push({company: j.company, class: j.class, total: r2(j.total), cur: 0, d1_30: 0, d31_60: 0, d61_90: 0, d91_120: 0, over120: 0, src: 'b2011', inv: 0, jn: r2(j.total)}); });
   return out;
 }
-function drJn() { DRJ = !DRJ; render(); }
+// v9.6 (Oshan 2026-12-19): in Operation details the journals are lines of their own customer (Police Entry accounts = customers), as in C40 B2001 by customer
+const isJ = r => /^journal/i.test(r.txn_type || '');
+const drJournals = d => DR && curReport === 'total' && JND === d && JIN[DR.company] ? JNL.filter(r => r.company === DR.company && String(r.class || '').toUpperCase() === DR.cls.toUpperCase() && (!$('oNoCg').checked || !CGRX.test(r.customer || ''))) : [];
 // last week = the same weekday 7 days before; if that day was not uploaded, the nearest earlier day within that week back
 function lastWeek(d) {
   const t = day0(d); t.setDate(t.getDate() - 7); const lo = day0(d); lo.setDate(lo.getDate() - 14);
@@ -1080,7 +1082,7 @@ async function apiAll(path) {   // the database gives at most 1000 rows per requ
 }
 function openDrill(rk) {
   const i = rk.indexOf('|'); DR = {rk, company: rk.slice(0, i), cls: rk.slice(i + 1)};
-  DRX.clear(); DRB = new Set(); DRCF = ''; DRDF = ''; DRREP = ''; DRQ = ''; DRJ = false; DRSORT = 'total'; DRN = 30; DRE = null; DRT = ''; DRD = null; loadDrill();
+  DRX.clear(); DRB = new Set(); DRCF = ''; DRDF = ''; DRREP = ''; DRQ = ''; DRSORT = 'total'; DRN = 30; DRE = null; DRT = ''; DRD = null; loadDrill();
 }
 // ---------- Invoice comments (v7.20, Oshan 2026-12-07: click any invoice and save a comment) ----------
 // Table c40_invoice_comments (Supabase/61): key company + customer + ref_no, so a comment stays with the invoice on later dates.
@@ -1186,20 +1188,22 @@ function renderDrill() {
   const L0 = DRC.get(d + '|' + DR.rk);
   if (!L0) { $('board').innerHTML = `<div class="ttl"><div class="t1">${esc(DR.cls)} · CUSTOMER DETAILS</div><div class="t3">Loading…</div></div>`; fit(); return; }
   const LA0 = L0.filter(r => !nc || !CGRX.test(r.customer || ''));   // the whole operation (check against the main table)
-  const rkey = d + '|' + DR.rk, LA = DRREP ? LA0.filter(r => drRepOf(rkey, r) === DRREP) : LA0, who = DRREP || DR.cls;   // the whole operation, or one rep (tiles)
-  const bf = DRB.size > 0, bl = drbLabel(), LB = bf ? LA.filter(r => DRB.has(drBand(r.days))) : LA;   // age band filter: only the invoices in the chosen bands
+  const rkey = d + '|' + DR.rk, JL = DRREP ? [] : drJournals(d), LA = DRREP ? LA0.filter(r => drRepOf(rkey, r) === DRREP) : JL.length ? LA0.concat(JL) : LA0, who = DRREP || DR.cls;   // the whole operation, or one rep (tiles)
+  const bf = DRB.size > 0, bl = drbLabel(), LB = bf ? LA.filter(r => !isJ(r) && DRB.has(drBand(r.days))) : LA, JC = JL.length > 0 && !bf;   // age band filter: only the invoices in the chosen bands
   const dlN = {over: 0, week: 0, later: 0, none: 0}; LB.forEach(r => dlN[drDlOf(r)]++);
   const dll = DRDF ? DRDL_B.find(x => x[0] === DRDF)[1] : '', L = DRDF ? LB.filter(r => drDlOf(r) === DRDF || (DRE && DRE.k === icKey(DR.company, r.customer || '(no name)', r.ref_no || ''))) : LB;   // deadline filter; the invoice being commented stays until its box is closed
   // with a filter: the chosen bands only (one band = just its total column)
-  const BK = BANDS.map(b => b[0]), cols = bf ? (DRB.size > 1 ? BANDS.filter(b => DRB.has(b[0])) : []) : BANDS.filter(b => showCur || b[0] !== 'cur');
+  const BK = BANDS.map(b => b[0]), cols = bf ? (DRB.size > 1 ? BANDS.filter(b => DRB.has(b[0])) : []) : [...BANDS.filter(b => showCur || b[0] !== 'cur'), ...(JC ? [['jn', 'Journal (net)']] : [])];
+  if (!JC && DRSORT === 'jn') DRSORT = 'total';
   if (bf && !['name', 'total', 'n', 'old'].includes(DRSORT) && !cols.some(b => b[0] === DRSORT)) DRSORT = 'total';
-  const agg = (name, ls) => { const o = {name, lines: ls, n: ls.length, total: 0, old: 0}; BK.forEach(b => o[b] = 0);
-    ls.forEach(r => { const v = Number(r.remaining); o[drBand(r.days)] += v; o.total += v; o.old = Math.max(o.old, Number(r.days || 0)); });
+  const agg = (name, ls) => { const o = {name, lines: ls, n: ls.length, nj: 0, jn: 0, total: 0, old: 0}; BK.forEach(b => o[b] = 0);
+    ls.forEach(r => { const v = Number(r.remaining); o.total += v; if (isJ(r)) { o.jn += v; o.nj++; return; } o[drBand(r.days)] += v; o.old = Math.max(o.old, Number(r.days || 0)); });
+    if (ls.length && o.nj === ls.length) o.old = Math.max(...ls.map(r => Number(r.days || 0)));   // journals only
     o.o30 = o.d31_60 + o.d61_90 + o.d91_120 + o.over120; o.o60 = o.o30 - o.d31_60; o.o90 = o.o60 - o.d61_90; return o; };
   const byC = new Map(); L.forEach(r => { const c = r.customer || '(no name)'; if (!byC.has(c)) byC.set(c, []); byC.get(c).push(r); });
   const all = [...byC.entries()].map(([c, ls]) => agg(c, ls)), T = agg('Total', L), TA = L === LA ? T : agg('All', LA), nAll = new Set(LA.map(r => r.customer || '(no name)')).size;
   const q = DRQ.trim().toUpperCase();
-  const SK = {name: ['Customer', null], ...Object.fromEntries(BANDS.map(b => [b[0], [b[1]]])), total: [bf ? bl : 'Total'], n: ['Invoices'], old: ['Oldest (days)']};
+  const SK = {name: ['Customer', null], ...Object.fromEntries(BANDS.map(b => [b[0], [b[1]]])), jn: ['Journal (net)'], total: [bf ? bl : 'Total'], n: ['Invoices'], old: ['Oldest (days)']};
   // comments on the customer's invoices shown here; the customer being commented stays in the list until its box is closed
   all.forEach(c => c.cm = icCount(DR.company, c.name, c.lines)); const nCm = all.filter(c => c.cm > 0).length;
   DRL = all.filter(c => (!q || c.name.toUpperCase().includes(q)) && (!DRCF || (c.cm > 0) === (DRCF === 'yes') || (DRE && DRE.cu === c.name)))
@@ -1207,7 +1211,7 @@ function renderDrill() {
   const S = DRL.length === all.length ? T : agg('Shown', DRL.flatMap(c => c.lines));
   const shade = (k, v) => !heat || v < 0.5 ? '' : k === 'over120' ? ' h3' : k === 'd91_120' ? ' h2' : k === 'd61_90' ? ' h1' : '';
   const ck = (id, v) => ` data-cell="${esc('#dr|' + DR.rk + '|' + id)}" data-v="${v}"`, cs = id => CS.has('#dr|' + DR.rk + '|' + id) ? ' cs' : '';
-  const num = (id, k, v) => `<td class="n${v < 0.5 ? ' z' : ''}${shade(k, v)}${cs(id + '|' + k)}"${ck(id + '|' + k, v)}>${money(v)}</td>`;
+  const num = (id, k, v) => `<td class="n${Math.abs(v) < 0.5 ? ' z' : ''}${shade(k, v)}${cs(id + '|' + k)}"${ck(id + '|' + k, v)}>${money(v)}</td>`;
   const rs = v => Math.round(v).toLocaleString('en-US');
   const maxT = Math.max(1, ...DRL.map(c => c.total));
   const th = (k, label, extra) => `<th data-ds="${k}" class="${DRSORT === k ? 'on' : ''}" title="Click: sort by ${esc(label)}${k === 'name' ? '' : ' (largest first)'}"${extra || ''}>${label}${DRSORT === k ? ' ▼' : ''}</th>`;
@@ -1218,7 +1222,7 @@ function renderDrill() {
     const open = DRX.has(c.name), id = 'c|' + c.name;
     body += `<tr data-cu="${i}"${open ? ' class="rx"' : ''}><td class="rk">${i + 1}</td><td class="cu"><span class="tw">${open ? '▼' : '▶'}</span>${esc(c.name)}${icBadge(c.cm)}</td>` +
       cols.map(b => num(id, b[0], c[b[0]])).join('') +
-      `<td class="n tt${cs(id + '|total')}" style="--w:${(c.total / maxT * 100).toFixed(1)}%"${ck(id + '|total', c.total)}>${money(c.total)}</td>` +
+      `<td class="n tt${cs(id + '|total')}" style="--w:${(Math.max(0, c.total) / maxT * 100).toFixed(1)}%"${ck(id + '|total', c.total)}>${money(c.total)}</td>` +
       `<td class="n">${c.n}</td><td class="n${shade(drBand(c.old), 1)}">${c.old}</td></tr>`;
     if (open) body += `<tr class="bd"><td colspan="${NC}"><table class="bdt"><thead><tr><th>Ref No</th><th>Type</th><th>Invoice date</th><th>Due date</th><th>Days</th><th>Age band</th><th>Amount</th><th>Paid / credited</th><th>Remaining</th><th>Comment</th></tr></thead><tbody>` +
       c.lines.slice().sort((x, y) => Number(y.days || 0) - Number(x.days || 0)).map(r => { const v = Number(r.remaining), a = Number(r.amount || 0), b = drBand(r.days), iid = 'i|' + c.name + '|' + r.ref_no;
@@ -1232,7 +1236,7 @@ function renderDrill() {
   const pct = v => TA.total ? (v / TA.total * 100).toFixed(1) + '% of ' + esc(who) : '';
   const tile = (k, v, c, p) => `<div class="tile" style="--c:${c}"><div class="k">${k}</div><div class="v">Rs ${money(v)}${$('units').value === 'mn' ? ' Mn' : ''}</div><div class="p">${p}</div></div>`;
   const tiles = !$('oTiles').checked ? '' : `<div class="tiles">
-    ${tile('Total outstanding', TA.total, 'var(--head)', `${nAll} customers · ${TA.n} invoices`)}
+    ${tile('Total outstanding', TA.total, 'var(--head)', `${nAll} customers · ${TA.n - TA.nj} invoices${TA.nj ? ` · ${TA.nj} journals (net Rs ${money(TA.jn)})` : ''}`)}
     ${tile('Over 30 days', TA.o30, '#f9a825', pct(TA.o30))}${tile('Over 60 days', TA.o60, '#ef6c00', pct(TA.o60))}
     ${tile('Over 90 days', TA.o90, '#d84315', pct(TA.o90))}${tile('Over 120 days', TA.over120, '#c62828', pct(TA.over120))}</div>`;
   // the class line on the main table (B2001 summary, or B2011 rebuilt) vs these B2011 lines: say so when they differ
@@ -1240,13 +1244,9 @@ function renderDrill() {
   const si = src ? Number(src.inv === undefined ? src.total : src.inv) : 0, chq = LA0.reduce((a, r) => a + (r.txn_type === 'Cheque' ? Number(r.remaining) : 0), 0);   // v9.5: compared without journals
   if (src && Math.abs(si - T0) >= 1)
     notes.push(`<b>Main table shows ${esc(DR.cls)} invoices + cheques Rs ${rs(si)} (${src.src === 'summary' ? 'C40 B2001 class summary' : 'B2011'}); these B2011 lines add up to Rs ${rs(T0)}, difference Rs ${rs(si - T0)} (${chq && Math.abs(si - T0 + chq) < 1 ? 'a "Cheque" line that C40 leaves out of B2001' : 'B2011 is exported a few minutes after the summary'})</b>`);
-  // v9.5 journals of the operation, under the Total (only when no filter or search is on)
-  const JR = curReport === 'total' && JND === d && JIN[DR.company] && !bf && !DRDF && !DRREP && !DRCF && !q ? JNL.filter(r => r.company === DR.company && String(r.class || '').toUpperCase() === DR.cls.toUpperCase() && (!nc || !CGRX.test(r.customer || ''))) : [];
-  const JT = agg('Journal', JR), jc = v => `<td class="n${Math.abs(v) < 0.5 ? ' z' : ''}">${money(v)}</td>`;
-  const jRows = !JR.length ? '' : `<tr class="total" style="cursor:pointer" onclick="drJn()" title="Click: show / hide the journal entries"><td></td><td><span class="tw">${DRJ ? '▼' : '▶'}</span>Journal (net)</td>${cols.map(b => jc(JT[b[0]])).join('')}${jc(JT.total)}<td class="n">${JT.n}</td><td class="n">${JT.old}</td></tr>` +
-    (!DRJ ? '' : `<tr class="bd"><td colspan="${NC}"><table class="bdt"><thead><tr><th>Ref No</th><th>Customer</th><th>Date</th><th>Days</th><th>Age band</th><th>Amount (net)</th></tr></thead><tbody>` +
-      JR.slice().sort((x, y) => Math.abs(y.remaining) - Math.abs(x.remaining)).map(r => `<tr><td class="l">${esc(r.ref_no || '')}</td><td class="l">${esc(r.customer || '')}</td><td>${r.txn_date ? fmtD(String(r.txn_date)) : ''}</td><td class="n">${Number(r.days || 0)}</td><td>${BANDS.find(x => x[0] === drBand(r.days))[1]}</td><td class="n">${rs(Number(r.remaining))}</td></tr>`).join('') + '</tbody></table></td></tr>') +
-    `<tr class="total"><td></td><td>Total with journals</td>${cols.map(b => jc(T[b[0]] + JT[b[0]])).join('')}${jc(T.total + JT.total)}<td class="n">${T.n + JT.n}</td><td class="n">${Math.max(T.old, JT.old)}</td></tr>`;
+  if (JC) notes.push('<b>Journals are under their own customer name (Police Entry accounts too), as in C40 B2001 by customer</b>; the age bands and the Over 30 / 60 / 90 / 120 tiles are without journals');
+  if (JL.length && bf) notes.push('Journals are not in an age band filter');
+  if (DRREP && drJournals(d).length) notes.push('Journals have no sales rep: not shown here');
   if (bf) notes.push(`<b>Age band filter: ${bl}</b> (only the invoices in this band; the tiles show the whole operation)`);
   if (!bf && !showCur && T.cur >= 0.5) notes.push(`Total includes Current Rs ${rs(T.cur)} (column hidden; tick "Current column" to show it)`);
   if (DRDF) notes.push(`<b>Deadline filter: ${dll}</b> (only these invoices; the status is counted from today)`);
@@ -1274,8 +1274,8 @@ function renderDrill() {
     <div class="drbar"><b class="lb">Deadline:</b><button class="${DRDF ? '' : 'on'}" onclick="drDlSet('')">All invoices</button>${DRDL_B.map(([k, l]) => `<button class="${DRDF === k ? 'on' : ''}" onclick="drDlSet('${k}')" title="Click: only the invoices with this deadline status (number of invoices; counted from today)"${k === 'over' && dlN.over && DRDF !== k ? ' style="color:#c62828;border-color:#c62828;font-weight:700"' : ''}>${k === 'over' ? '⏰ ' : ''}${l} (${dlN[k]})</button>`).join('')}
       ${DRDF ? `<span>${dll}: Rs ${rs(T.total)} · ${all.length} customer${all.length === 1 ? '' : 's'} · ${T.n} invoice${T.n === 1 ? '' : 's'}</span>` : ''}</div>
     ${tiles}
-    ${DRL.length || JR.length ? `<table class="drt"><thead><tr><th>#</th>${th('name', 'Customer', ' style="text-align:left"')}${cols.map(b => th(b[0], b[1])).join('')}${th('total', bf ? bl : 'Total')}${th('n', 'Invoices')}${th('old', 'Oldest (days)')}</tr></thead>
-      <tbody>${body}${cut ? totRow(`Top ${VIS.length} shown`, agg('Top', VIS.flatMap(c => c.lines)), 'top') + totRow(`Other ${cut} customers`, agg('Other', DRL.slice(VIS.length).flatMap(c => c.lines)), 'oth') : ''}${DRL.length === all.length ? '' : totRow('Shown (' + [q ? 'search' : '', DRCF === 'yes' ? 'with comments' : DRCF ? 'no comment' : ''].filter(Boolean).join(', ') + ')', S, 'shown')}${totRow('Total ' + esc(DR.cls) + (DRREP ? ' · ' + esc(DRREP) : '') + (bf ? ' · ' + bl : '') + (DRDF ? ' · ' + dll : ''), T, 'tot')}${jRows}</tbody></table>
+    ${DRL.length ? `<table class="drt"><thead><tr><th>#</th>${th('name', 'Customer', ' style="text-align:left"')}${cols.map(b => th(b[0], b[1])).join('')}${th('total', bf ? bl : 'Total')}${th('n', JC ? 'Entries' : 'Invoices')}${th('old', 'Oldest (days)')}</tr></thead>
+      <tbody>${body}${cut ? totRow(`Top ${VIS.length} shown`, agg('Top', VIS.flatMap(c => c.lines)), 'top') + totRow(`Other ${cut} customers`, agg('Other', DRL.slice(VIS.length).flatMap(c => c.lines)), 'oth') : ''}${DRL.length === all.length ? '' : totRow('Shown (' + [q ? 'search' : '', DRCF === 'yes' ? 'with comments' : DRCF ? 'no comment' : ''].filter(Boolean).join(', ') + ')', S, 'shown')}${totRow('Total ' + esc(DR.cls) + (DRREP ? ' · ' + esc(DRREP) : '') + (bf ? ' · ' + bl : '') + (DRDF ? ' · ' + dll : ''), T, 'tot')}</tbody></table>
       ${cut ? `<div class="drmore">Top ${VIS.length} of ${DRL.length} customers shown (by ${esc((SK[DRSORT] || ['Total'])[0])})<button onclick="drMore(${DRN + 30})">Show 30 more</button><button onclick="drMore(1e9)">Show all ${DRL.length}</button></div>`
         : DRN < 1e9 || DRL.length <= 30 ? '' : `<div class="drmore"><button onclick="drMore(30)">Show top 30 only</button></div>`}`
       : `<div style="text-align:center;padding:30px;color:var(--mute);font-size:18px">${all.length ? (DRCF && !q ? (DRCF === 'yes' ? 'No customer has a comment here.' : 'Every customer has a comment here.') : 'No customer matches the search.') : DRDF ? 'No open invoice has this deadline status (' + dll + ') here.' : bf ? 'No open invoices in this age band.' : 'No open invoices for this operation on this date.'}</div>`}
@@ -2243,7 +2243,7 @@ async function cmLoad(d, sc) {   // open invoices and cheques of the scope, with
     apiAll(`/rest/v1/c40_invoice_comments?select=id,company,cls,customer,ref_no,comment,by_name,at,deadline,deadline_set${fc}&order=at.desc,id.desc`),
     cl && !/^MODERN TRADE/.test(cl) ? [] : apiAll('/rest/v1/c40_mt_channel?select=company,customer,channel&order=company,customer')]);
   const mcc = $('oMcc').checked, nc = $('oNoCg').checked;
-  L = L.filter(r => (mcc || !/^MCC\b/i.test(r.class || '')) && (!nc || !CGRX.test(r.customer || '')));
+  const wj = drJournals(d).length > 0; L = L.concat(drJournals(d)).filter(r => (mcc || !/^MCC\b/i.test(r.class || '')) && (!nc || !CGRX.test(r.customer || '')));
   if (!L.length) { alert('There are no open invoices or cheques for this selection.'); return null; }
   const ch = new Map(M.map(m => [m.company + '|' + m.customer, m.channel]));
   const opOf = r => { if (!/^MODERN TRADE/.test(r.class || '')) return r.class || 'No class';   // Modern Trade: MMT and Horeca apart
@@ -2254,11 +2254,11 @@ async function cmLoad(d, sc) {   // open invoices and cheques of the scope, with
   const dlOf = a => { const x = a.find(c => c.deadline_set); return x && x.deadline ? String(x.deadline) : ''; };
   const txt = (c, ref) => `${fmtT(c.at).slice(0, 10)} · ${c.by_name || ''}${ref ? ' · ' + ref : ''}: ${c.comment}`;
   const cmp = (a, b) => String(a).localeCompare(String(b), 'en');
-  return {L, opOf, cmOf, dlOf, txt, cmp, co, cl, mcc, nc};
+  return {L, opOf, cmOf, dlOf, txt, cmp, co, cl, mcc, nc, jt: wj ? 'journals under their own customer name, as in C40 B2001' : 'journals left out'};
 }
 async function cmBuild(d) {
   const sc = cmScope(), D = await cmLoad(d, sc); if (!D) return;
-  const {L, opOf, cmOf, dlOf, txt, cmp, co, cl, mcc, nc} = D;
+  const {L, opOf, cmOf, dlOf, txt, cmp, co, cl, mcc, nc, jt} = D;
   const O = new Map(), op = n => { if (!O.has(n)) O.set(n, {n, q: 0, qc: 0, qr: 0, qn: 0, o: 0, oc: 0, t: 0, tn: 0}); return O.get(n); };
   // RTN cheques
   const rt = L.filter(r => r.txn_type === 'Returned Cheque').map(r => ({r, op: opOf(r), cm: cmOf(r)}))
@@ -2298,7 +2298,7 @@ async function cmBuild(d) {
     {name: 'Summary', title: 'Comments summary', sub, freeze: 1, head: ['Operation', 'RTN cheques', 'RTN with comment', 'RTN without comment', 'RTN outstanding (Rs)', 'RTN without comment (Rs)', 'Outlets', 'Outlets with comment', 'Outlets without comment', 'Outstanding (Rs)', 'Outlets without comment (Rs)'],
       w: [34, 11, 12, 13, 17, 17, 10, 12, 13, 18, 19], rows: S.map(sr), total: sr(T),
       notes: ['An outlet counts as commented when at least one of its open invoices or cheques has a comment. Comments on bills that are already settled are not listed.',
-        'Outstanding = open invoices and returned cheques (journals left out), before unapplied receipts and credit notes.',
+        'Outstanding = open invoices and returned cheques (' + jt + '), before unapplied receipts and credit notes.',
         'Outstanding Outlets: blue row = outlet, the rows under it = its open invoices and returned cheques. The 1 / 2 buttons at the left show the outlets only / the outlets with their invoices.']},
     {name: 'RTN Cheques', title: 'RTN cheques with comments', sub, freeze: 3, head: ['Operation', 'Outlet', 'Ref No', 'Returned On', 'Days', 'Face Value (Rs)', 'Outstanding (Rs)', 'Comment Status', 'No. of Comments', 'Deadline', 'Deadline Status', ...cH(rtMax)],
       w: [28, 34, 12, 12, 8, 15, 15, 14, 11, 12, 16, ...Array(rtMax).fill(46)], rows: rtRows, filter: 1},
@@ -2321,9 +2321,9 @@ async function designXlsx() {
 async function cuBuild(d) {
   const sc = cmScope(), one = !!DR, fb = one ? new Set(DRB) : new Set(), fl = one && fb.size ? drbLabel() : '', fc = one ? DRCF : '', fq = one ? DRQ.trim().toUpperCase() : '', fd = one ? DRDF : '', fr = one ? DRREP : '', rk = one ? d + '|' + DR.rk : '';
   const D = await cmLoad(d, sc); if (!D) return;
-  const {L, opOf, cmOf, dlOf, txt, cmp, co, cl, mcc, nc} = D, num = v => Number(v || 0);
+  const {L, opOf, cmOf, dlOf, txt, cmp, co, cl, mcc, nc, jt} = D, num = v => Number(v || 0);
   const O = new Map();   // operation -> customer -> {l: invoices}
-  L.forEach(r => { if ((fb.size && !fb.has(drBand(r.days))) || (fr && drRepOf(rk, r) !== fr) || (fd && dlState(dlOf(cmOf(r)))[0] !== fd)) return; const o = opOf(r), c = r.customer || '(no name)';
+  L.forEach(r => { if ((isJ(r) && (fb.size || fr)) || (fb.size && !fb.has(drBand(r.days))) || (fr && drRepOf(rk, r) !== fr) || (fd && dlState(dlOf(cmOf(r)))[0] !== fd)) return; const o = opOf(r), c = r.customer || '(no name)';
     if (!O.has(o)) O.set(o, new Map()); const m = O.get(o); if (!m.has(c)) m.set(c, {cu: c, l: [], t: 0, a: 0, old: 0, cm: 0, ci: 0}); const g = m.get(c), seen = new Set(), cm = cmOf(r).filter(x => { const k = (x.by_name || '') + '|' + x.comment.trim() + '|' + fmtT(x.at).slice(0, 10); return !seen.has(k) && seen.add(k); });   // the same text saved twice by one person on one day = one comment
     g.l.push({r, cm}); g.t += num(r.remaining); g.a += num(r.amount); g.old = Math.max(g.old, num(r.days)); g.cm += cm.length; if (cm.length) g.ci++; });
   const ops = [...O.entries()].map(([n, m]) => { const C = [...m.values()].filter(g => (!fq || g.cu.toUpperCase().includes(fq)) && (!fc || (g.cm > 0) === (fc === 'yes'))).sort((a, b) => b.t - a.t || cmp(a.cu, b.cu));
@@ -2350,7 +2350,7 @@ async function cuBuild(d) {
     rows: ops.map(o => row(o.n, o.C.length, o.q, o.t, o.cc, o.ci, o.tc)), total: {t: 2, a: row('Total', ops.reduce((a, o) => a + o.C.length, 0), T('q'), T('t'), T('cc'), T('ci'), T('tc'))},
     notes: ['Each operation has its own sheet: blue row = customer (largest outstanding first), the rows under it = its open invoices and returned cheques (oldest first).',
       'The 1 / 2 buttons at the left of a sheet show the customers only / the customers with their invoices. Comment 1 = the latest comment.',
-      'Outstanding = open invoices and returned cheques (journals left out), before unapplied receipts and credit notes.']}, ...sheets],
+      'Outstanding = open invoices and returned cheques (' + jt + '), before unapplied receipts and credit notes.']}, ...sheets],
     ('Outstanding customers and invoices ' + name + ' ' + d + (nc ? ' without Cargills' : '') + (fr ? ' ' + fr : '') + (fl ? ' ' + fl : '') + (fd ? ' deadline ' + fdl : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.xlsx');
 }
 // plain data workbook: rows = [cells] or {a: cells, t: 1 blue row / 2 navy total, lv: outline level}; cells = text, {m} money, {i} whole number, {d} date, {ok} Commented / No comment, {w} wrapped text
