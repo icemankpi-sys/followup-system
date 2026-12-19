@@ -298,6 +298,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <button onclick="load()">Refresh</button>
   <button onclick="window.print()">Print / PDF</button>
   <button class="xlb" id="dsXl" onclick="designXlsx()" title="The report as on the screen (tiles, table, colours). Inside Operation details: every customer with its open invoices, Comment 1, Comment 2 …">⬇ Excel (with design)</button>
+  <button class="xlb" id="cvXl" onclick="currentXlsx()" title="Exactly the view on the screen (filters, opened customers, colours, charts) as an Excel report you can edit: totals are formulas, charts are Excel charts">⬇ Current View</button>
   <button class="xlb" id="cmXl" onclick="commentsXlsx()" title="RTN cheques and Outstanding by outlet, with and without comments; every comment in its own column">⬇ Excel with comments</button>
   <button onclick="downloadCsv()" title="Download the report's tables as a CSV file: plain data, no colours or layout">⬇ CSV (data only)</button>
   <button class="pri" onclick="present(true)">▶ Present</button>
@@ -515,6 +516,7 @@ function render() {
   document.body.classList.toggle('rep', curReport === 'rep');
   document.body.classList.toggle('rpf', curReport === 'rep' && !!$('rpOp').value);   // one operation picked: alone and larger
   if (curReport !== 'ws' && curReport !== 'trend' && curReport !== 'o60' && curReport !== 'dg' && curReport !== 'rep') $('ttip').hidden = true;
+  CHX = null;   // charts for Current View
   CSVX = null;   // extra CSV sections a report adds (e.g. the trend's daily figures, which are only drawn as charts)
   if (curReport === 'trend') return renderTrend();
   if (curReport === 'rtn') return renderRtn();
@@ -764,6 +766,8 @@ function renderTrend() {
     const s = day0(x.w), e = day0(weekEnd(x.w));
     c += `<text x="${cx}" y="${T + ph + 18}" text-anchor="middle" style="font-weight:700;fill:var(--ink)">${s.toLocaleString('en-US', {month: 'short'})} W${Math.floor((s.getDate() - 1) / 7) + 1}</text>` +
       `<text x="${cx}" y="${T + ph + 34}" text-anchor="middle">${fmtD(x.w).slice(0, 5)} – ${fmtD(weekEnd(x.w)).slice(0, 5)} · ${fmtD(x.p.d).slice(0, 5)}</text>`; });
+  CHX = [...SER.map(s => { const vs = pts.map(p => p[s[0]]), mi = Math.min(...vs), st = gridStep(Math.max(...vs) - mi); return {k: 'line', t: s[1] + ' · daily outstanding (Rs)', cats: pts.map(p => fmtD(p.d).slice(0, 5)), min: Math.max(0, Math.floor(mi / st) * st - st), side: 0, ser: [{n: s[1], c: s[2], v: vs}]}; }),
+    {k: 'stack', t: 'Weekly by band (Rs, week close)', side: 1, cats: weeks.map(x => `${day0(x.w).toLocaleString('en-US', {month: 'short'})} W${Math.floor((day0(x.w).getDate() - 1) / 7) + 1} · ${fmtD(x.p.d).slice(0, 5)}`), ser: BND.map(b => ({n: b[1], c: b[2], v: weeks.map(x => x.p[b[0]])}))}];
   const cols = `<svg class="tc" id="trCol" viewBox="0 0 ${W} ${H + CB - 44}" role="img" aria-label="Weekly outstanding by band">${c}</svg>`;
 
   // ---- table: week close values by band (right-click a cell to add it to the sum) ----
@@ -1228,7 +1232,7 @@ function renderDrill() {
       c.lines.slice().sort((x, y) => Number(y.days || 0) - Number(x.days || 0)).map(r => { const v = Number(r.remaining), a = Number(r.amount || 0), b = drBand(r.days), iid = 'i|' + c.name + '|' + r.ref_no;
         const ic = icRow(DR.company, DR.cls, c.name, r.ref_no || '', 10), cmCell = ic.cell, box = ic.box;
         return `<tr${ic.attrs}><td class="l">${esc(r.ref_no || '')}</td><td class="l">${esc(r.txn_type || '')}</td><td>${r.txn_date ? fmtD(String(r.txn_date)) : ''}</td><td>${r.due_date ? fmtD(String(r.due_date)) : ''}</td>` +
-          `<td class="n${shade(b, 1)}">${Number(r.days || 0)}</td><td>${BANDS.find(x => x[0] === b)[1]}</td><td class="n">${rs(a)}</td><td class="n${a - v > 0.5 ? '' : ' z'}">${rs(a - v)}</td>` +
+          `<td class="n${shade(b, 1)}">${Number(r.days || 0)}</td><td>${BANDS.find(x => x[0] === b)[1]}</td><td class="n" data-e="${a}">${rs(a)}</td><td class="n${a - v > 0.5 ? '' : ' z'}" data-e="${Math.round((a - v) * 100) / 100}">${rs(a - v)}</td>` +
           `<td class="n${CS.has('#dr|' + DR.rk + '|' + iid) ? ' cs' : ''}"${ck(iid, v)}>${rs(v)}</td>${cmCell}</tr>${box}`; }).join('') + '</tbody></table></td></tr>';
   });
   const totRow = (label, o, id) => `<tr class="total"><td></td><td>${label}</td>${cols.map(b => num(id, b[0], o[b[0]])).join('')}` +
@@ -1373,7 +1377,7 @@ function renderO6() {
     if (n < 2 || mx <= 0) return '<td></td>';
     const pts = vals.map((v, i) => `${(i / (n - 1) * (w - 6) + 3).toFixed(1)},${(h - 4 - (mx === mn ? 0.5 : (v - mn) / (mx - mn)) * (h - 8)).toFixed(1)}`).join(' ');
     const up = vals[n - 1] > vals[0];
-    return `<td class="spk"><svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><polyline points="${pts}" fill="none" stroke="${up ? '#c62828' : '#2e7d32'}" stroke-width="2" stroke-linejoin="round"/><circle cx="${pts.split(' ').pop().split(',')[0]}" cy="${pts.split(' ').pop().split(',')[1]}" r="3" fill="${up ? '#c62828' : '#2e7d32'}"/></svg></td>`; };
+    return `<td class="spk" data-sp="${vals.map(v => Math.round(v)).join(',')}"><svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><polyline points="${pts}" fill="none" stroke="${up ? '#c62828' : '#2e7d32'}" stroke-width="2" stroke-linejoin="round"/><circle cx="${pts.split(' ').pop().split(',')[0]}" cy="${pts.split(' ').pop().split(',')[1]}" r="3" fill="${up ? '#c62828' : '#2e7d32'}"/></svg></td>`; };
   const pwTxt = hasPw ? fmtD(O6.pw).slice(0, 5) : '–', ydTxt = O6.yd ? fmtD(O6.yd).slice(0, 5) : '–';
   const head = `<div class="ttl"><div class="t0">Iceman · Main Dashboard</div><div class="t1">OVER 60 FOLLOW-UP · ALL OPERATIONS${nc ? ' · WITHOUT CARGILLS' : ''}${O6K ? ' · ' + esc(O6K.split('|')[1]) : ''}</div>
       <div class="t2">Overdue more than 60 days (from the invoice date) as at ${fmtD(d)} ${day0(d).toLocaleString('en-US', {weekday: 'short'})}${hasPw ? ' · compared with ' + fmtD(O6.pw) + ' (last week)' : ''}</div>
@@ -1496,6 +1500,7 @@ function renderO6() {
       [[s.a, 'var(--b2)'], [s.b, 'var(--b4)'], [s.c, '#c62828']].forEach(([v, col]) => { const h = v / topv * ph; if (h > 0) g += `<rect class="seg" data-tip="${tip}" x="${cx - bw / 2}" y="${y0 - h}" width="${bw}" height="${h}" fill="${col}"/>`; y0 -= h; });
       if (i === series.length - 1 || i === 0 || series.length <= 16 || i % Math.ceil(series.length / 12) === 0) g += `<text x="${cx}" y="${t0 + ph + 18}" text-anchor="middle">${fmtD(s.d).slice(0, 5)}</text>`;
       if (i === series.length - 1 || i === 0) g += `<text class="lbl" x="${cx}" y="${Y(s.t) - 6}" text-anchor="middle">${shortTxt(s.t)}</text>`; });
+    CHX = [{k: 'stack', t: `Over 60 by day (Rs), last ${series.length} uploaded days`, side: 2, cats: series.map(s => fmtD(s.d).slice(0, 5)), ser: [['61-90', 'var(--b2)', 'a'], ['91-120', 'var(--b4)', 'b'], ['Over 120', '#c62828', 'c']].map(([n, c, k]) => ({n, c, v: series.map(s => s[k])}))}];
     chart = `<div class="tpanel" style="margin-top:16px"><div class="tlg"><span><i style="background:var(--b2)"></i>61-90</span><span><i style="background:var(--b4)"></i>91-120</span><span><i style="background:#c62828"></i>Over 120</span></div><svg class="tc" viewBox="0 0 ${W0} ${H0}" role="img" aria-label="Over 60 by day">${g}</svg></div>`;
   }
   CSVX = series.length ? [{title: 'Over 60 by day (all operations shown)', head: ['Date', '61-90', '91-120', 'Over 120', 'Over 60'], rows: series.map(s => [s.d, s.a, s.b, s.c, s.t].map((v, i) => i ? Math.round(v * 100) / 100 : v))}] : null;
@@ -1624,6 +1629,9 @@ function renderWs() {
   C.forEach((x, i) => { g2 += `<text x="${l0 + slot * (i + 0.5)}" y="${t0 + ph + 18}" text-anchor="middle">${x.W.live ? fmtD(x.W.w).slice(0, 5) : esc(x.W.label.slice(8, 10) + '-' + x.W.label.slice(5, 7))}</text>`; });
   const charts = `<div class="tr2"><div class="tpanel"><div class="tlg"><span><i style="background:var(--s1)"></i>Target</span><span><i style="background:var(--s2)"></i>Achieved</span></div><svg class="tc" viewBox="0 0 ${W0} ${H0}" role="img" aria-label="Target vs Achieved by week">${g1}</svg></div>
     <div class="tpanel"><div class="tlg"><span><i class="ln" style="background:var(--s1)"></i>Achieved % (cells with a target)</span></div><svg class="tc" viewBox="0 0 ${W0} ${H0}" role="img" aria-label="Achieved percent by week">${g2}</svg></div></div>`;
+  { const cats = C.map(x => x.W.live ? fmtD(x.W.w).slice(0, 5) : x.W.label.slice(8, 10) + '-' + x.W.label.slice(5, 7));
+    CHX = [{k: 'col', t: 'Target vs Achieved by week (Rs)', side: 0, cats, ser: [{n: 'Target', c: 'var(--s1)', v: C.map(x => x.a.tg)}, {n: 'Achieved', c: 'var(--s2)', v: C.map(x => x.a.ach)}]},
+      {k: 'line', t: 'Achieved % of target, cells with a target', pct: 1, side: 1, cats, ser: [{n: 'Achieved %', c: 'var(--s1)', v: P.map(v => v == null ? null : v / 100)}, {n: '100% = target', c: 'var(--s3)', dash: 1, v: C.map(() => 1)}]}]; }
   const cur = L[0], a = cur.a, p1 = pc(a.ach, a.tg), p2 = pc(a.achT, a.tg);
   const tiles = !$('oTiles').checked ? '' : `<div class="tiles">
     <div class="tile"><div class="k">Target · latest week</div><div class="v">Rs ${money(a.tg)}</div><div class="p">${cur.W.live ? tvLabel(cur.W) : esc(cur.W.label)}</div></div>
@@ -1808,6 +1816,9 @@ function renderDg() {
     pts.map(q => `<circle class="seg" data-tip="Up to ${wd(days[q[3]])} ${fmtD(days[q[3]])}|Running total Rs ${money(q[2])}|${pT(pct(q[2], T.tg)) || '-'} of target" cx="${q[0]}" cy="${q[1]}" r="5" fill="var(--s1)" stroke="var(--card)" stroke-width="2"/><text class="lbl" x="${q[0]}" y="${q[1] - 10}" text-anchor="middle">${pT(pct(q[2], T.tg))}</text>`).join('');
   const chart = `<div class="tr2" style="margin-top:14px"><div class="tpanel"><div class="tlg"><span><i class="ln" style="background:var(--s1)"></i>Running total</span><span><i class="ln" style="background:var(--s3)"></i>Week target</span><span><i class="ln" style="background:var(--mute)"></i>Even pace (target ÷ 7 per day)</span></div><svg class="tc" viewBox="0 0 ${W0} ${H0}" role="img" aria-label="Running total vs target">${g}</svg></div>
     <div class="tpanel"><div class="tlg"><span><i style="background:var(--s2)"></i>Collected that day</span></div><svg class="tc" viewBox="0 0 ${W1} ${H0}" role="img" aria-label="Collection of each export day">${g1}</svg></div></div>`;
+  { const cats = days.map(x => wd(x) + ' ' + fmtD(x).slice(0, 5)), upTo = A0 => days.map((_, i) => i < done ? A0[i] : null);
+    CHX = [{k: 'line', t: 'Running total vs week target (Rs)', side: 0, cats, ser: [{n: 'Running total', c: 'var(--s1)', v: upTo(cum)}, {n: 'Week target', c: 'var(--s3)', dash: 1, v: days.map(() => T.tg)}, {n: 'Even pace', c: '#7a8a9a', dash: 1, v: days.map((_, i) => T.tg * (i + 1) / 7)}]},
+      {k: 'col', t: 'Collected in each export (Rs)', side: 1, cats, ser: [{n: 'Collected', c: 'var(--s2)', v: upTo(T.dv)}]}]; }
   const P = pct(T.ach, T.tg), lastV = done ? T.dv[done - 1] : 0, prevV = done > 1 ? T.dv[done - 2] : null, pace = T.tg * done / 7, need = left && T.tg > T.ach ? (T.tg - T.ach) / left : 0;
   const tiles = !$('oTiles').checked ? '' : `<div class="tiles">
     <div class="tile"><div class="k">Week target</div><div class="v">Rs ${money(T.tg)}</div><div class="p">${tvLabel(W)}</div></div>
@@ -1872,6 +1883,7 @@ function rpTrendHtml(op, nc) {
         return `<circle class="seg" data-tip="${esc(r)} · ${fmtD(q[3])}|${m === 'o60' ? 'Over 60' : 'Outstanding'} Rs ${money(q[2])}${d}" cx="${q[0]}" cy="${q[1]}" r="5" fill="${c}" stroke="var(--card)" stroke-width="2"/>`; }).join(''); });
   const lg = reps.map(r => { const s = S.get(r), a = s.get(last) || 0, p = wd.length > 1 ? s.get(wd[wd.length - 2]) || 0 : null, d = p == null ? '' : a - p;
     return `<span><i class="ln" style="background:${col.get(r)}"></i>${esc(r)} <b style="color:var(--ink)">${shortTxt(a)}</b>${d === '' || Math.abs(d) < 0.5 ? '' : ` <small style="color:${d > 0 ? '#c62828' : '#2e7d32'}">${d > 0 ? '▲' : '▼'}${shortTxt(Math.abs(d))}</small>`}</span>`; }).join('');
+  CHX = [{k: 'line', t: `Weekly ${m === 'o60' ? 'Over 60' : 'outstanding'} by rep (Rs)`, side: 2, cats: wd.map(x => fmtD(x).slice(0, 5)), ser: reps.map(r => ({n: r, c: col.get(r), v: wd.map(x => S.get(r).get(x) || 0)}))}];
   const tg = ['total', 'o60'].map(x => `<span class="rptm${x === m ? ' on' : ''}" data-rptm="${x}">${x === 'o60' ? 'Over 60' : 'Total outstanding'}</span>`).join('');
   return `<div class="tpanel rptr" style="margin-top:14px"><div class="rptmB">${tg}</div><div class="tlg">${lg}</div><svg class="tc" viewBox="0 0 ${W0} ${H0}" role="img" aria-label="Weekly rep outstanding trend">${g}</svg></div>`;
 }
@@ -2083,12 +2095,74 @@ async function xlZipD(files) {   // as xlZip, compressed (the invoice file has o
   return xlZip(await Promise.all(files.map(async ([n, s]) => { const raw = enc.encode(s);
     return [n, s, {raw, d: new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer())}]; })));
 }
+// ---------- Current View (v9.7, Oshan 2026-12-19) ----------
+// The view on the screen as an Excel report that can be edited: same layout and colours, exact numbers, totals as SUM formulas, the opened
+// customers with their invoices under them (outline), and every chart as a real Excel chart fed from the sheet "Chart data".
+// CHX = charts of the present report, set by its render: {k: line|col|stack, t title, cats, ser: [{n, c colour, v}], pct, min, side: 0 left / 1 right / 2 wide}
+let CHX = null;
+async function currentXlsx() {
+  const b = $('cvXl'); if (b.disabled) return;
+  const was = b.textContent; b.disabled = true; b.textContent = 'Preparing…'; await new Promise(r => setTimeout(r, 30));
+  const root = document.documentElement, theme = root.getAttribute('data-theme');
+  if (theme === 'dark') root.setAttribute('data-theme', 'light');
+  try { xlsxBuild(true); } catch (e) { alert('The Excel file could not be made: ' + e.message); }
+  finally { if (theme === 'dark') root.setAttribute('data-theme', 'dark'); b.disabled = false; b.textContent = was; }
+}
+const cvCol = n => { let s = ''; n++; while (n) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+function cvFormulas(T, put, rowSums) {   // T = the table's number rows {r, k: i item / s subtotal / g group header above its rows / t total / x other, c: [[col, value]]}; a formula only where it gives the figure shown
+  const eq = (a, b) => Math.abs(a - b) < 0.011, at = (x, col) => x.c.find(y => y[0] === col);
+  const ref = (col, L) => { const R = []; L.forEach(x => { const l = R[R.length - 1]; if (l && x.r === l[1] + 1) l[1] = x.r; else R.push([x.r, x.r]); });
+    return R.length > 200 ? '' : 'SUM(' + R.map(([a, b]) => cvCol(col) + (a + 1) + (b > a ? ':' + cvCol(col) + (b + 1) : '')).join(',') + ')'; };
+  const tot = (L, col) => L.reduce((a, x) => { const y = at(x, col); return a + (y ? y[1] : 0); }, 0);
+  const G = T.filter(x => x.k === 'g');
+  G.forEach(g => { const L = []; for (let i = T.indexOf(g) + 1; i < T.length && T[i].k === 'i'; i++) L.push(T[i]);
+    if (L.length) g.c.forEach(([col, v]) => { if (eq(tot(L, col), v)) { const f = ref(col, L); if (f) put(g.r, col, f); } }); });
+  if (G.length) { T.filter(x => x.k === 't').forEach(x => x.c.forEach(([col, v]) => { if (eq(tot(G, col), v)) { const f = ref(col, G); if (f) put(x.r, col, f); } })); return; }
+  let seg = [], items = [], tt = [];
+  T.forEach(x => {
+    if (x.k === 'i') { seg.push(x); items.push(x); tt = [];
+      const c = x.c, n = c.length; if (rowSums && n >= 3 && c.every((y, i) => !i || y[0] === c[i - 1][0] + 1)) {
+        const S = m => c.slice(0, m).reduce((a, y) => a + y[1], 0), f = (i, a, b) => put(x.r, c[i][0], `SUM(${cvCol(a) + (x.r + 1)}:${cvCol(b) + (x.r + 1)})`);
+        const g = (i, b) => { const k = Math.round((c[i][1] - S(b + 1)) * 100) / 100; if (eq(k, 0)) f(i, c[0][0], c[b][0]); else if (!DR && k > 0) put(x.r, c[i][0], `SUM(${cvCol(c[0][0]) + (x.r + 1)}:${cvCol(c[b][0]) + (x.r + 1)})+${k}`); };
+        if (eq(S(n - 1), c[n - 1][1])) f(n - 1, c[0][0], c[n - 2][0]);
+        else if (n >= 5 && eq(c[n - 3][1] + c[n - 2][1], c[n - 1][1])) { f(n - 1, c[n - 3][0], c[n - 2][0]); g(n - 3, n - 4); }
+        else if (n >= 5) g(n - 1, n - 2); }
+      return; }
+    if (x.k === 'x') return;
+    x.c.forEach(([col, v]) => { const L = (x.k === 's' ? [seg] : [items, tt]).find(l => l.length && eq(tot(l, col), v)); if (L) { const f = ref(col, L); if (f) put(x.r, col, f); } });
+    if (x.k === 's') seg = []; else tt.push(x);
+  });
+}
+function cvCharts(C, hex, xe) {   // -> chart xml parts and the rows of the sheet "Chart data"
+  const rows = [], q = "'Chart data'!", parts = [];
+  C.forEach(ch => {
+    rows.push([ch.t]); const h = rows.length + 1, n = ch.cats.length, a = h + 1, z = h + n;
+    rows.push(['', ...ch.ser.map(s => s.n)]); ch.cats.forEach((c, i) => rows.push([c, ...ch.ser.map(s => s.v[i] == null ? null : Math.round(s.v[i] * 1e4) / 1e4)])); rows.push([]);
+    const top = Math.max(...ch.ser.flatMap(s => s.v.map(v => v || 0))), fmt = ch.pct ? '0%' : top >= 1e7 ? '#,##0,,"  Mn"' : top >= 1e4 ? '#,##0,"  K"' : '#,##0', dl = ch.pct ? '0%' : top >= 1e6 ? '#,##0.0,,' : top >= 1e4 ? '#,##0,' : '#,##0';
+    const line = ch.k === 'line', few = n * ch.ser.length <= 16, tx = (sz, b, c) => `<a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${sz}" b="${b}"><a:solidFill><a:srgbClr val="${c}"/></a:solidFill></a:defRPr></a:pPr>`;
+    const ser = ch.ser.map((s, i) => { const L = cvCol(i + 1), c = hex(s.c), fill = `<a:solidFill><a:srgbClr val="${c}"/></a:solidFill>`;
+      return `<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx><c:strRef><c:f>${q}$${L}$${h}</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>${xe(s.n)}</c:v></c:pt></c:strCache></c:strRef></c:tx>`
+        + (line ? `<c:spPr><a:ln w="${s.dash ? 19050 : 28575}" cap="rnd">${fill}${s.dash ? '<a:prstDash val="dash"/>' : ''}<a:round/></a:ln></c:spPr><c:marker>${s.dash ? '<c:symbol val="none"/>' : `<c:symbol val="circle"/><c:size val="6"/><c:spPr>${fill}<a:ln w="9525"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln></c:spPr>`}</c:marker>` : `<c:spPr>${fill}</c:spPr><c:invertIfNegative val="0"/>`)
+        + (few && !s.dash && ch.ser.length < 3 ? `<c:dLbls><c:numFmt formatCode="${xe(dl)}" sourceLinked="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr><c:txPr>${tx(800, 0, '34495E')}<a:endParaRPr lang="en-US"/></a:p></c:txPr><c:dLblPos val="${line ? 't' : 'outEnd'}"/><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>` : '')
+        + `<c:cat><c:strRef><c:f>${q}$A$${a}:$A$${z}</c:f><c:strCache><c:ptCount val="${n}"/>${ch.cats.map((x, j) => `<c:pt idx="${j}"><c:v>${xe(x)}</c:v></c:pt>`).join('')}</c:strCache></c:strRef></c:cat>`
+        + `<c:val><c:numRef><c:f>${q}$${L}$${a}:$${L}$${z}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="${n}"/>${s.v.map((v, j) => v == null ? '' : `<c:pt idx="${j}"><c:v>${v}</c:v></c:pt>`).join('')}</c:numCache></c:numRef></c:val>${line ? '<c:smooth val="0"/>' : ''}</c:ser>`; }).join('');
+    const ax = `<c:txPr>${tx(900, 0, '5A6B7D')}<a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
+    parts.push(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:roundedCorners val="0"/><c:chart>`
+      + `<c:title><c:tx><c:rich>${tx(1200, 1, '0D3B66')}<a:r><a:rPr lang="en-US" sz="1200" b="1"><a:solidFill><a:srgbClr val="0D3B66"/></a:solidFill></a:rPr><a:t>${xe(ch.t)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/><c:plotArea><c:layout/>`
+      + (line ? `<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>${ser}<c:marker val="1"/><c:axId val="111"/><c:axId val="112"/></c:lineChart>`
+        : `<c:barChart><c:barDir val="col"/><c:grouping val="${ch.k === 'stack' ? 'stacked' : 'clustered'}"/><c:varyColors val="0"/>${ser}<c:gapWidth val="70"/>${ch.k === 'stack' ? '<c:overlap val="100"/>' : ''}<c:axId val="111"/><c:axId val="112"/></c:barChart>`)
+      + `<c:catAx><c:axId val="111"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="low"/><c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="C2C2C2"/></a:solidFill></a:ln></c:spPr>${ax}<c:crossAx val="112"/><c:crosses val="autoZero"/><c:auto val="0"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="1"/></c:catAx>`
+      + `<c:valAx><c:axId val="112"/><c:scaling><c:orientation val="minMax"/>${ch.min ? `<c:min val="${ch.min}"/>` : ''}</c:scaling><c:delete val="0"/><c:axPos val="l"/><c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="E7E7E7"/></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:numFmt formatCode="${xe(fmt)}" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr><a:ln><a:noFill/></a:ln></c:spPr>${ax}<c:crossAx val="111"/><c:crosses val="${ch.min ? 'min' : 'autoZero'}"/><c:crossBetween val="between"/></c:valAx>`
+      + `<c:spPr><a:noFill/></c:spPr></c:plotArea>${ch.ser.length > 1 ? `<c:legend><c:legendPos val="b"/><c:overlay val="0"/>${ax}</c:legend>` : ''}<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln w="9525"><a:solidFill><a:srgbClr val="D3DAE3"/></a:solidFill></a:ln></c:spPr></c:chartSpace>`);
+  });
+  return {rows, parts};
+}
 function downloadXlsx() {
   const root = document.documentElement, theme = root.getAttribute('data-theme');
   if (theme === 'dark') root.setAttribute('data-theme', 'light');   // the file always uses the light colours
   try { xlsxBuild(); } finally { if (theme === 'dark') root.setAttribute('data-theme', 'dark'); }
 }
-function xlsxBuild() {
+function xlsxBuild(cv) {   // cv = Current View
   const b = $('board'), xe = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
   const argb = c => { const m = String(c || '').match(/rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)/); if (!m || (m[4] !== undefined && +m[4] < 0.05)) return null;
     return 'FF' + [m[1], m[2], m[3]].map(x => (+x).toString(16).padStart(2, '0')).join('').toUpperCase(); };
@@ -2112,7 +2186,11 @@ function xlsxBuild() {
       h: /center/.test(cs.textAlign) ? 'center' : /right|end/.test(cs.textAlign) ? 'right' : 'left', bd: 1,
       bl: parseFloat(cs.borderLeftWidth) >= 2 ? 1 : 0, bt: cs.borderTopStyle === 'double' || parseFloat(cs.borderTopWidth) >= 2 ? 1 : 0};
   };
-  const tables = [...b.querySelectorAll('table')].filter(t => t.offsetParent !== null);
+  const tables = [...b.querySelectorAll('table')].filter(t => t.offsetParent !== null && !(cv && t.parentElement.closest('table')));
+  const lvl = {}, SPK = [], TL = []; let TR = null, FT = -1; const CP = [];   // Current View: outline level of a row, charts to place [chart, row, rows]
+  const place = () => { const C = (cv && CHX) || []; if (!C.length) return; r++; let l = r, rt = r;
+    C.forEach(ch => { const h = ch.side === 2 ? 18 : ch.side === 1 && C.filter(x => x.side === 0).length > 1 ? C.filter(x => x.side === 0).length * 12 : C.filter(x => x.side === 0).length > 1 ? 12 : 16, at = ch.side === 1 ? rt : l; CP.push([ch, at, h]); if (ch.side === 1) rt = at + h; else l = at + h; });
+    r = Math.max(l, rt); };
   // width of the widest table, for merging the title rows across
   const tw = Math.max(1, ...tables.map(t => Math.max(...[...t.rows].map(rw => [...rw.cells].reduce((a, c) => a + (c.colSpan || 1), 0)))));
   const line = (txt, st) => { if (!String(txt).trim()) return; put(r, 0, {t: String(txt).replace(/\s+/g, ' ').trim(), s: styleId(st)}); if (tw > 1) merges.push([r, 0, r, tw - 1]); r++; };
@@ -2128,13 +2206,48 @@ function xlsxBuild() {
       const k = tl.querySelector('.k'), v = tl.querySelector('.v'), p = tl.querySelector('.p');
       put(r, c, {t: k ? k.innerText : '', s: styleId({sz: 9, color: 'FF5A6B7D', tb: top})});
       const vv = val((v ? v.innerText : '').replace(/^Rs\s*/, ''), {sz: 14, b: 1, color: 'FF0D1B2A', h: 'left'}); if (v && /^Rs/.test(v.innerText)) vv.s.fmt = '"Rs "' + (vv.s.fmt || '#,##0');
+      { const m = cv && v && v.innerText.trim().match(/^Rs\s*(-?[\d,]+\.\d+) Mn$/); if (m) { delete vv.t; vv.v = Number(m[1].replace(/,/g, '')); vv.s.fmt = '"Rs "#,##0.00" Mn"'; } }
+      if (cv) { for (let j = 1; j < per; j++) put(r, c + j, {t: '', s: styleId({sz: 9, color: 'FF5A6B7D', tb: top})}); if (vv.v > 1000 && $('units').value !== 'mn') TL.push([r + 1, c, vv.v]); }
       put(r + 1, c, {...vv, s: styleId(vv.s)}); put(r + 2, c, {t: p ? p.innerText : '', s: styleId({sz: 8, color: 'FF7A8A9A'})});
       if (per > 1) [0, 1, 2].forEach(k2 => merges.push([r + k2, c, r + k2, c + per - 1])); });
     r += 3; }
+  if (curReport === 'trend') place();
+  const cvCell = (cell, base) => {   // exact figure behind the cell (data-v), in the unit shown; notes inside the cell stay as part of the number format
+    let s = cell.innerText; if (cell.tagName === 'TH') s = s.replace(/\s*[▼▲]\s*$/, ''); else if (cell.querySelector('.tw')) s = s.replace(/^\s*[▶▼]\s*/, ''); if (cell.querySelector('.ic0, .roadd')) s = ''; if (cell.querySelector('.rpgo')) s = s.replace(/\s*⤢[\s\S]*$/, '');
+    const dm = s.trim().match(/^(\d\d)-(\d\d)-(\d{4})$/); if (dm) return {v: Date.UTC(+dm[3], dm[2] - 1, +dm[1]) / 864e5 + 25569, s: {...base, fmt: 'dd\\-mm\\-yyyy'}};
+    const dv = cell.dataset.v !== undefined ? cell.dataset.v : cell.dataset.e; if (dv === undefined) return val(s, base);
+    const sm = cell.querySelector('div, small'), ex = sm ? sm.innerText.replace(/\s+/g, ' ').trim() : '', x = val(ex ? s.replace(sm.innerText, '') : s, base), d = Number(dv);
+    if (x.v === undefined) return x.t ? x : {v: d, s: {...base, fmt: '#,##0'}};
+    if (Math.abs(d - x.v) <= 1.001) x.v = d; else if (Math.abs(d / 1e6 - x.v) <= 0.0101) x.v = d / 1e6;
+    if (ex) x.s = {...x.s, fmt: (x.s.fmt || '#,##0') + '"   ' + ex.replace(/"/g, "'") + '"'}; x.num = 1; return x; };
+  const cvTable = t => { const occ = {}, T = []; let rr = r;
+    const emit = (rw, c0, lv) => { let c = c0; const nums = [], A = new Map();
+      [...rw.cells].forEach(cell => { while (occ[rr + ',' + c]) c++;
+        const cs = cell.colSpan || 1, rs = cell.rowSpan || 1, base = cellStyle(cell);
+        if (cs === 1 && cell.innerText.replace(/\s+/g, ' ').trim().length > 40) base.wrap = 1;
+        const x = cvCell(cell, base); put(rr, c, {...x, s: styleId(x.s)}); if (x.num && cell.dataset.v !== undefined) nums.push([c, x.v]);
+        if (x.v !== undefined) { const p = /%/.test(x.s.fmt || ''), dp = p ? (x.s.fmt.match(/\.(0+)%/) || ['', ''])[1].length : 0; A.set(c, [x.v, p, dp]); }
+        if (cell.dataset.sp) SPK.push([rr, c, cell.dataset.sp.split(',').map(Number), argb(getComputedStyle(cell.querySelector('polyline')).stroke)]);
+        for (let i = 0; i < rs; i++) for (let j = 0; j < cs; j++) { occ[(rr + i) + ',' + (c + j)] = 1; if (i || j) put(rr + i, c + j, {t: '', s: styleId(base)}); }
+        if (cs > 1 || rs > 1) merges.push([rr, c, rr + rs - 1, c + cs - 1]); c += cs; });
+      if (!lv && ['lw', 'tva', 'dg', 'ws'].includes(curReport)) {   // difference, gap and % follow the figures beside them
+        const F = (col, f, v) => { rows[rr][col].f = f; if (v !== undefined) rows[rr][col].v = v; }, a = i => cvCol(i) + (rr + 1), g = i => { const y = A.get(i); return y && !y[1] ? y[0] : null; }, first = [...A.keys()][0];
+        A.forEach(([v, p, dp], i) => {
+          if (p) { const n = g(i - 1), d = n == null ? undefined : [i - 2, i - 4, first].find(j => g(j) != null && j < i - 1 && Math.abs(g(j)) >= 0.5 && Math.abs(n / g(j) - v) <= 0.5 * Math.pow(10, -dp - 2) + 1e-9); if (d !== undefined) F(i, `IF(${a(d)}=0,0,${a(i - 1)}/${a(d)})`, n / g(d)); }
+          else if (curReport === 'lw' && i % 4 === 3 && g(i - 2) != null && g(i - 1) != null && Math.abs(g(i - 2) - g(i - 1) - v) < 0.011) F(i, `${a(i - 2)}-${a(i - 1)}`);
+          else if (curReport === 'dg' && (A.get(i - 1) || [])[1] && g(i - 2) != null && i - 2 > first && Math.abs(Math.max(0, g(first) - g(i - 2)) - v) < 0.011) F(i, `MAX(0,${a(first)}-${a(i - 2)})`); }); }
+      if (lv) lvl[rr] = lv; else { const k = rw.classList; T.push({r: rr, k: k.contains('total') ? 't' : k.contains('sub') ? 's' : k.contains('subl') ? 'x' : k.contains('rpo') ? 'g' : 'i', c: nums}); }
+      rr++; };
+    const walk = (tb, c0, lv) => [...tb.rows].filter(rw => rw.offsetParent !== null && !rw.classList.contains('ice')).forEach(rw => {
+      const ins = [...rw.cells].flatMap(c => [...c.querySelectorAll('table')]).filter(n => n.parentElement.closest('table') === tb); if (ins.length) ins.forEach(n => walk(n, 1, lv + 1)); else emit(rw, c0, lv); });
+    walk(t, 0, 0); r = rr;
+    if (!TR) TR = T.find(x => x.k === 't') || null;
+    cvFormulas(T.filter(x => x.c.length), (row, c, f) => { rows[row][c].f = f; }, curReport === 'total'); };
   tables.forEach(t => {
     r++;
-    const pe = t.caption || (t.previousElementSibling && /^H\d$|^DIV$/.test(t.previousElementSibling.tagName) && t.previousElementSibling.innerText.length < 160 ? t.previousElementSibling : null);
-    if (pe) { const cl = pe.cloneNode(true); cl.querySelectorAll('button, select, input').forEach(e => e.remove()); const cap = cl.textContent.replace(/\s*·\s*click [^·]*/gi, '').replace(/\s+/g, ' ').trim(); if (cap) { put(r, 0, {t: cap, s: styleId({b: 1, sz: 11, color: 'FF0D3B66'})}); r++; } }
+    const pe = t.caption || (t.previousElementSibling && /^H\d$|^DIV$/.test(t.previousElementSibling.tagName) && !t.previousElementSibling.classList.contains('tiles') && t.previousElementSibling.innerText.length < (cv ? 300 : 160) ? t.previousElementSibling : null);
+    if (pe) { const cl = pe.cloneNode(true); cl.querySelectorAll('button, select, input').forEach(e => e.remove()); const cap = cl.textContent.replace(/\s*·\s*click [^·]*/gi, '').replace(/\s+/g, ' ').trim(); if (cap) { put(r, 0, {t: cap.replace(/\s*·\s*▶ [^·]*/g, ''), s: styleId({b: 1, sz: 11, color: 'FF0D3B66'})}); r++; } }
+    if (cv) { cvTable(t); return; }
     const occ = {}, r0 = r;
     [...t.rows].filter(rw => rw.offsetParent !== null).forEach((rw, ri) => {
       let c = 0;
@@ -2151,14 +2264,20 @@ function xlsxBuild() {
       r = r0 + ri + 1;
     });
   });
-  (CSVX || []).forEach(x => {   // extra data sections (e.g. Trend daily figures) as plain tables
+  if (curReport !== 'trend') place();
+  (cv ? [] : CSVX || []).forEach(x => {   // extra data sections (e.g. Trend daily figures) as plain tables
     r++; put(r, 0, {t: x.title, s: styleId({b: 1, sz: 11, color: 'FF0D3B66'})}); r++;
     x.head.forEach((hh, c) => put(r, c, {t: hh, s: styleId({fill: 'FF0D3B66', color: 'FFFFFFFF', b: 1, h: 'center', bd: 1})})); r++;
     x.rows.forEach(rw => { rw.forEach((v, c) => put(r, c, typeof v === 'number' ? {v, s: styleId({fmt: '#,##0', h: 'right', bd: 1})} : {t: String(v), s: styleId({bd: 1})})); r++; });
   });
-  const ft = b.querySelector('.foot'); if (ft) { r++; line(ft.innerText.replace(/\s+/g, ' '), {sz: 8, color: 'FF7A8A9A'}); }
+  if (TR) TL.forEach(([tr, tc, v]) => { const C = TR.c; let hit = null;
+    for (let n = 1; n <= 5 && !hit; n++) for (let i = 0; i + n <= C.length && !hit; i++) { const w = C.slice(i, i + n); if (w.every((y, k) => !k || y[0] === w[k - 1][0] + 1) && Math.abs(w.reduce((a, y) => a + y[1], 0) - v) <= 0.51) hit = w; }
+    if (hit) { const o = rows[tr][tc], R0 = TR.r + 1; o.v = hit.reduce((a, y) => a + y[1], 0); o.f = hit.length === 1 ? cvCol(hit[0][0]) + R0 : `SUM(${cvCol(hit[0][0])}${R0}:${cvCol(hit[hit.length - 1][0])}${R0})`; } });
+  const ft = b.querySelector('.foot'); if (cv && ft && ft.lastElementChild) { r++; FT = r; put(r, 0, {t: ft.lastElementChild.innerText.replace(/\s+/g, ' ').trim().split(' · ').filter(x => !/^Click /.test(x)).join(' · '), s: styleId({sz: 8, color: 'FF7A8A9A', wrap: 1})}); if (tw > 1) merges.push([r, 0, r, tw - 1]); r++; }
+  else if (ft) { r++; line(ft.innerText.replace(/\s+/g, ' '), {sz: 8, color: 'FF7A8A9A'}); }
   if (!tables.length && !(CSVX || []).length) { alert('This report has no table to download yet.'); return; }
 
+  const cvN = CP.length ? styleId({fmt: '#,##0', h: 'right'}) : 0, cvP = CP.length ? styleId({fmt: '0.0%', h: 'right'}) : 0;   // number styles of the sheet Chart data
   // ---- styles.xml ----
   const fonts = ['<font><sz val="10"/><name val="Calibri"/></font>'], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'],
     borders = ['<border><left/><right/><top/><bottom/><diagonal/></border>'], fmts = [], xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'];
@@ -2182,31 +2301,55 @@ function xlsxBuild() {
 
   // ---- sheet1.xml ----
   const col = n => { let s = ''; n++; while (n) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
-  const wid = [...Array(maxC)].map(() => 6);
+  const wid = [...Array(maxC)].map(() => 6), stK = [...ST.keys()], stO = stK.map(k => JSON.parse(k));
+  const numLen = c => { const o = stO[c.s - 1] || {}, f = o.fmt || '', p = /%/.test(f), v = Math.abs(c.v) * (p ? 100 : 1), n = /yyyy/.test(f) ? 10 : String(Math.round(v)).length;
+    return Math.max(String(Math.round(c.v)).length * 1.35 + 2, (n + Math.floor((n - 1) / 3) + (c.v < 0 || /^\+/.test(f) ? 1 : 0) + ((f.split(';')[0].match(/\.(0+)/) || ['', ''])[1].length + (p ? 2 : 0)) + (f.match(/"([^"]*)"/g) || []).join('').replace(/"/g, '').length) * (o.sz >= 14 ? 1.6 : o.b ? 1.1 : 1) + 1); };
   const mergedCells = new Set(); merges.forEach(([a, c1, a2, c2]) => { if (c2 > c1) for (let i = a; i <= a2; i++) for (let j = c1; j <= c2; j++) mergedCells.add(i + ',' + j); });
-  rows.forEach((rw, ri) => rw && rw.forEach((c, ci) => { if (!c || mergedCells.has(ri + ',' + ci)) return; const wrap = /"wrap":1/.test([...ST.keys()][c.s - 1] || '');
-    const l = c.t != null ? (wrap ? Math.min(c.t.length, 30) : c.t.length) : String(Math.round(c.v)).length * 1.35 + 2; wid[ci] = Math.max(wid[ci], Math.min(48, l * 1.1 + 2)); }));
+  rows.forEach((rw, ri) => rw && rw.forEach((c, ci) => { if (!c || mergedCells.has(ri + ',' + ci) || (cv && (stO[c.s - 1] || {}).sz === 11)) return; const wrap = /"wrap":1/.test(stK[c.s - 1] || '');
+    const l = c.t != null ? (wrap ? Math.min(c.t.length, 30) : c.t.length) : numLen(c); wid[ci] = Math.max(wid[ci], Math.min(48, l * 1.1 + 2)); }));
   // wrapped rows: Excel does not grow a row by itself for a generated file, so give it a height from the longest wrapped text
-  const rowHt = rows.map(rw => { if (!rw) return 0; let lines = 1; rw.forEach((c, ci) => { if (c && c.t && /"wrap":1/.test([...ST.keys()][c.s - 1] || '')) lines = Math.max(lines, Math.ceil(c.t.length * 1.1 / Math.max(1, wid[ci] - 1))); }); return lines > 1 ? lines * 13.5 : 0; });
+  const rowHt = rows.map(rw => { if (!rw) return 0; let lines = 1; rw.forEach((c, ci) => { if (c && c.t && /"wrap":1/.test(stK[c.s - 1] || '')) lines = Math.max(lines, Math.ceil(c.t.length * 1.1 / Math.max(1, wid[ci] - 1))); }); return lines > 1 ? lines * 13.5 : 0; });
+  if (FT >= 0) rowHt[FT] = Math.ceil(rows[FT][0].t.length * 0.95 / wid.slice(0, tw).reduce((a, b2) => a + b2, 0)) * 11.5 + 3;
+  CP.forEach(([, at, h]) => { for (let i = at; i < at + h; i++) { rows[i] = rows[i] || []; rowHt[i] = rowHt[i] || 15; } });
+  SPK.forEach(([i]) => { rowHt[i] = Math.max(rowHt[i] || 0, 20); }); if (SPK.length) wid[SPK[0][1]] = Math.max(wid[SPK[0][1]], 24);
   let sd = '';
   rows.forEach((rw, ri) => { if (!rw) return; let cells = '';
     rw.forEach((c, ci) => { if (!c) return; const ref = col(ci) + (ri + 1), s = c.s ? ` s="${c.s}"` : '';
-      cells += c.v !== undefined ? `<c r="${ref}"${s}><v>${c.v}</v></c>` : c.t ? `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${xe(c.t)}</t></is></c>` : `<c r="${ref}"${s}/>`; });
-    sd += `<row r="${ri + 1}"${rowHt[ri] ? ` ht="${rowHt[ri]}" customHeight="1"` : ''}>${cells}</row>`; });
+      cells += c.v !== undefined ? `<c r="${ref}"${s}>${c.f ? `<f>${c.f}</f>` : ''}<v>${c.v}</v></c>` : c.t ? `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${xe(c.t)}</t></is></c>` : `<c r="${ref}"${s}/>`; });
+    sd += `<row r="${ri + 1}"${lvl[ri] ? ` outlineLevel="${lvl[ri]}"` : ''}${rowHt[ri] ? ` ht="${rowHt[ri]}" customHeight="1"` : ''}>${cells}</row>`; });
   const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">`
-    + `<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews>`
+    + `<sheetPr>${cv ? '<outlinePr summaryBelow="0"/>' : ''}<pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews>${cv ? `<sheetFormatPr defaultRowHeight="15" customHeight="1"${Object.keys(lvl).length ? ' outlineLevelRow="1"' : ''}/>` : ''}`
     + `<cols>${wid.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w.toFixed(1)}" customWidth="1"/>`).join('')}</cols>`
     + `<sheetData>${sd}</sheetData>` + (merges.length ? `<mergeCells count="${merges.length}">${merges.map(([a, c1, a2, c2]) => `<mergeCell ref="${col(c1)}${a + 1}:${col(c2)}${a2 + 1}"/>`).join('')}</mergeCells>` : '')
-    + `<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`;
-  const title = $('rtitle').innerText.replace(/^Main Dashboard\s*·\s*/, ''), sname = xe(title.replace(/[\[\]:*?\/\\]/g, ' ').slice(0, 31));
+    + `<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>${CP.length && Math.min(...CP.map(x => x[1])) >= 30 ? `<rowBreaks count="1" manualBreakCount="1"><brk id="${Math.min(...CP.map(x => x[1]))}" max="16383" man="1"/></rowBreaks>` : ''}${CP.length ? '<drawing r:id="rId1"/>' : ''}@@SPK@@</worksheet>`;
+  const title = cv && DR && (curReport === 'total' || curReport === 'lw') ? DR.cls : $('rtitle').innerText.replace(/^Main Dashboard\s*·\s*/, ''), sname = xe(title.replace(/[\[\]:*?\/\\]/g, ' ').slice(0, 31));
   const files = [
     ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
     ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
     ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${sname}" sheetId="1" r:id="rId1"/></sheets></workbook>`],
     ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
     ['xl/styles.xml', styles], ['xl/worksheets/sheet1.xml', sheet]];
+  let spk = '';
+  if (CP.length) {   // Current View: the charts and their data sheet
+    const hex = c => { const m = String(c).match(/var\((--\w+)\)/), x = (m ? getComputedStyle(document.documentElement).getPropertyValue(m[1]) : c).trim().replace('#', '').toUpperCase(); return /^[0-9A-F]{6}$/.test(x) ? x : '257DE0'; };
+    const D = cvCharts(CP.map(x => x[0]), hex, xe);
+    if (SPK.length) { D.rows.push(['Small trend lines: the column on the right of the table']); const at = SPK.map(x => { D.rows.push([String((rows[x[0]][0] || {}).t || ''), ...x[2]]); return D.rows.length; });
+      spk = `<extLst><ext uri="{05C60535-1F16-4fd2-B633-F4F36F0B64E0}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:sparklineGroups xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">${SPK.map((x, i) => `<x14:sparklineGroup lineWeight="1.5" displayEmptyCellsAs="gap" last="1"><x14:colorSeries rgb="${x[3] || 'FF2E7D32'}"/><x14:colorLast rgb="${x[3] || 'FF2E7D32'}"/><x14:sparklines><x14:sparkline><xm:f>'Chart data'!B${at[i]}:${cvCol(x[2].length)}${at[i]}</xm:f><xm:sqref>${cvCol(x[1])}${x[0] + 1}</xm:sqref></x14:sparkline></x14:sparklines></x14:sparklineGroup>`).join('')}</x14:sparklineGroups></ext></extLst>`; }
+    const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', P = 'http://schemas.openxmlformats.org/package/2006/relationships', hd = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+    const px = wid.map(w => Math.round(w * 7)), pos = x => { let c = 0; while (c < px.length && x >= px[c]) { x -= px[c]; c++; } if (c >= px.length) { c += Math.floor(x / 64); x %= 64; } return [c, x]; };
+    const draw = CP.map(([ch, at, h], i) => { const x0 = ch.side === 1 ? 660 : 0, [c, o] = pos(x0), [c2, o2] = pos(x0 + (ch.side === 2 ? 1200 : 645)); return `<xdr:twoCellAnchor><xdr:from><xdr:col>${c}</xdr:col><xdr:colOff>${Math.round(o * 9525)}</xdr:colOff><xdr:row>${at}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>${c2}</xdr:col><xdr:colOff>${Math.round(o2 * 9525)}</xdr:colOff><xdr:row>${at + h - 1}</xdr:row><xdr:rowOff>95250</xdr:rowOff></xdr:to><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="${i + 2}" name="Chart ${i + 1}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId${i + 1}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>`; }).join('');
+    files[0][1] = files[0][1].replace('</Types>', '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>' + D.parts.map((_, i) => `<Override PartName="/xl/charts/chart${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`).join('') + '</Types>');
+    files[2][1] = files[2][1].replace('</sheets>', '<sheet name="Chart data" sheetId="2" r:id="rId3"/></sheets>');
+    files[3][1] = files[3][1].replace('</Relationships>', `<Relationship Id="rId3" Type="${R}/worksheet" Target="worksheets/sheet2.xml"/></Relationships>`);
+    files.push(['xl/worksheets/_rels/sheet1.xml.rels', `${hd}<Relationships xmlns="${P}"><Relationship Id="rId1" Type="${R}/drawing" Target="../drawings/drawing1.xml"/></Relationships>`],
+      ['xl/drawings/drawing1.xml', `${hd}<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${R}">${draw}</xdr:wsDr>`],
+      ['xl/drawings/_rels/drawing1.xml.rels', `${hd}<Relationships xmlns="${P}">${D.parts.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${R}/chart" Target="../charts/chart${i + 1}.xml"/>`).join('')}</Relationships>`],
+      ...D.parts.map((x, i) => [`xl/charts/chart${i + 1}.xml`, x]),
+      ['xl/worksheets/sheet2.xml', `${hd}<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><cols><col min="1" max="1" width="26" customWidth="1"/><col min="2" max="30" width="18" customWidth="1"/></cols><sheetData>${D.rows.map((w, i) => w.length ? `<row r="${i + 1}">${w.map((v, j) => v == null || v === '' ? '' : typeof v === 'number' ? `<c r="${col(j)}${i + 1}"${cvN ? ` s="${Math.abs(v) < 20 && v % 1 ? cvP : cvN}"` : ''}><v>${v}</v></c>` : `<c r="${col(j)}${i + 1}" t="inlineStr"><is><t xml:space="preserve">${xe(v)}</t></is></c>`).join('')}</row>` : '').join('')}</sheetData><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`]);
+  }
+  files[5][1] = files[5][1].replace('@@SPK@@', () => spk);
   const blob = new Blob([xlZip(files)], {type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = csvName() + '.xlsx';
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (cv ? 'Current View - ' : '') + csvName(cv) + '.xlsx';
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 // ---------- Excel with comments (v8.5, Oshan 2026-12-15) ----------
@@ -2393,9 +2536,9 @@ async function cmXlsx(sheets, file) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([await xlZipD(files)], {type: K + 'sheet'})); a.download = file;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
-function csvName() {
+function csvName(cv) {
   const when = curReport === 'tva' || curReport === 'dg' ? 'week ' + ($('tvWeek').value || '') : curReport === 'ws' ? new Date().toISOString().slice(0, 10) : ($('dsel').value || '');
-  return ($('rtitle').innerText.replace(/^Main Dashboard\s*·\s*/, '') + ' ' + (curReport === 'rtn' && RO ? RO.split('|')[1] + ' ' : '') + when + ($('oNoCg').checked ? ' without Cargills' : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return ($('rtitle').innerText.replace(/^Main Dashboard\s*·\s*/, '') + ' ' + (curReport === 'rtn' && RO ? RO.split('|')[1] + ' ' : cv && DR && (curReport === 'total' || curReport === 'lw') ? DR.cls + ' ' : '') + when + ($('oNoCg').checked ? ' without Cargills' : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 function downloadCsv() {
   const b = $('board'), L = [], q = s => b.querySelector(s);
