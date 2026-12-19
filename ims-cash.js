@@ -538,6 +538,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
     return z;
   }
+  window.ccXlsx = ccXlsx;   // v10.0: also used by ims-locerp.js
   // v7.31 (2026-12-11, Oshan): Account > Account Report. Two reports from Daily Collection + Monthly target by operation:
   //  1. Target vs collection by operation (Oshan's layout: one column per week of the target month, Total, Target, Collections, Difference value / %)
   //  2. Daily collection by account for a week (the Daily Collection Excel layout), grouped into the 9 operations with their weekly targets
