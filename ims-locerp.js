@@ -7,6 +7,7 @@
 // v10.5 (2026-12-20): Without OLD Data, Litres and OLD Data columns taken out; at the end Current Stock / Optimal Stock / Difference (Rs and %).
 // Optimal Stock = average month of the last 6 months in ls_month_sales / 30 x 5 (Supabase/80). Current Stock = the locations without OLD Data.
 // v10.6 (2026-12-20): ice cream operations also in litres under each Rs figure (ls_month_sales.ltr for the Optimal Stock, Supabase/81); Excel has a second table in litres.
+// v10.7 (2026-12-20): Excel (with design) = uiXlsx(): the table as on the screen (colours, litres under the Rs, locations as folded rows), figures as numbers and formulas.
 // No company figure is kept in this file. Excel uses ccXlsx() of ims-cash.js.
 (function () {
   const css = document.createElement('style');
@@ -91,7 +92,7 @@ table.le tr.lc{cursor:pointer}table.le tr.lc td{background:#f5f8ff}table.le tr.l
     let body = '';
     ['ICE', 'TUBE', 'NEW'].forEach(ar => { const a = G.filter(g => g.area === ar); if (!a.length) return;
       a.forEach(g => { const o = L.open['op|' + g.op]; body += line('op', ' data-op="' + g.op + '"', (o ? '&#9662; ' : '&#9656; ') + '<b>' + esc(g.name) + '</b> <span class="hint">' + g.f.n + ' loc.</span>', g.f, g.p, all.all, ar === 'NEW' ? null : [g.op], g.f.cur) + (o ? locRows(g) : ''); });
-      if (ar !== 'NEW' && a.length > 1) body += line('sub', '', AREA[ar] + ' total', fig(a.flatMap(g => g.a)), fig(a.flatMap(g => g.b)), all.all, nOps(a), sum_(a, g => g.f.cur)); });
+      if (L.area === 'ALL' && ar !== 'NEW' && a.length > 1) body += line('sub', '', AREA[ar] + ' total', fig(a.flatMap(g => g.a)), fig(a.flatMap(g => g.b)), all.all, nOps(a), sum_(a, g => g.f.cur)); });
     body += line('all', '', L.area === 'TUBE' ? 'Ice Tube total' : L.area === 'ICE' ? 'Ice Cream total' : 'All ICE operations', all, pAll, all.all, nOps(G), all.cur);
     const nd = need(nOps(G)), mo = months(), nl = iceOnly(nOps(G)) ? needL(nOps(G)) : null, tl = v => nl ? ': <b class="kt">' + lt(v) + ' L</b>' : '';
     // the two C40 reports in full, so the ICE figure can be traced to them (only for a user who sees every location)
@@ -100,7 +101,7 @@ table.le tr.lc{cursor:pointer}table.le tr.lc td{background:#f5f8ff}table.le tr.l
       + '<div class="hint">' + t.map(x => x.company + ': ' + (x.date_in_file ? 'date taken from the report' : 'the report has no date inside, the date of the saved file is used')).join(' &middot; ') + '</div></div>' : '';
     $('page').innerHTML = '<div class="noprint row2"><select id="leDay" aria-label="Date">' + L.days.map(d => '<option value="' + d + '"' + (d === L.day ? ' selected' : '') + '>' + dm(d) + '</option>').join('') + '</select>'
       + [['ALL', 'All ICE'], ['ICE', 'Ice Cream'], ['TUBE', 'Ice Tube']].map(a => '<button class="btn' + (L.area === a[0] ? ' p' : '') + '" data-area="' + a[0] + '" aria-pressed="' + (L.area === a[0]) + '">' + a[1] + '</button>').join('')
-      + '<button class="btn" id="leOpen">Open all locations</button><button class="btn" id="leShut">Close all</button><button class="btn p" id="rPrint">Print / Save as PDF</button><button class="btn" id="leX">&#11015; Excel</button></div>'
+      + '<button class="btn" id="leOpen">Open all locations</button><button class="btn" id="leShut">Close all</button><button class="btn p" id="rPrint">Print / Save as PDF</button><button class="btn" id="leU">&#11015; Excel (with design)</button><button class="btn" id="leX">&#11015; Excel (data)</button></div>'
       + '<h2 class="pt">' + (L.area === 'ICE' ? 'Ice Cream Operations' : L.area === 'TUBE' ? 'Ice Tube Operations' : 'All ICE Operation Report') + ': LOC ERP stock value</h2><div class="hint">C40 stock as at <b>' + dm(L.day) + '</b> &middot; value in Rs at C40 average cost' + (L.cmp ? ' &middot; small figure under the total = change against ' + dm(L.cmp) : '') + '</div>'
       + (miss.length ? '<div class="card err">No ' + miss.join(' and ') + ' stock value for this date, or no access to it.</div>' : '')
       + '<div class="grid letiles" style="margin-top:8px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">' + tile(all.cur, 'Current Stock (without OLD Data)' + tl(all.lcur)) + (nd ? tile(nd, 'Optimal Stock (5 days)' + tl(nl)) + '<div class="tile' + (all.cur < nd ? ' r' : '') + '"><b>' + m2(all.cur - nd) + '</b><span>Difference: <b class="kt">' + pc((all.cur - nd) / nd * 100) + '</b>' + tl(all.lcur - nl) + '</span></div>' : '') + tile(all.all, 'Total ERP value (with OLD Data)') + tile(all.k['Main store'], 'Main stores') + tile(all.k['Lorries / extra'], 'Lorries / extra locations') + tile(all.k.Damage, 'Damage locations', all.k.Damage ? 'a' : '') + tile(all.k.Excess, 'Excess locations (net)', all.k.Excess < 0 ? 'r' : '') + '</div>'
@@ -112,7 +113,7 @@ table.le tr.lc{cursor:pointer}table.le tr.lc td{background:#f5f8ff}table.le tr.l
     p.querySelectorAll('[data-area]').forEach(b => b.onclick = () => { L.area = b.dataset.area; paint(); });
     $('leOpen').onclick = () => { G.forEach(g => { L.open['op|' + g.op] = true; }); paint(); };
     $('leShut').onclick = () => { L.open = {}; paint(); };
-    $('leX').onclick = () => xlsx(G, all);
+    $('leX').onclick = () => xlsx(G, all); $('leU').onclick = () => uiXlsx(G, all);
     p.querySelectorAll('[data-op]').forEach(r => r.onclick = () => { const k = 'op|' + r.dataset.op; L.open[k] = !L.open[k]; paint(); });
     p.querySelectorAll('[data-loc]').forEach(r => r.onclick = () => openLoc(r.dataset.loc));
   }
@@ -149,6 +150,91 @@ table.le tr.lc{cursor:pointer}table.le tr.lc td{background:#f5f8ff}table.le tr.l
     return window.ccXlsx('LOC ERP All ICE ' + L.day + '.xlsx', 'LOC ERP ' + dm(L.day), X, [], [26, 28, 17, 17, 15, 15, 20, 22, 18, 18, 14, 14, 10], 4);
   }
   const card = m => '<div class="card mcard" data-mod="locerp" data-go="items"><b>Stocks &middot; ' + esc(m.name) + '</b> <span class="badge b-live">Live</span><div class="hint">' + esc(m.sub) + '</div></div>';
+  // Excel with the screen's design. One operation = a Rs row, a litres row (ice cream) and a small grey row; its locations are folded under it (press +).
+  function uiXlsx(G, all) {
+    if (!window.ccZip) { alert('Excel is not ready. Reload the page and try again.'); return; }
+    const xe = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'), C = 'ABCDEFGHIJK', K = KINDS.length;
+    const RS = '#,##0.00;(#,##0.00);"-"', LT = '#,##0.0" L";(#,##0.0)" L";""', PC = '0.0%;(0.0%)', PL = '0.0%" L";(0.0%)" L"', SH = '0.0%" of total"', DY = '0.0" days"', CH = '+#,##0.00;-#,##0.00;"no change"';
+    const fonts = [], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'], bords = ['<border><left/><right/><top/><bottom/><diagonal/></border>'], fmts = [], xfs = [], memo = {};
+    const add = (a, x) => { let i = a.indexOf(x); if (i < 0) i = a.push(x) - 1; return i; };
+    const st = o => { const key = JSON.stringify(o); if (key in memo) return memo[key];
+      const fo = add(fonts, '<font>' + (o.b ? '<b/>' : '') + '<sz val="' + (o.z || 10) + '"/><color rgb="FF' + (o.c || '0F1B2D') + '"/><name val="Segoe UI"/></font>');
+      const fi = o.g ? add(fills, '<fill><patternFill patternType="solid"><fgColor rgb="FF' + o.g + '"/><bgColor indexed="64"/></patternFill></fill>') : 0;
+      const bo = o.bl || o.bb ? add(bords, '<border>' + (o.bl ? '<left style="thick"><color rgb="FF' + o.bl + '"/></left>' : '<left/>') + '<right/><top/>' + (o.bb ? '<bottom style="thin"><color rgb="FF' + o.bb + '"/></bottom>' : '<bottom/>') + '<diagonal/></border>') : 0;
+      const nf = o.f ? 164 + add(fmts, o.f) : 0;
+      return memo[key] = add(xfs, '<xf numFmtId="' + nf + '" fontId="' + fo + '" fillId="' + fi + '" borderId="' + bo + '" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="' + (o.h || 'right') + '" vertical="' + (o.v || 'center') + '"' + (o.w ? ' wrapText="1"' : '') + (o.n ? ' indent="' + o.n + '"' : '') + '/></xf>'); };
+    st({h: 'left'});
+    const R = [], merges = [], put = (r, c, x) => { (R[r] = R[r] || {c: []}).c[c] = x; return R[r]; };
+    const red = (v, c) => v < -0.004 ? 'B42318' : c;
+    // rows are laid out first, so a formula can point down to the locations and to the total
+    const H = 7, plan = []; let r = H + 1;
+    const block = (o) => { o.r = r; o.ic = iceOnly(o.os) && needL(o.os) != null; o.nd = o.os && o.os.length ? need(o.os) : null; o.n = o.ic ? 3 : 2; r += o.n; plan.push(o); return o; };
+    ['ICE', 'TUBE', 'NEW'].forEach(ar => { const a = G.filter(g => g.area === ar); if (!a.length) return; const ops = [];
+      a.forEach(g => { const o = block({cls: 'op', name: g.name, sub: g.f.n + ' loc.', f: g.f, p: g.p, os: ar === 'NEW' ? null : [g.op], open: !!L.open['op|' + g.op]}); ops.push(o); const cols = KINDS.concat('Old data');
+        o.locs = g.a.slice().sort((x, y) => cols.indexOf(x.kind) - cols.indexOf(y.kind) || Math.abs(y.val) - Math.abs(x.val)).map(x => { const q = {x, r}; r += o.ic ? 2 : 1; return q; }); });
+      if (L.area === 'ALL' && ar !== 'NEW' && a.length > 1) block({cls: 'sub', name: AREA[ar] + ' total', f: fig(a.flatMap(g => g.a)), p: fig(a.flatMap(g => g.b)), os: nOps(a), of: ops}); });
+    const opsAll = plan.filter(o => o.cls === 'op'), tot = block({cls: 'all', name: L.area === 'TUBE' ? 'Ice Tube total' : L.area === 'ICE' ? 'Ice Cream total' : 'All ICE operations', f: all, p: fig(G.flatMap(g => g.b)), os: nOps(G), of: opsAll}), T = tot.r;
+    const paintRow = o => {
+      const d = {op: {c: '0F1B2D', l: '12563A', s: '64748B'}, sub: {g: 'FFF1C2', c: '5A3D00', l: '5A3D00', s: '5A3D00'}, all: {g: '1D1F63', c: 'FFFFFF', l: 'FFFFFF', s: 'FFFFFF'}}[o.cls], op = o.cls === 'op', big = !op, line = op ? 'E2E8F0' : o.cls === 'sub' ? 'E0B84A' : '1D1F63', a = o.r, z = a + o.n - 1;
+      const bg = i => op && i === 7 ? 'EAF7F0' : op && i === 8 ? 'E8F1FF' : d.g, fg = i => op && i === 7 ? '12563A' : op && i === 8 ? '173B7A' : d.c;
+      const S = (row, i, v, f, x) => st(Object.assign({f, g: bg(i), c: d.g === '1D1F63' ? 'FFFFFF' : red(v, fg(i)), bb: row === z ? line : undefined}, x));
+      for (let q = a; q <= z; q++) for (let i = 0; i < 11; i++) put(q, i, {s: S(q, i, 0)});
+      put(a, 0, {t: o.name + (o.sub ? '  (' + o.sub + ')' : ''), s: S(a, 0, 0, undefined, {b: 1, h: 'left'})});
+      put(a + 1, 0, {f: 'G' + a + '/G$' + T, v: o.f.all / all.all, s: S(a + 1, 0, 0, SH, {z: 8, h: 'left', c: d.s})});
+      const down = (i, ltr) => { const c = C[i], q = op ? o.locs.filter(l => i === K + 1 || l.x.kind === KINDS[i - 1]).map(l => c + (l.r + (ltr ? 1 : 0))) : o.of.filter(x => !ltr || x.ic).map(x => c + (x.r + (ltr ? 1 : 0))); return q.length ? 'SUM(' + q.join(',') + ')' : null; };
+      const cell = (row, i, f, v, fm, x) => put(row, i, Object.assign(f ? {f} : {}, {v, s: S(row, i, v, fm, x)}));
+      KINDS.forEach((k, i) => { cell(a, i + 1, down(i + 1), o.f.k[k], RS, {b: big || undefined}); if (o.ic) cell(a + 1, i + 1, down(i + 1, 1), o.f.l[k], LT, {z: 9, b: 1, c: big ? d.l : red(o.f.l[k], d.l)}); });
+      const lt2 = (i, f, v) => cell(a + 1, i, f, v, LT, {z: 9, b: 1, c: big ? d.l : red(v, i === 8 ? '173B7A' : d.l)}), row = n => c => c + (a + n);
+      const x0 = row(0), x1 = row(1);
+      cell(a, 6, down(6), o.f.all, RS, {b: 1}); cell(a, 7, 'SUM(' + x0('B') + ':' + x0('F') + ')', o.f.cur, RS, {b: 1});
+      if (o.ic) { lt2(6, down(6, 1), o.f.lall); lt2(7, 'SUM(' + x1('B') + ':' + x1('F') + ')', o.f.lcur); }
+      if (L.cmp) { const c = o.f.all - o.p.all; cell(z, 6, null, Math.abs(c) < 0.005 ? 0 : c, CH, {z: 8, c: d.s}); if (!o.ic) R[z].c[6].s = S(z, 6, 0, CH, {z: 8, c: d.s}); }
+      if (o.nd) {
+        const n = o.nd, df = o.f.cur - n, up = i => 'SUM(' + o.of.filter(x => x.nd).map(x => C[i] + x.r).join(',') + ')';
+        cell(a, 8, op ? null : up(8), n, RS, {b: 1}); cell(a, 9, x0('H') + '-' + x0('I'), df, RS, {b: 1}); cell(a, 10, x0('J') + '/' + x0('I'), df / n, PC, {b: 1});
+        if (o.ic) { const m = needL(o.os), dl = o.f.lcur - m; lt2(8, op ? null : 'SUM(' + o.of.filter(x => x.ic).map(x => 'I' + (x.r + 1)).join(',') + ')', m); lt2(9, x1('H') + '-' + x1('I'), dl); cell(a + 1, 10, x1('J') + '/' + x1('I'), dl / m, PL, {z: 9, b: 1, c: big ? d.l : red(dl, d.l)}); }
+        const dy = o.f.cur / (n / 5); cell(z, 10, x0('H') + '/(' + x0('I') + '/5)', dy, DY, {z: 8, c: op && dy < 5 ? 'B42318' : d.s});
+      } else [8, 9, 10].forEach(i => put(a, i, {t: '-', s: S(a, i, 0)}));
+      for (let q = a; q <= z; q++) R[q].ht = q === a ? 18 : q === z ? 14 : 14.5;
+      if (!op) return;
+      if (o.locs.length) R[z].col = !o.open;
+      o.locs.forEach(({x, r: q}) => { const end = o.ic ? q + 1 : q, old = x.kind === 'Old data', Z = (w, v, f, y) => st(Object.assign({f, g: 'F5F8FF', z: 9, c: red(v, '334155'), bb: w === end ? 'E2E8F0' : undefined}, y));
+        for (let w = q; w <= end; w++) { for (let i = 0; i < 11; i++) put(w, i, {s: Z(w, 0)}); R[w].lvl = 1; R[w].hid = !o.open; R[w].ht = 14; }
+        put(q, 0, {t: x.loc + '  ' + x.company, s: Z(q, 0, undefined, {h: 'left', n: 2})}); const ki = KINDS.indexOf(x.kind) + 1;
+        (old ? [6] : [ki, 6]).forEach(i => { put(q, i, {v: x.val, s: Z(q, x.val, RS, {b: i === 6 ? 1 : undefined})}); if (o.ic) put(q + 1, i, {v: x.ltr, s: Z(q + 1, x.ltr, LT, {z: 8, b: 1, c: red(x.ltr, '12563A')})}); });
+        if (!old) { put(q, 7, {f: C[ki] + q, v: x.val, s: Z(q, x.val, RS)}); if (o.ic) put(q + 1, 7, {f: C[ki] + (q + 1), v: x.ltr, s: Z(q + 1, x.ltr, LT, {z: 8, b: 1, c: red(x.ltr, '12563A')})}); }
+        put(q, 8, {t: x.items + ' items, ' + q_(x.qty) + ' qty' + (old ? ', not in Current Stock' : '') + (x.neg ? ', minus lines (' + money(-x.neg) + ')' : ''), s: Z(q, 0, undefined, {h: 'left', z: 8, c: '64748B'})}); merges.push('I' + q + ':K' + q); });
+    };
+    plan.forEach(paintRow);
+    // title, tiles, heading
+    const nm = (L.area === 'ICE' ? 'Ice Cream Operations' : L.area === 'TUBE' ? 'Ice Tube Operations' : 'All ICE Operation Report') + ': LOC ERP stock value', mo = months();
+    put(1, 0, {t: nm, s: st({b: 1, z: 15, c: '1D1F63', h: 'left'})}); R[1].ht = 24; merges.push('A1:K1');
+    put(2, 0, {t: 'C40 stock as at ' + dm(L.day) + ', value in Rs at C40 average cost' + (L.cmp ? '. Small figure under the total = change against ' + dm(L.cmp) : '') + '. Iceman IMS', s: st({z: 9, c: '64748B', h: 'left'})}); merges.push('A2:K2');
+    const li = v => tot.ic ? ': ' + (v < 0 ? '(' : '') + d1(Math.abs(v)) + (v < 0 ? ')' : '') + '\u00a0L' : '', nL = tot.ic ? needL(tot.os) : 0, nd = tot.nd;
+    [[0, 0, 'H', all.cur, 'Current Stock (without OLD Data)' + li(all.lcur)], [1, 1, 'I', nd, 'Optimal Stock (5 days)' + li(nL)], [2, 2, 'J', nd ? all.cur - nd : null, 'Difference' + (nd ? ' ' + d1((all.cur - nd) / nd * 100) + '%' : '') + li(all.lcur - nL)], [3, 4, 'G', all.all, 'Total ERP value (with OLD Data)'], [5, 6, 'B', all.k['Main store'], 'Main stores'], [7, 7, 'C', all.k['Lorries / extra'], 'Lorries / extra locations'], [8, 8, 'D', all.k.Damage, 'Damage locations'], [9, 10, 'E', all.k.Excess, 'Excess locations (net)']].forEach(([a, b, c, v, s]) => {
+      const bl = c === 'D' ? 'E8590C' : c === 'E' && v < 0 ? 'B42318' : '2E3192';
+      for (let i = a; i <= b; i++) { put(4, i, {s: st({g: 'F3F5F9', bl: i === a ? bl : undefined})}); put(5, i, {s: st({g: 'F3F5F9', bl: i === a ? bl : undefined})}); }
+      put(4, a, v == null ? {t: '-', s: st({g: 'F3F5F9', bl, b: 1, z: 12, h: 'left', n: 1})} : {f: c + T, v, s: st({g: 'F3F5F9', bl, b: 1, z: 12, h: 'left', n: 1, f: RS, c: red(v, '0F1B2D')})});
+      put(5, a, {t: s, s: st({g: 'F3F5F9', bl, z: 8, h: 'left', n: 1, w: 1, v: 'top', c: '64748B'})}); if (b > a) merges.push(C[a] + '4:' + C[b] + '4', C[a] + '5:' + C[b] + '5'); });
+    R[4].ht = 24; R[5].ht = 27; R[3] = {c: [], ht: 6}; R[6] = {c: [], ht: 8};
+    ['Operation / location', ...KINDS.map(k => k === 'Excess' ? 'Excess (net)' : k), 'Total ERP value (with OLD Data)', 'Current Stock', 'Optimal Stock', 'Difference (Rs)', 'Difference (%)'].forEach((h, i) => put(H, i, {t: h, s: st({b: 1, c: 'FFFFFF', g: '1D1F63', h: i ? 'right' : 'left', w: 1})})); R[H].ht = 32;
+    const last = T + tot.n - 1;
+    [(mo.length ? 'Optimal Stock = average month of net sales (' + mName(mo[0]) + ' to ' + mName(mo[5]) + ', 6 months) / 30 x 5 days. ' : '') + 'Current Stock = Main store + Lorries + Damage + Excess + Other; the OLD Data locations are only in the Total ERP value. Difference = Current - Optimal; brackets = less than the 5 days. Days = how long the Current Stock lasts at the average sales (worked out from the Rs). The stock is at cost and the sales are at selling price.',
+      'Litres (L) are for ice cream operations only: stock = qty x the size in the item name; a few multi packs and pops have no size in C40, so they are not in the litres. Press + on the left to open the locations of an operation. These are C40 (book) figures, not a physical count.'].forEach((t, i) => { const q = last + 2 + i; put(q, 0, {t, s: st({z: 8, c: '64748B', h: 'left', w: 1, v: 'top'})}).ht = i ? 26 : 38; merges.push('A' + q + ':K' + q); });
+    const rows = R.map((w, q) => !w ? '' : '<row r="' + q + '"' + (w.ht ? ' ht="' + w.ht + '" customHeight="1"' : '') + (w.lvl ? ' outlineLevel="1"' : '') + (w.hid ? ' hidden="1"' : '') + (w.col ? ' collapsed="1"' : '') + '>' + w.c.map((c, i) => { if (!c) return ''; const h = '<c r="' + C[i] + q + '" s="' + c.s + '"', num = typeof c.v === 'number' && isFinite(c.v);
+      return c.f ? h + '><f>' + xe(c.f) + '</f>' + (num ? '<v>' + c.v + '</v>' : '') + '</c>' : num ? h + '><v>' + c.v + '</v></c>' : c.t != null ? h + ' t="inlineStr"><is><t xml:space="preserve">' + xe(c.t) + '</t></is></c>' : h + '/>'; }).join('') + '</row>').join('');
+    const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', M = 'http://schemas.openxmlformats.org/', NS = 'xmlns="' + M + 'spreadsheetml/2006/main"', OD = M + 'officeDocument/2006/relationships', sh = 'LOC ERP ' + dm(L.day), ct = 'application/vnd.openxmlformats-officedocument.spreadsheetml.', el = (n, a) => '<' + n + ' count="' + a.length + '">' + a.join('') + '</' + n + '>';
+    const z = window.ccZip([
+      ['[Content_Types].xml', X + '<Types xmlns="' + M + 'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="' + ct + 'sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="' + ct + 'worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="' + ct + 'styles+xml"/></Types>'],
+      ['_rels/.rels', X + '<Relationships xmlns="' + M + 'package/2006/relationships"><Relationship Id="rId1" Type="' + OD + '/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+      ['xl/workbook.xml', X + '<workbook ' + NS + ' xmlns:r="' + OD + '"><sheets><sheet name="' + xe(sh) + '" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">\'' + xe(sh) + '\'!$' + H + ':$' + H + '</definedName></definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>'],
+      ['xl/_rels/workbook.xml.rels', X + '<Relationships xmlns="' + M + 'package/2006/relationships"><Relationship Id="rId1" Type="' + OD + '/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="' + OD + '/styles" Target="styles.xml"/></Relationships>'],
+      ['xl/styles.xml', X + '<styleSheet ' + NS + '>' + el('numFmts', fmts.map((f, i) => '<numFmt numFmtId="' + (164 + i) + '" formatCode="' + xe(f) + '"/>')) + el('fonts', fonts) + el('fills', fills) + el('borders', bords) + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' + el('cellXfs', xfs) + '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'],
+      ['xl/worksheets/sheet1.xml', X + '<worksheet ' + NS + '><sheetPr><outlinePr summaryBelow="0"/><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane ySplit="' + H + '" topLeftCell="A' + (H + 1) + '" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15" outlineLevelRow="1"/><cols>' + [32, 19, 18, 14, 16, 13, 21, 19, 19, 18, 13].map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join('') + '</cols><sheetData>' + rows + '</sheetData>' + el('mergeCells', merges.map(m => '<mergeCell ref="' + m + '"/>')) + '<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>&amp;8' + xe(sh) + ' - Page &amp;P of &amp;N</oddFooter></headerFooter></worksheet>']]);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([z], {type: ct + 'sheet'})); a.download = 'LOC ERP ' + (L.area === 'ALL' ? 'All ICE' : AREA[L.area]) + ' ' + L.day + ' (design).xlsx'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    return z;
+  }
+  window.IMS_LOCERP_UI = () => uiXlsx(groups(), fig(groups().flatMap(g => g.a)));
   window.IMS_LOCERP_XLSX = () => xlsx(groups(), fig(groups().flatMap(g => g.a)));
   window.MODULE_PAGES = window.MODULE_PAGES || {};
   MODULE_PAGES.locerp = {items: show, dash: show, report: show, card};
