@@ -42,7 +42,7 @@
   // ---- weekly email: balances under Rs 100 ----
   function weekly() {
     const w = D.w, m = w.s.mode, who = (g, k) => w.p.filter(x => x.grp === g && x.kind === k);
-    const chip = x => '<span class="tag" style="margin:0 6px 6px 0;display:inline-block">' + esc(x.email) + ' <a href="#" data-ml="wdel" data-v="' + esc(x.grp + '|' + x.email) + '" aria-label="Remove ' + esc(x.email) + '" style="text-decoration:none">&times;</a></span>';
+    const chip = x => '<span style="margin:0 6px 6px 0;display:inline-block;background:#eef3ff;color:#0f1b2d;border:1px solid #d5dce6;border-radius:12px;padding:2px 9px;font-size:13px">' + esc(x.email) + ' <a href="#" data-ml="wdel" data-v="' + esc(x.grp + '|' + x.email) + '" aria-label="Remove ' + esc(x.email) + '" style="text-decoration:none">&times;</a></span>';
     const title = g => (w.g.find(x => x.grp === g) || {title: g}).title;
     return '<h2 class="pt" style="margin-top:28px">Weekly email <span class="hint">balances under Rs ' + w.s.limit_rs + ', every Friday at 10.00 a.m.</span></h2><div class="card"><h3>1. Sending</h3><div class="row2">' + Object.keys(MODE).map(k => '<button class="btn' + (k === m ? ' p' : '') + '" data-ml="wmode" data-v="' + k + '" aria-pressed="' + (k === m) + '">' + MODE[k][0] + '</button>').join('')
       + '<span><b>' + MODE[m][0] + ':</b> ' + MODE[m][1] + (m === 'test' ? ' (' + esc(w.s.test_address) + ')' : '') + '.</span><button class="btn" data-ml="wtest">Send a test now</button></div>'
