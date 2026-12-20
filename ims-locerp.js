@@ -8,6 +8,7 @@
 // Optimal Stock = average month of the last 6 months in ls_month_sales / 30 x 5 (Supabase/80). Current Stock = the locations without OLD Data.
 // v10.6 (2026-12-20): ice cream operations also in litres under each Rs figure (ls_month_sales.ltr for the Optimal Stock, Supabase/81); Excel has a second table in litres.
 // v10.7 (2026-12-20): Excel (with design) = uiXlsx(): the table as on the screen (colours, litres under the Rs, locations as folded rows), figures as numbers and formulas.
+// v11.0 (2026-12-20): second page CBL Operations (Colombo / Kandy / Galle, Supabase/84) = the same report; Current Stock there leaves out Short expiry and Expired.
 // No company figure is kept in this file. Excel uses ccXlsx() of ims-cash.js.
 (function () {
   const css = document.createElement('style');
@@ -18,8 +19,17 @@ table.le tr.lc{cursor:pointer}table.le tr.lc td{background:#f5f8ff}table.le tr.l
 .tile b .neg{font-size:inherit;font-weight:inherit;color:var(--danger,#b42318);display:inline}table.le td.ltr{font-weight:700;background:#eaf7f0;color:#12563a}table.le tr.sub td.ltr{background:#fff1c2;color:#5a3d00}table.le tr.all td.ltr{background:#1d1f63;color:#fff}table.le .s2{font-size:11px;font-weight:400;color:var(--muted,#667)}table.le tr.sub .s2{color:#5a3d00}table.le tr.all .s2{color:#fff}table.le .kl{font-size:11.5px;color:#12563a;font-weight:700}table.le tr.sub .kl{color:#5a3d00}table.le tr.all .kl{color:#fff}.letiles .tile b.kt{display:inline;font-size:12px}table.le td.cur{font-weight:700;background:#eaf7f0;color:#12563a}table.le tr.sub td.cur{background:#fff1c2;color:#5a3d00}table.le tr.all td.cur{background:#1d1f63;color:#fff}table.le .s2.neg{color:var(--danger,#b42318)}table.le td.keep{font-weight:700;background:#e8f1ff;color:#173b7a}table.le tr.sub td.keep{background:#fff1c2;color:#5a3d00}table.le tr.all td.keep{background:#1d1f63;color:#fff}table.le td.old{color:var(--muted,#667)}table.le tr.all td.old{color:#fff}table.le .inner{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px}
 @media print{@page{size:A4 landscape;margin:9mm}table.le{min-width:0!important}table.le th,table.le td{font-size:9px;padding:3px 3px!important}table.le tr.sub td,table.le tr.all td,table.le thead th{-webkit-print-color-adjust:exact;print-color-adjust:exact}table.le .inner{max-height:none;overflow:visible}}`;
   document.head.appendChild(css);
-  const OPS = [['ICE', 'MT', 'MT Colombo'], ['ICE', 'MTK', 'MT Kandy'], ['ICE', 'DEP', 'GT Gothatuwa'], ['ICE', 'KDY', 'GT Kandy'], ['ICE', 'MDW', 'GT Madawala'], ['ICE', 'PLT', 'PLT'], ['TUBE', 'ICE', 'Ice Tube Colombo'], ['TUBE', 'ICEK', 'Ice Tube Kandy & Galle']];
-  const AREA = {ICE: 'Ice Cream', TUBE: 'Ice Tube', NEW: 'Not assigned'}, KINDS = ['Main store', 'Lorries / extra', 'Damage', 'Excess', 'Other'];
+  const OPS = [['ICE', 'MT', 'MT Colombo'], ['ICE', 'MTK', 'MT Kandy'], ['ICE', 'DEP', 'GT Gothatuwa'], ['ICE', 'KDY', 'GT Kandy'], ['ICE', 'MDW', 'GT Madawala'], ['ICE', 'PLT', 'PLT'], ['TUBE', 'ICE', 'Ice Tube Colombo'], ['TUBE', 'ICEK', 'Ice Tube Kandy & Galle'], ['CBL', 'CBL', 'CBL Colombo'], ['CBL', 'CBK', 'CBL Kandy'], ['CBL', 'CBG', 'CBL Galle']];
+  // the two pages; kinds = the 5 figure columns, out = kinds that are not in the Current Stock, ic = how many of the 5 columns are in it
+  const VIEWS = {
+    ICE: {page: 'items', kinds: ['Main store', 'Lorries / extra', 'Damage', 'Excess', 'Other'], out: ['Old data'], ic: 5, outN: 'OLD Data', title: 'All ICE Operation Report', total: 'All ICE operations', cos: ['CCS', 'DIS'],
+      tiles: [['Main store', 'Main stores'], ['Lorries / extra', 'Lorries / extra locations'], ['Damage', 'Damage locations', 'a'], ['Excess', 'Excess locations (net)', 'r']]},
+    CBL: {page: 'dash', kinds: ['Main store', 'Lorries / extra', 'Excess / other', 'Short expiry', 'Expired'], out: ['Short expiry', 'Expired', 'Old data'], ic: 3, outN: 'Short Expiry and Expired', title: 'CBL Operations Stock Report', total: 'All CBL operations', cos: ['CCS'],
+      tiles: [['Main store', 'Main stores'], ['Lorries / extra', 'Lorries / extra locations'], ['Short expiry', 'Short expiry locations', 'a'], ['Expired', 'Expired locations', 'r']]}};
+  let V = VIEWS.ICE, KINDS = V.kinds, iceArea = 'ALL';
+  const isCbl = () => V === VIEWS.CBL, here = () => mod === 'locerp' && page === V.page, kn = k => k === 'Excess' ? 'Excess (net)' : k, withOut = () => '(with ' + V.outN + ')';
+  const AREA = {ICE: 'Ice Cream', TUBE: 'Ice Tube', CBL: 'CBL', NEW: 'Not assigned'};
+  const title_ = () => (L.area === 'ICE' ? 'Ice Cream Operations' : L.area === 'TUBE' ? 'Ice Tube Operations' : V.title) + ': LOC ERP stock value', total_ = () => L.area === 'TUBE' ? 'Ice Tube total' : L.area === 'ICE' ? 'Ice Cream total' : V.total;
   const L = {days: [], day: null, cmp: null, map: {}, by: {}, tot: {}, ms: [], area: 'ALL', open: {}, items: {}};
   const dm = d => String(d).split('-').reverse().join('-');
   const sum_ = (a, f) => a.reduce((s, x) => s + (f ? f(x) : x), 0);
@@ -32,21 +42,22 @@ table.le tr.lc{cursor:pointer}table.le tr.lc td{background:#f5f8ff}table.le tr.l
   async function getDay(d) {
     if (!d || L.by[d]) return;
     const [v, t] = await Promise.all([fetchAll('/rest/v1/ls_loc?select=company,loc,items,qty,val,neg,ltr&day=eq.' + d + '&order=company,loc'), api('/rest/v1/ls_days?select=*&day=eq.' + d)]);
-    L.by[d] = v.map(x => Object.assign({}, L.map[x.company + '|' + x.loc] || {area: 'NEW', kind: 'Other'}, x, {qty: +x.qty, val: +x.val, neg: +x.neg, ltr: +(x.ltr || 0)})); L.tot[d] = t;
+    L.by[d] = v.map(x => Object.assign({}, L.map[x.company + '|' + x.loc] || {area: 'NEW', kind: 'Other'}, x, {qty: +x.qty, val: +x.val, neg: +x.neg, ltr: +(x.ltr || 0)})); L.by[d].forEach(x => { if (x.area === 'CBL' && ['Excess', 'Other', 'Damage'].includes(x.kind)) x.kind = 'Excess / other'; }); L.tot[d] = t;
   }
+  function open_(v) { if (V !== VIEWS.ICE && v === 'ICE') L.area = iceArea; if (v === 'CBL') { if (V === VIEWS.ICE) iceArea = L.area; L.area = 'CBL'; } V = VIEWS[v]; KINDS = V.kinds; return show(); }
   async function show(force) {
     $('page').innerHTML = '<div class="hint">Loading...</div>';
     try {
       if (force !== false || !L.days.length) {
         const [ds, mp, ns] = await Promise.all([api('/rest/v1/rpc/ls_dates', {method: 'POST', body: {}}), fetchAll('/rest/v1/ls_locations?select=company,loc,op,area,kind&order=company,loc'), fetchAll('/rest/v1/ls_month_sales?select=op,month,val,ltr&order=month,op')]);
-        L.days = ds || []; L.ms = ns; L.map = {}; L.by = {}; L.items = {}; mp.forEach(x => { L.map[x.company + '|' + x.loc] = x; });
+        L.days = ds || []; L.ms = ns; L.map = {}; L.by = {}; L.items = {}; mp.forEach(x => { if (['CBL', 'CBK', 'CBG'].includes(x.op)) x.area = 'CBL'; L.map[x.company + '|' + x.loc] = x; });
       }
       if (!L.days.length) { $('page').innerHTML = '<h2 class="pt">LOC ERP</h2><div class="card">No stock value report is loaded yet.</div>'; return; }
       if (!L.days.includes(L.day)) L.day = L.days[0];
       const i = L.days.indexOf(L.day); L.cmp = L.days[i + 1] || null;
       await Promise.all([getDay(L.day), getDay(L.cmp)]);
     } catch (e) { $('page').innerHTML = '<div class="card err">Could not load the stock value: ' + esc(e.message) + '</div>'; return; }
-    if (mod === 'locerp' && page === 'items') paint();
+    if (here()) paint();
   }
   // Optimal Stock: the last 6 months loaded before the month of the stock date; null = a month is missing for one operation, so no part total is shown as the whole
   const months = () => { const m = [...new Set(L.ms.map(x => x.month))].filter(x => x < String(L.day).slice(0, 7) + '-01').sort().slice(-6); return m.length === 6 ? m : []; };
@@ -58,12 +69,12 @@ table.le tr.lc{cursor:pointer}table.le tr.lc td{background:#f5f8ff}table.le tr.l
   // one line of figures from a list of locations
   function fig(a) {
     const r = {n: a.length, k: {}, l: {}}; KINDS.forEach(k => { const b = a.filter(x => x.kind === k); r.k[k] = sum_(b, x => x.val); r.l[k] = sum_(b, x => x.ltr); });
-    r.old = sum_(a.filter(x => x.kind === 'Old data'), x => x.val); r.all = sum_(a, x => x.val); r.cur = r.all - r.old; r.neg = sum_(a, x => x.neg); r.lall = sum_(a, x => x.ltr); r.lcur = sum_(a.filter(x => x.kind !== 'Old data'), x => x.ltr); return r;
+    r.old = sum_(a.filter(x => V.out.includes(x.kind)), x => x.val); r.all = sum_(a, x => x.val); r.cur = r.all - r.old; r.neg = sum_(a, x => x.neg); r.lall = sum_(a, x => x.ltr); r.lcur = sum_(a.filter(x => !V.out.includes(x.kind)), x => x.ltr); return r;
   }
-  const rowsOf = d => (L.by[d] || []).filter(x => L.area === 'ALL' ? ['ICE', 'TUBE', 'NEW'].includes(x.area) : x.area === L.area || x.area === 'NEW');
+  const rowsOf = d => (L.by[d] || []).filter(x => L.area === 'ALL' ? ['ICE', 'TUBE', 'NEW'].includes(x.area) : x.area === L.area || x.area === 'NEW' && !isCbl());
   function groups() {
     const now = rowsOf(L.day), old = L.cmp ? rowsOf(L.cmp) : [];
-    const g = OPS.filter(o => L.area === 'ALL' || o[0] === L.area).map(o => ({area: o[0], op: o[1], name: o[2], a: now.filter(x => x.area === o[0] && x.op === o[1]), b: old.filter(x => x.area === o[0] && x.op === o[1])}));
+    const g = OPS.filter(o => L.area === 'ALL' ? o[0] !== 'CBL' : o[0] === L.area).map(o => ({area: o[0], op: o[1], name: o[2], a: now.filter(x => x.area === o[0] && x.op === o[1]), b: old.filter(x => x.area === o[0] && x.op === o[1])}));
     const nw = now.filter(x => x.area === 'NEW'); if (nw.length) g.push({area: 'NEW', op: '?', name: 'Not assigned', a: nw, b: old.filter(x => x.area === 'NEW')});
     return g.filter(x => x.a.length || x.b.length).map(x => Object.assign(x, {f: fig(x.a), p: fig(x.b)}));
   }
@@ -77,37 +88,37 @@ table.le tr.lc{cursor:pointer}table.le tr.lc td{background:#f5f8ff}table.le tr.l
   function locRows(g) {
     return g.a.slice().sort((x, y) => KINDS.concat('Old data').indexOf(x.kind) - KINDS.concat('Old data').indexOf(y.kind) || Math.abs(y.val) - Math.abs(x.val)).map(x => {
       const k = x.company + '|' + x.loc, it = L.items[L.day + '|' + k], open = L.open[k];
-      return '<tr class="lc" data-loc="' + esc(k) + '"><td colspan="2">' + (open ? '&#9662; ' : '&#9656; ') + esc(x.loc) + ' <span class="hint">' + x.company + '</span></td><td colspan="2">' + esc(x.kind) + '</td><td class="n">' + x.items + ' items</td><td class="n">' + q_(x.qty) + ' qty</td><td class="n"><b>' + m2(x.val) + '</b>' + (x.area === 'ICE' ? kl(x.ltr) : '') + '</td>' + (x.kind === 'Old data' ? '<td class="n">-</td>' : '<td class="n">' + m2(x.val) + (x.area === 'ICE' ? kl(x.ltr) : '') + '</td>') + '<td colspan="3">' + (x.neg ? '<span class="neg">minus lines in it (' + money(-x.neg) + ')</span>' : '') + (x.kind === 'Old data' ? ' not in Current Stock' : '') + '</td></tr>'
+      return '<tr class="lc" data-loc="' + esc(k) + '"><td colspan="2">' + (open ? '&#9662; ' : '&#9656; ') + esc(x.loc) + ' <span class="hint">' + x.company + '</span></td><td colspan="2">' + esc(x.kind) + '</td><td class="n">' + x.items + ' items</td><td class="n">' + q_(x.qty) + ' qty</td><td class="n"><b>' + m2(x.val) + '</b>' + (x.area === 'ICE' ? kl(x.ltr) : '') + '</td>' + (V.out.includes(x.kind) ? '<td class="n">-</td>' : '<td class="n">' + m2(x.val) + (x.area === 'ICE' ? kl(x.ltr) : '') + '</td>') + '<td colspan="3">' + (x.neg ? '<span class="neg">minus lines in it (' + money(-x.neg) + ')</span>' : '') + (V.out.includes(x.kind) ? ' not in Current Stock' : '') + '</td></tr>'
         + (open ? '<tr><td colspan="11">' + (it ? itemTable(it) : '<span class="hint">Loading the items...</span>') + '</td></tr>' : '');
     }).join('');
   }
   function itemTable(a) {
     if (!a.length) return '<span class="hint">The item list of this day is no longer kept (40 days).</span>';
-    return '<div class="inner"><table class="le"><thead><tr><th>Code</th><th>Item</th><th class="n">Qty</th><th class="n">Litres</th><th class="n">Unit cost (Rs)</th><th class="n">Value (Rs)</th></tr></thead><tbody>' + a.map(x => '<tr><td>' + esc(x[0]) + '</td><td>' + esc(x[1]) + '</td><td class="n">' + (x[2] < 0 ? '<span class="neg">(' + q_(-x[2]) + ')</span>' : q_(x[2])) + '</td><td class="n">' + (x[4] == null ? '-' : lt(x[4])) + '</td><td class="n">' + (x[2] ? money(x[3] / x[2]) : '-') + '</td>' + td(x[3]) + '</tr>').join('')
-      + '<tr class="sub"><td colspan="3">' + a.length + ' items</td><td class="n">' + lt(sum_(a, x => x[4] || 0)) + '</td><td></td>' + td(sum_(a, x => x[3])) + '</tr></tbody></table></div>';
+    return '<div class="inner"><table class="le"><thead><tr><th>Code</th><th>Item</th><th class="n">Qty</th>' + (isCbl() ? '' : '<th class="n">Litres</th>') + '<th class="n">Unit cost (Rs)</th><th class="n">Value (Rs)</th></tr></thead><tbody>' + a.map(x => '<tr><td>' + esc(x[0]) + '</td><td>' + esc(x[1]) + '</td><td class="n">' + (x[2] < 0 ? '<span class="neg">(' + q_(-x[2]) + ')</span>' : q_(x[2])) + '</td>' + (isCbl() ? '' : '<td class="n">' + (x[4] == null ? '-' : lt(x[4])) + '</td>') + '<td class="n">' + (x[2] ? money(x[3] / x[2]) : '-') + '</td>' + td(x[3]) + '</tr>').join('')
+      + '<tr class="sub"><td colspan="3">' + a.length + ' items</td>' + (isCbl() ? '' : '<td class="n">' + lt(sum_(a, x => x[4] || 0)) + '</td>') + '<td></td>' + td(sum_(a, x => x[3])) + '</tr></tbody></table></div>';
   }
   function paint() {
-    const G = groups(), all = fig(G.flatMap(g => g.a)), pAll = fig(G.flatMap(g => g.b)), t = L.tot[L.day] || [], every = L.by[L.day] || [], miss = ['CCS', 'DIS'].filter(c => !every.some(x => x.company === c));
+    const G = groups(), all = fig(G.flatMap(g => g.a)), pAll = fig(G.flatMap(g => g.b)), t = L.tot[L.day] || [], every = L.by[L.day] || [], miss = V.cos.filter(c => !every.some(x => x.company === c));
     const tile = (v, s, c) => '<div class="tile' + (c ? ' ' + c : '') + '"><b>' + m2(v) + '</b><span>' + s + '</span></div>';
     let body = '';
-    ['ICE', 'TUBE', 'NEW'].forEach(ar => { const a = G.filter(g => g.area === ar); if (!a.length) return;
+    ['ICE', 'TUBE', 'CBL', 'NEW'].forEach(ar => { const a = G.filter(g => g.area === ar); if (!a.length) return;
       a.forEach(g => { const o = L.open['op|' + g.op]; body += line('op', ' data-op="' + g.op + '"', (o ? '&#9662; ' : '&#9656; ') + '<b>' + esc(g.name) + '</b> <span class="hint">' + g.f.n + ' loc.</span>', g.f, g.p, all.all, ar === 'NEW' ? null : [g.op], g.f.cur) + (o ? locRows(g) : ''); });
       if (L.area === 'ALL' && ar !== 'NEW' && a.length > 1) body += line('sub', '', AREA[ar] + ' total', fig(a.flatMap(g => g.a)), fig(a.flatMap(g => g.b)), all.all, nOps(a), sum_(a, g => g.f.cur)); });
-    body += line('all', '', L.area === 'TUBE' ? 'Ice Tube total' : L.area === 'ICE' ? 'Ice Cream total' : 'All ICE operations', all, pAll, all.all, nOps(G), all.cur);
+    body += line('all', '', total_(), all, pAll, all.all, nOps(G), all.cur);
     const nd = need(nOps(G)), mo = months(), nl = iceOnly(nOps(G)) ? needL(nOps(G)) : null, tl = v => nl ? ': <b class="kt">' + lt(v) + ' L</b>' : '';
     // the two C40 reports in full, so the ICE figure can be traced to them (only for a user who sees every location)
-    const rec = t.length ? '<div class="card" style="margin-top:12px"><h3>Check with the C40 report</h3><div class="wrap" style="box-shadow:none"><table class="le"><thead><tr><th>Company</th><th class="n">Ice Cream</th><th class="n">Ice Tube</th><th class="n">Not assigned</th><th class="n">Other operations (CBL, Ambewela, ...)</th><th class="n">C40 report total</th><th class="n">Difference</th></tr></thead><tbody>'
-      + t.slice().sort((a, b) => a.company < b.company ? -1 : 1).map(x => { const s = ar => sum_(every.filter(y => y.company === x.company && y.area === ar), y => y.val), c = [s('ICE'), s('TUBE'), s('NEW'), s('OTHER')]; return '<tr><td><b>' + (x.company === 'CCS' ? 'Cold Chain Services (CCS)' : 'Distributors (DIS)') + '</b></td>' + c.map(v => td(v)).join('') + '<td class="n"><b>' + m2(+x.val) + '</b></td>' + td(sum_(c) - x.val) + '</tr>'; }).join('') + '</tbody></table></div>'
+    const rec = t.length ? '<div class="card" style="margin-top:12px"><h3>Check with the C40 report</h3><div class="wrap" style="box-shadow:none"><table class="le"><thead><tr><th>Company</th><th class="n">Ice Cream</th><th class="n">Ice Tube</th><th class="n">CBL</th><th class="n">Not assigned</th><th class="n">Other operations (Ambewela, YARA, ...)</th><th class="n">C40 report total</th><th class="n">Difference</th></tr></thead><tbody>'
+      + t.slice().sort((a, b) => a.company < b.company ? -1 : 1).map(x => { const s = ar => sum_(every.filter(y => y.company === x.company && y.area === ar), y => y.val), c = [s('ICE'), s('TUBE'), s('CBL'), s('NEW'), s('OTHER')]; return '<tr><td><b>' + (x.company === 'CCS' ? 'Cold Chain Services (CCS)' : 'Distributors (DIS)') + '</b></td>' + c.map(v => td(v)).join('') + '<td class="n"><b>' + m2(+x.val) + '</b></td>' + td(sum_(c) - x.val) + '</tr>'; }).join('') + '</tbody></table></div>'
       + '<div class="hint">' + t.map(x => x.company + ': ' + (x.date_in_file ? 'date taken from the report' : 'the report has no date inside, the date of the saved file is used')).join(' &middot; ') + '</div></div>' : '';
     $('page').innerHTML = '<div class="noprint row2"><select id="leDay" aria-label="Date">' + L.days.map(d => '<option value="' + d + '"' + (d === L.day ? ' selected' : '') + '>' + dm(d) + '</option>').join('') + '</select>'
-      + [['ALL', 'All ICE'], ['ICE', 'Ice Cream'], ['TUBE', 'Ice Tube']].map(a => '<button class="btn' + (L.area === a[0] ? ' p' : '') + '" data-area="' + a[0] + '" aria-pressed="' + (L.area === a[0]) + '">' + a[1] + '</button>').join('')
+      + (isCbl() ? [] : [['ALL', 'All ICE'], ['ICE', 'Ice Cream'], ['TUBE', 'Ice Tube']]).map(a => '<button class="btn' + (L.area === a[0] ? ' p' : '') + '" data-area="' + a[0] + '" aria-pressed="' + (L.area === a[0]) + '">' + a[1] + '</button>').join('')
       + '<button class="btn" id="leOpen">Open all locations</button><button class="btn" id="leShut">Close all</button><button class="btn p" id="rPrint">Print / Save as PDF</button><button class="btn" id="leU">&#11015; Excel (with design)</button><button class="btn" id="leX">&#11015; Excel (data)</button></div>'
-      + '<h2 class="pt">' + (L.area === 'ICE' ? 'Ice Cream Operations' : L.area === 'TUBE' ? 'Ice Tube Operations' : 'All ICE Operation Report') + ': LOC ERP stock value</h2><div class="hint">C40 stock as at <b>' + dm(L.day) + '</b> &middot; value in Rs at C40 average cost' + (L.cmp ? ' &middot; small figure under the total = change against ' + dm(L.cmp) : '') + '</div>'
+      + '<h2 class="pt">' + title_() + '</h2><div class="hint">C40 stock as at <b>' + dm(L.day) + '</b> &middot; value in Rs at C40 average cost' + (L.cmp ? ' &middot; small figure under the total = change against ' + dm(L.cmp) : '') + '</div>'
       + (miss.length ? '<div class="card err">No ' + miss.join(' and ') + ' stock value for this date, or no access to it.</div>' : '')
-      + '<div class="grid letiles" style="margin-top:8px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">' + tile(all.cur, 'Current Stock (without OLD Data)' + tl(all.lcur)) + (nd ? tile(nd, 'Optimal Stock (5 days)' + tl(nl)) + '<div class="tile' + (all.cur < nd ? ' r' : '') + '"><b>' + m2(all.cur - nd) + '</b><span>Difference: <b class="kt">' + pc((all.cur - nd) / nd * 100) + '</b>' + tl(all.lcur - nl) + '</span></div>' : '') + tile(all.all, 'Total ERP value (with OLD Data)') + tile(all.k['Main store'], 'Main stores') + tile(all.k['Lorries / extra'], 'Lorries / extra locations') + tile(all.k.Damage, 'Damage locations', all.k.Damage ? 'a' : '') + tile(all.k.Excess, 'Excess locations (net)', all.k.Excess < 0 ? 'r' : '') + '</div>'
-      + '<div class="wrap"><table class="le" style="min-width:1080px"><thead><tr><th>Operation / location</th>' + KINDS.map(k => '<th class="n">' + (k === 'Excess' ? 'Excess (net)' : k) + '</th>').join('') + '<th class="n">Total ERP value<br>(with OLD Data)</th><th class="n">Current<br>Stock</th><th class="n">Optimal<br>Stock</th><th class="n">Difference<br>(Rs)</th><th class="n">Difference<br>(%)</th></tr></thead><tbody>' + body + '</tbody></table></div>'
+      + '<div class="grid letiles" style="margin-top:8px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">' + tile(all.cur, 'Current Stock (without ' + V.outN + ')' + tl(all.lcur)) + (nd ? tile(nd, 'Optimal Stock (5 days)' + tl(nl)) + '<div class="tile' + (all.cur < nd ? ' r' : '') + '"><b>' + m2(all.cur - nd) + '</b><span>Difference: <b class="kt">' + pc((all.cur - nd) / nd * 100) + '</b>' + tl(all.lcur - nl) + '</span></div>' : '') + tile(all.all, 'Total ERP value ' + withOut()) + V.tiles.map(x => tile(all.k[x[0]], x[1], x[2] === 'a' && all.k[x[0]] || x[2] === 'r' && (isCbl() ? all.k[x[0]] : all.k[x[0]] < 0) ? x[2] : '')).join('') + '</div>'
+      + '<div class="wrap"><table class="le" style="min-width:1080px"><thead><tr><th>Operation / location</th>' + KINDS.map(k => '<th class="n">' + kn(k) + '</th>').join('') + '<th class="n">Total ERP value<br>' + withOut() + '</th><th class="n">Current<br>Stock</th><th class="n">Optimal<br>Stock</th><th class="n">Difference<br>(Rs)</th><th class="n">Difference<br>(%)</th></tr></thead><tbody>' + body + '</tbody></table></div>'
       + '<div class="hint noprint">Click an operation to see its locations, then a location to see its items.</div>' + rec
-      + '<div class="hint" style="margin-top:8px">' + (mo.length ? '<b>Optimal Stock</b> = average month of net sales (' + mName(mo[0]) + ' to ' + mName(mo[5]) + ', 6 months) / 30 x 5 days. ' : 'Optimal Stock: the sales of the last 6 months are not loaded. ') + '<b>Current Stock</b> = Main store + Lorries + Damage + Excess + Other; the OLD Data locations are only in the Total ERP value. <b>Difference</b> = Current - Optimal; brackets = less than the 5 days. % = Difference / Optimal. Days = how long the Current Stock lasts at the average sales; under 5 is red. The stock is at cost and the sales are at selling price, so the true cover is a little longer than shown.</div><div class="hint" style="margin-top:4px"><b>Litres (L)</b>, ice cream operations only: stock = qty x the size in the item name; Optimal Stock = the same 6 months in litres / 30 x 5. A few multi packs and pops have no size in C40, so their stock is not in the litres (it is in the Rs). Ice tube and other items have no litres.</div><div class="hint" style="margin-top:4px">Minus figures are in brackets. Other = Vendor Machine - ICEMAN (counted under MT Colombo). Ice Tube Colombo sales include Ceylon Cold Stores. These are C40 (book) figures, not a physical count.</div>';
+      + '<div class="hint" style="margin-top:8px">' + (mo.length ? '<b>Optimal Stock</b> = average month of net sales (' + mName(mo[0]) + ' to ' + mName(mo[5]) + ', 6 months) / 30 x 5 days. ' : 'Optimal Stock: the sales of the last 6 months are not loaded. ') + (isCbl() ? '<b>Current Stock</b> = Main store + Lorries + Excess / other: the stock that can be sold, as in PO Approval; the Short Expiry and Expired locations are only in the Total ERP value. ' : '<b>Current Stock</b> = Main store + Lorries + Damage + Excess + Other; the OLD Data locations are only in the Total ERP value. ') + '<b>Difference</b> = Current - Optimal; brackets = less than the 5 days. % = Difference / Optimal. Days = how long the Current Stock lasts at the average sales; under 5 is red. The stock is at cost and the sales are at selling price, so the true cover is a little longer than shown.</div>' + (isCbl() ? '<div class="hint" style="margin-top:4px">Minus figures are in brackets. Excess / other = Excess CBL Colombo and Direct Delivery-CBL. These are C40 (book) figures, not a physical count.</div>' : '<div class="hint" style="margin-top:4px"><b>Litres (L)</b>, ice cream operations only: stock = qty x the size in the item name; Optimal Stock = the same 6 months in litres / 30 x 5. A few multi packs and pops have no size in C40, so their stock is not in the litres (it is in the Rs). Ice tube and other items have no litres.</div><div class="hint" style="margin-top:4px">Minus figures are in brackets. Other = Vendor Machine - ICEMAN (counted under MT Colombo). Ice Tube Colombo sales include Ceylon Cold Stores. These are C40 (book) figures, not a physical count.</div>');
     const p = $('page');
     $('leDay').onchange = e => { L.day = e.target.value; show(false); };
     p.querySelectorAll('[data-area]').forEach(b => b.onclick = () => { L.area = b.dataset.area; paint(); });
@@ -122,21 +133,21 @@ table.le tr.lc{cursor:pointer}table.le tr.lc td{background:#f5f8ff}table.le tr.l
     const i = k.indexOf('|');
     try { const r = await api('/rest/v1/ls_items?select=lines&day=eq.' + L.day + '&company=eq.' + k.slice(0, i) + '&loc=eq.' + encodeURIComponent(k.slice(i + 1))); L.items[key] = r.length ? r[0].lines.slice().sort((a, b) => b[3] - a[3]) : []; }
     catch (e) { L.open[k] = false; alert('Could not load the items: ' + e.message); }
-    if (mod === 'locerp' && page === 'items') paint();
+    if (here()) paint();
   }
   // Excel: 1. operations (totals as formulas over the locations below), 2. every location
   function xlsx(G, all) {
     if (!window.ccXlsx) { alert('Excel is not ready. Reload the page and try again.'); return; }
-    const X = [], T = (t, s) => ({t, s}), hd = ['Operation', ...KINDS.map(k => k === 'Excess' ? 'Excess (net)' : k), 'Total ERP value (with OLD Data)', 'Current Stock', 'Optimal Stock', 'Difference (Rs)', 'Difference (%)', 'Days of stock', 'Share'], mo = months(), cols = KINDS.concat('Old data');
+    const X = [], T = (t, s) => ({t, s}), hd = ['Operation', ...KINDS.map(kn), 'Total ERP value ' + withOut(), 'Current Stock', 'Optimal Stock', 'Difference (Rs)', 'Difference (%)', 'Days of stock', 'Share'], mo = months(), cols = KINDS.concat('Old data'), cE = 'BCDEF'[V.ic - 1], aE = 'BCDEF'.slice(V.ic);
     const locs = G.flatMap(g => g.a.slice().sort((x, y) => cols.indexOf(x.kind) - cols.indexOf(y.kind) || y.val - x.val).map(x => Object.assign({on: g.name}, x)));
     const IC = G.filter(g => iceOnly([g.op]) && needL([g.op]) != null), top = 4, totR = top + G.length + 1, lt0 = totR + 3, ltT = lt0 + IC.length + 1, first = (IC.length ? ltT : totR) + 4, last = first + locs.length - 1;
-    X.push([T('All ICE Operation Report: LOC ERP stock value', 1)], [T('C40 stock as at ' + dm(L.day) + ', value in Rs at C40 average cost. ' + (L.area === 'ALL' ? 'Ice Cream + Ice Tube' : AREA[L.area]) + '. Iceman IMS', 2)], [T((mo.length ? 'Optimal Stock = average month of net sales (' + mName(mo[0]) + ' to ' + mName(mo[5]) + ') / 30 x 5 days, at selling price. ' : '') + 'Current Stock = without the OLD Data locations', 2)], hd.map(h => T(h, 3)));
+    X.push([T(V.title + ': LOC ERP stock value', 1)], [T('C40 stock as at ' + dm(L.day) + ', value in Rs at C40 average cost. ' + (L.area === 'ALL' ? 'Ice Cream + Ice Tube' : isCbl() ? 'CBL Colombo, Kandy and Galle' : AREA[L.area]) + '. Iceman IMS', 2)], [T((mo.length ? 'Optimal Stock = average month of net sales (' + mName(mo[0]) + ' to ' + mName(mo[5]) + ') / 30 x 5 days, at selling price. ' : '') + 'Current Stock = without the ' + V.outN + ' locations', 2)], hd.map(h => T(h, 3)));
     G.forEach((g, i) => { const r = top + 1 + i, sf = k => 'SUMIFS($G$' + first + ':$G$' + last + ',$A$' + first + ':$A$' + last + ',$A' + r + ',$D$' + first + ':$D$' + last + ',"' + k + '")';
       const nd = g.area === 'NEW' ? null : need([g.op]);
-      X.push([T(g.name, 4), ...KINDS.map(k => ({f: sf(k), v: g.f.k[k], s: 5})), {f: 'H' + r + '+' + sf('Old data'), v: g.f.all, s: 5}, {f: 'SUM(B' + r + ':F' + r + ')', v: g.f.cur, s: 5}, ...(nd ? [{v: nd, s: 5}, {f: 'H' + r + '-I' + r, v: g.f.cur - nd, s: 5}, {f: 'J' + r + '/I' + r, v: (g.f.cur - nd) / nd, s: 12}, {f: 'H' + r + '/(I' + r + '/5)', v: g.f.cur / (nd / 5), s: 5}] : [T('not loaded', 4), T('-', 4), T('-', 4), T('-', 4)]), {f: 'G' + r + '/G$' + totR, v: g.f.all / all.all, s: 12}]); });
+      X.push([T(g.name, 4), ...KINDS.map(k => ({f: sf(k), v: g.f.k[k], s: 5})), {f: 'H' + r + '+' + (isCbl() ? [...aE].map(c => c + r).join('+') : sf('Old data')), v: g.f.all, s: 5}, {f: 'SUM(B' + r + ':' + cE + r + ')', v: g.f.cur, s: 5}, ...(nd ? [{v: nd, s: 5}, {f: 'H' + r + '-I' + r, v: g.f.cur - nd, s: 5}, {f: 'J' + r + '/I' + r, v: (g.f.cur - nd) / nd, s: 12}, {f: 'H' + r + '/(I' + r + '/5)', v: g.f.cur / (nd / 5), s: 5}] : [T('not loaded', 4), T('-', 4), T('-', 4), T('-', 4)]), {f: 'G' + r + '/G$' + totR, v: g.f.all / all.all, s: 12}]); });
     const tn = need(nOps(G)), R = totR, sm = (c, v) => ({f: 'SUM(' + c + (top + 1) + ':' + c + (R - 1) + ')', v, s: 11});
-    X.push([T('All ICE operations', 10), ...KINDS.map((k, i) => sm('BCDEF'[i], all.k[k])), sm('G', all.all), sm('H', all.cur), ...(tn ? [sm('I', tn), {f: 'H' + R + '-I' + R, v: all.cur - tn, s: 11}, {f: 'J' + R + '/I' + R, v: (all.cur - tn) / tn, s: 15}, {f: 'H' + R + '/(I' + R + '/5)', v: all.cur / (tn / 5), s: 11}] : [T('not loaded', 10), T('-', 10), T('-', 10), T('-', 10)]), {f: 'G' + R + '/G$' + R, v: 1, s: 15}]);
-    if (L.area !== 'ALL') X[X.length - 1][0] = T(AREA[L.area] + ' total', 10);
+    X.push([T(V.total, 10), ...KINDS.map((k, i) => sm('BCDEF'[i], all.k[k])), sm('G', all.all), sm('H', all.cur), ...(tn ? [sm('I', tn), {f: 'H' + R + '-I' + R, v: all.cur - tn, s: 11}, {f: 'J' + R + '/I' + R, v: (all.cur - tn) / tn, s: 15}, {f: 'H' + R + '/(I' + R + '/5)', v: all.cur / (tn / 5), s: 11}] : [T('not loaded', 10), T('-', 10), T('-', 10), T('-', 10)]), {f: 'G' + R + '/G$' + R, v: 1, s: 15}]);
+    X[X.length - 1][0] = T(total_(), 10);
     if (IC.length) {
       X.push([], [T('Ice Cream operations in litres (stock = qty x the size in the item name; multi packs without a size are left out)', 16)], ['Operation', ...KINDS.map(k => k === 'Excess' ? 'Excess (net)' : k), 'Total with OLD Data (L)', 'Current Stock (L)', 'Optimal Stock (L)', 'Difference (L)', 'Difference (%)', 'Days of stock'].map(h => T(h, 3)));
       IC.forEach((g, i) => { const r = lt0 + 1 + i, n = needL([g.op]), sl = k => 'SUMIFS($I$' + first + ':$I$' + last + ',$A$' + first + ':$A$' + last + ',$A' + r + ',$D$' + first + ':$D$' + last + ',"' + k + '")';
@@ -144,10 +155,10 @@ table.le tr.lc{cursor:pointer}table.le tr.lc td{background:#f5f8ff}table.le tr.l
       const Q = ltT, a = fig(IC.flatMap(g => g.a)), n = needL(IC.map(g => g.op)), sq = (c, v) => ({f: 'SUM(' + c + (lt0 + 1) + ':' + c + (Q - 1) + ')', v, s: 11});
       X.push([T('Ice Cream total', 10), ...KINDS.map((k, i) => sq('BCDEF'[i], a.l[k])), sq('G', a.lall), sq('H', a.lcur), sq('I', n), {f: 'H' + Q + '-I' + Q, v: a.lcur - n, s: 11}, {f: 'J' + Q + '/I' + Q, v: (a.lcur - n) / n, s: 15}, {f: 'H' + Q + '/(I' + Q + '/5)', v: a.lcur / (n / 5), s: 11}]);
     }
-    X.push([], [T('Every location', 16)], ['Operation', 'C40 location', 'Company', 'Type', 'Items', 'Qty', 'Value (Rs)', 'Minus lines in it (Rs)', 'Litres'].map(h => T(h, 3)));
-    locs.forEach((x, i) => { const z = i % 2; X.push([T(x.on, z ? 6 : 4), T(x.loc, z ? 6 : 4), T(x.company, z ? 6 : 4), T(x.kind, z ? 6 : 4), ...[x.items, x.qty, x.val, x.neg, x.ltr].map(v => ({v, s: z ? 7 : 5}))]); });
-    X.push([T('Total', 10), T('', 10), T('', 10), T('', 10), ...['E', 'F', 'G', 'H', 'I'].map((c, i) => ({f: 'SUM(' + c + first + ':' + c + last + ')', v: sum_(locs, x => [x.items, x.qty, x.val, x.neg, x.ltr][i]), s: 11}))]);
-    return window.ccXlsx('LOC ERP All ICE ' + L.day + '.xlsx', 'LOC ERP ' + dm(L.day), X, [], [26, 28, 17, 17, 15, 15, 20, 22, 18, 18, 14, 14, 10], 4);
+    X.push([], [T('Every location', 16)], ['Operation', 'C40 location', 'Company', 'Type', 'Items', 'Qty', 'Value (Rs)', 'Minus lines in it (Rs)', ...(isCbl() ? [] : ['Litres'])].map(h => T(h, 3)));
+    locs.forEach((x, i) => { const z = i % 2; X.push([T(x.on, z ? 6 : 4), T(x.loc, z ? 6 : 4), T(x.company, z ? 6 : 4), T(x.kind, z ? 6 : 4), ...[x.items, x.qty, x.val, x.neg, ...(isCbl() ? [] : [x.ltr])].map(v => ({v, s: z ? 7 : 5}))]); });
+    X.push([T('Total', 10), T('', 10), T('', 10), T('', 10), ...['E', 'F', 'G', 'H', ...(isCbl() ? [] : ['I'])].map((c, i) => ({f: 'SUM(' + c + first + ':' + c + last + ')', v: sum_(locs, x => [x.items, x.qty, x.val, x.neg, x.ltr][i]), s: 11}))]);
+    return window.ccXlsx('LOC ERP ' + (isCbl() ? 'CBL' : 'All ICE') + ' ' + L.day + '.xlsx', 'LOC ERP ' + dm(L.day), X, [], [26, 28, 17, 17, 15, 15, 20, 22, 18, 18, 14, 14, 10], 4);
   }
   const card = m => '<div class="card mcard" data-mod="locerp" data-go="items"><b>Stocks &middot; ' + esc(m.name) + '</b> <span class="badge b-live">Live</span><div class="hint">' + esc(m.sub) + '</div></div>';
   // Excel with the screen's design. One operation = a Rs row, a litres row (ice cream) and a small grey row; its locations are folded under it (press +).
@@ -169,11 +180,11 @@ table.le tr.lc{cursor:pointer}table.le tr.lc td{background:#f5f8ff}table.le tr.l
     // rows are laid out first, so a formula can point down to the locations and to the total
     const H = 7, plan = []; let r = H + 1;
     const block = (o) => { o.r = r; o.ic = iceOnly(o.os) && needL(o.os) != null; o.nd = o.os && o.os.length ? need(o.os) : null; o.n = o.ic ? 3 : 2; r += o.n; plan.push(o); return o; };
-    ['ICE', 'TUBE', 'NEW'].forEach(ar => { const a = G.filter(g => g.area === ar); if (!a.length) return; const ops = [];
+    ['ICE', 'TUBE', 'CBL', 'NEW'].forEach(ar => { const a = G.filter(g => g.area === ar); if (!a.length) return; const ops = [];
       a.forEach(g => { const o = block({cls: 'op', name: g.name, sub: g.f.n + ' loc.', f: g.f, p: g.p, os: ar === 'NEW' ? null : [g.op], open: !!L.open['op|' + g.op]}); ops.push(o); const cols = KINDS.concat('Old data');
         o.locs = g.a.slice().sort((x, y) => cols.indexOf(x.kind) - cols.indexOf(y.kind) || Math.abs(y.val) - Math.abs(x.val)).map(x => { const q = {x, r}; r += o.ic ? 2 : 1; return q; }); });
       if (L.area === 'ALL' && ar !== 'NEW' && a.length > 1) block({cls: 'sub', name: AREA[ar] + ' total', f: fig(a.flatMap(g => g.a)), p: fig(a.flatMap(g => g.b)), os: nOps(a), of: ops}); });
-    const opsAll = plan.filter(o => o.cls === 'op'), tot = block({cls: 'all', name: L.area === 'TUBE' ? 'Ice Tube total' : L.area === 'ICE' ? 'Ice Cream total' : 'All ICE operations', f: all, p: fig(G.flatMap(g => g.b)), os: nOps(G), of: opsAll}), T = tot.r;
+    const opsAll = plan.filter(o => o.cls === 'op'), tot = block({cls: 'all', name: total_(), f: all, p: fig(G.flatMap(g => g.b)), os: nOps(G), of: opsAll}), T = tot.r;
     const paintRow = o => {
       const d = {op: {c: '0F1B2D', l: '12563A', s: '64748B'}, sub: {g: 'FFF1C2', c: '5A3D00', l: '5A3D00', s: '5A3D00'}, all: {g: '1D1F63', c: 'FFFFFF', l: 'FFFFFF', s: 'FFFFFF'}}[o.cls], op = o.cls === 'op', big = !op, line = op ? 'E2E8F0' : o.cls === 'sub' ? 'E0B84A' : '1D1F63', a = o.r, z = a + o.n - 1;
       const bg = i => op && i === 7 ? 'EAF7F0' : op && i === 8 ? 'E8F1FF' : d.g, fg = i => op && i === 7 ? '12563A' : op && i === 8 ? '173B7A' : d.c;
@@ -186,7 +197,7 @@ table.le tr.lc{cursor:pointer}table.le tr.lc td{background:#f5f8ff}table.le tr.l
       KINDS.forEach((k, i) => { cell(a, i + 1, down(i + 1), o.f.k[k], RS, {b: big || undefined}); if (o.ic) cell(a + 1, i + 1, down(i + 1, 1), o.f.l[k], LT, {z: 9, b: 1, c: big ? d.l : red(o.f.l[k], d.l)}); });
       const lt2 = (i, f, v) => cell(a + 1, i, f, v, LT, {z: 9, b: 1, c: big ? d.l : red(v, i === 8 ? '173B7A' : d.l)}), row = n => c => c + (a + n);
       const x0 = row(0), x1 = row(1);
-      cell(a, 6, down(6), o.f.all, RS, {b: 1}); cell(a, 7, 'SUM(' + x0('B') + ':' + x0('F') + ')', o.f.cur, RS, {b: 1});
+      cell(a, 6, down(6), o.f.all, RS, {b: 1}); cell(a, 7, 'SUM(' + x0('B') + ':' + x0('BCDEF'[V.ic - 1]) + ')', o.f.cur, RS, {b: 1});
       if (o.ic) { lt2(6, down(6, 1), o.f.lall); lt2(7, 'SUM(' + x1('B') + ':' + x1('F') + ')', o.f.lcur); }
       if (L.cmp) { const c = o.f.all - o.p.all; cell(z, 6, null, Math.abs(c) < 0.005 ? 0 : c, CH, {z: 8, c: d.s}); if (!o.ic) R[z].c[6].s = S(z, 6, 0, CH, {z: 8, c: d.s}); }
       if (o.nd) {
@@ -198,29 +209,29 @@ table.le tr.lc{cursor:pointer}table.le tr.lc td{background:#f5f8ff}table.le tr.l
       for (let q = a; q <= z; q++) R[q].ht = q === a ? 18 : q === z ? 14 : 14.5;
       if (!op) return;
       if (o.locs.length) R[z].col = !o.open;
-      o.locs.forEach(({x, r: q}) => { const end = o.ic ? q + 1 : q, old = x.kind === 'Old data', Z = (w, v, f, y) => st(Object.assign({f, g: 'F5F8FF', z: 9, c: red(v, '334155'), bb: w === end ? 'E2E8F0' : undefined}, y));
+      o.locs.forEach(({x, r: q}) => { const end = o.ic ? q + 1 : q, old = V.out.includes(x.kind), Z = (w, v, f, y) => st(Object.assign({f, g: 'F5F8FF', z: 9, c: red(v, '334155'), bb: w === end ? 'E2E8F0' : undefined}, y));
         for (let w = q; w <= end; w++) { for (let i = 0; i < 11; i++) put(w, i, {s: Z(w, 0)}); R[w].lvl = 1; R[w].hid = !o.open; R[w].ht = 14; }
         put(q, 0, {t: x.loc + '  ' + x.company, s: Z(q, 0, undefined, {h: 'left', n: 2})}); const ki = KINDS.indexOf(x.kind) + 1;
-        (old ? [6] : [ki, 6]).forEach(i => { put(q, i, {v: x.val, s: Z(q, x.val, RS, {b: i === 6 ? 1 : undefined})}); if (o.ic) put(q + 1, i, {v: x.ltr, s: Z(q + 1, x.ltr, LT, {z: 8, b: 1, c: red(x.ltr, '12563A')})}); });
+        (ki < 1 ? [6] : [ki, 6]).forEach(i => { put(q, i, {v: x.val, s: Z(q, x.val, RS, {b: i === 6 ? 1 : undefined})}); if (o.ic) put(q + 1, i, {v: x.ltr, s: Z(q + 1, x.ltr, LT, {z: 8, b: 1, c: red(x.ltr, '12563A')})}); });
         if (!old) { put(q, 7, {f: C[ki] + q, v: x.val, s: Z(q, x.val, RS)}); if (o.ic) put(q + 1, 7, {f: C[ki] + (q + 1), v: x.ltr, s: Z(q + 1, x.ltr, LT, {z: 8, b: 1, c: red(x.ltr, '12563A')})}); }
         put(q, 8, {t: x.items + ' items, ' + q_(x.qty) + ' qty' + (old ? ', not in Current Stock' : '') + (x.neg ? ', minus lines (' + money(-x.neg) + ')' : ''), s: Z(q, 0, undefined, {h: 'left', z: 8, c: '64748B'})}); merges.push('I' + q + ':K' + q); });
     };
     plan.forEach(paintRow);
     // title, tiles, heading
-    const nm = (L.area === 'ICE' ? 'Ice Cream Operations' : L.area === 'TUBE' ? 'Ice Tube Operations' : 'All ICE Operation Report') + ': LOC ERP stock value', mo = months();
+    const nm = title_(), mo = months();
     put(1, 0, {t: nm, s: st({b: 1, z: 15, c: '1D1F63', h: 'left'})}); R[1].ht = 24; merges.push('A1:K1');
     put(2, 0, {t: 'C40 stock as at ' + dm(L.day) + ', value in Rs at C40 average cost' + (L.cmp ? '. Small figure under the total = change against ' + dm(L.cmp) : '') + '. Iceman IMS', s: st({z: 9, c: '64748B', h: 'left'})}); merges.push('A2:K2');
     const li = v => tot.ic ? ': ' + (v < 0 ? '(' : '') + d1(Math.abs(v)) + (v < 0 ? ')' : '') + '\u00a0L' : '', nL = tot.ic ? needL(tot.os) : 0, nd = tot.nd;
-    [[0, 0, 'H', all.cur, 'Current Stock (without OLD Data)' + li(all.lcur)], [1, 1, 'I', nd, 'Optimal Stock (5 days)' + li(nL)], [2, 2, 'J', nd ? all.cur - nd : null, 'Difference' + (nd ? ' ' + d1((all.cur - nd) / nd * 100) + '%' : '') + li(all.lcur - nL)], [3, 4, 'G', all.all, 'Total ERP value (with OLD Data)'], [5, 6, 'B', all.k['Main store'], 'Main stores'], [7, 7, 'C', all.k['Lorries / extra'], 'Lorries / extra locations'], [8, 8, 'D', all.k.Damage, 'Damage locations'], [9, 10, 'E', all.k.Excess, 'Excess locations (net)']].forEach(([a, b, c, v, s]) => {
-      const bl = c === 'D' ? 'E8590C' : c === 'E' && v < 0 ? 'B42318' : '2E3192';
+    [[0, 0, 'H', all.cur, 'Current Stock (without ' + V.outN + ')' + li(all.lcur)], [1, 1, 'I', nd, 'Optimal Stock (5 days)' + li(nL)], [2, 2, 'J', nd ? all.cur - nd : null, 'Difference' + (nd ? ' ' + d1((all.cur - nd) / nd * 100) + '%' : '') + li(all.lcur - nL)], [3, 4, 'G', all.all, 'Total ERP value ' + withOut()], ...V.tiles.map((x, i) => [[5, 6], [7, 7], [8, 8], [9, 10]][i].concat(C[KINDS.indexOf(x[0]) + 1], all.k[x[0]], x[1], x[2]))].forEach(([a, b, c, v, s, w]) => {
+      const bl = w === 'a' ? 'E8590C' : w === 'r' && (isCbl() ? v : v < 0) ? 'B42318' : '2E3192';
       for (let i = a; i <= b; i++) { put(4, i, {s: st({g: 'F3F5F9', bl: i === a ? bl : undefined})}); put(5, i, {s: st({g: 'F3F5F9', bl: i === a ? bl : undefined})}); }
       put(4, a, v == null ? {t: '-', s: st({g: 'F3F5F9', bl, b: 1, z: 12, h: 'left', n: 1})} : {f: c + T, v, s: st({g: 'F3F5F9', bl, b: 1, z: 12, h: 'left', n: 1, f: RS, c: red(v, '0F1B2D')})});
       put(5, a, {t: s, s: st({g: 'F3F5F9', bl, z: 8, h: 'left', n: 1, w: 1, v: 'top', c: '64748B'})}); if (b > a) merges.push(C[a] + '4:' + C[b] + '4', C[a] + '5:' + C[b] + '5'); });
     R[4].ht = 24; R[5].ht = 27; R[3] = {c: [], ht: 6}; R[6] = {c: [], ht: 8};
-    ['Operation / location', ...KINDS.map(k => k === 'Excess' ? 'Excess (net)' : k), 'Total ERP value (with OLD Data)', 'Current Stock', 'Optimal Stock', 'Difference (Rs)', 'Difference (%)'].forEach((h, i) => put(H, i, {t: h, s: st({b: 1, c: 'FFFFFF', g: '1D1F63', h: i ? 'right' : 'left', w: 1})})); R[H].ht = 32;
+    ['Operation / location', ...KINDS.map(kn), 'Total ERP value ' + withOut(), 'Current Stock', 'Optimal Stock', 'Difference (Rs)', 'Difference (%)'].forEach((h, i) => put(H, i, {t: h, s: st({b: 1, c: 'FFFFFF', g: '1D1F63', h: i ? 'right' : 'left', w: 1})})); R[H].ht = isCbl() ? 46 : 32;
     const last = T + tot.n - 1;
-    [(mo.length ? 'Optimal Stock = average month of net sales (' + mName(mo[0]) + ' to ' + mName(mo[5]) + ', 6 months) / 30 x 5 days. ' : '') + 'Current Stock = Main store + Lorries + Damage + Excess + Other; the OLD Data locations are only in the Total ERP value. Difference = Current - Optimal; brackets = less than the 5 days. Days = how long the Current Stock lasts at the average sales (worked out from the Rs). The stock is at cost and the sales are at selling price.',
-      'Litres (L) are for ice cream operations only: stock = qty x the size in the item name; a few multi packs and pops have no size in C40, so they are not in the litres. Press + on the left to open the locations of an operation. These are C40 (book) figures, not a physical count.'].forEach((t, i) => { const q = last + 2 + i; put(q, 0, {t, s: st({z: 8, c: '64748B', h: 'left', w: 1, v: 'top'})}).ht = i ? 26 : 38; merges.push('A' + q + ':K' + q); });
+    [(mo.length ? 'Optimal Stock = average month of net sales (' + mName(mo[0]) + ' to ' + mName(mo[5]) + ', 6 months) / 30 x 5 days. ' : '') + (isCbl() ? 'Current Stock = Main store + Lorries + Excess / other, the stock that can be sold; the Short Expiry and Expired locations are only in the Total ERP value.' : 'Current Stock = Main store + Lorries + Damage + Excess + Other; the OLD Data locations are only in the Total ERP value.') + ' Difference = Current - Optimal; brackets = less than the 5 days. Days = how long the Current Stock lasts at the average sales (worked out from the Rs). The stock is at cost and the sales are at selling price.',
+      (isCbl() ? '' : 'Litres (L) are for ice cream operations only: stock = qty x the size in the item name; a few multi packs and pops have no size in C40, so they are not in the litres. ') + 'Press + on the left to open the locations of an operation. These are C40 (book) figures, not a physical count.'].forEach((t, i) => { const q = last + 2 + i; put(q, 0, {t, s: st({z: 8, c: '64748B', h: 'left', w: 1, v: 'top'})}).ht = i ? 26 : 38; merges.push('A' + q + ':K' + q); });
     const rows = R.map((w, q) => !w ? '' : '<row r="' + q + '"' + (w.ht ? ' ht="' + w.ht + '" customHeight="1"' : '') + (w.lvl ? ' outlineLevel="1"' : '') + (w.hid ? ' hidden="1"' : '') + (w.col ? ' collapsed="1"' : '') + '>' + w.c.map((c, i) => { if (!c) return ''; const h = '<c r="' + C[i] + q + '" s="' + c.s + '"', num = typeof c.v === 'number' && isFinite(c.v);
       return c.f ? h + '><f>' + xe(c.f) + '</f>' + (num ? '<v>' + c.v + '</v>' : '') + '</c>' : num ? h + '><v>' + c.v + '</v></c>' : c.t != null ? h + ' t="inlineStr"><is><t xml:space="preserve">' + xe(c.t) + '</t></is></c>' : h + '/>'; }).join('') + '</row>').join('');
     const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', M = 'http://schemas.openxmlformats.org/', NS = 'xmlns="' + M + 'spreadsheetml/2006/main"', OD = M + 'officeDocument/2006/relationships', sh = 'LOC ERP ' + dm(L.day), ct = 'application/vnd.openxmlformats-officedocument.spreadsheetml.', el = (n, a) => '<' + n + ' count="' + a.length + '">' + a.join('') + '</' + n + '>';
@@ -237,5 +248,5 @@ table.le tr.lc{cursor:pointer}table.le tr.lc td{background:#f5f8ff}table.le tr.l
   window.IMS_LOCERP_UI = () => uiXlsx(groups(), fig(groups().flatMap(g => g.a)));
   window.IMS_LOCERP_XLSX = () => xlsx(groups(), fig(groups().flatMap(g => g.a)));
   window.MODULE_PAGES = window.MODULE_PAGES || {};
-  MODULE_PAGES.locerp = {items: show, dash: show, report: show, card};
+  const ice = () => open_('ICE'); MODULE_PAGES.locerp = {items: ice, dash: () => open_('CBL'), report: ice, card};
 })();
