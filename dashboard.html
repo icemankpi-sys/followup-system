@@ -80,7 +80,7 @@ td.c.dr{cursor:zoom-in} td.c.dr:hover{text-decoration:underline;color:var(--acce
 .drbar i.sep{width:1px;height:24px;background:var(--line);margin:0 4px}
 .drbar select{font:inherit;font-size:15px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);max-width:520px} .drbar input{width:320px} .drbar span{font-size:13px;color:var(--mute)}
 table.drt th[data-ds]{cursor:pointer} table.drt th[data-ds]:hover{filter:brightness(1.25)} table.drt th.on{box-shadow:inset 0 -4px 0 #f9a825}
-table.drt td.cu{text-align:left;font-weight:600} table.drt td.rk{color:var(--mute);text-align:right;width:40px}
+table.drt td.cu{text-align:left;font-weight:600} table.drt tr.par td.cu{font-weight:800} table.drt tr.kid td.cu{padding-left:38px;font-weight:500} table.drt .on1{color:var(--mute);font-weight:500;font-size:13px;margin-left:6px} table.drt td.rk{color:var(--mute);text-align:right;width:40px}
 table.drt tbody tr[data-cu]{cursor:pointer} table.drt tbody tr[data-cu]:hover td{filter:brightness(.96)}
 table.drt tr.rx td{background:var(--tot)} table.drt .tw{display:inline-block;width:18px;color:var(--mute);font-size:13px}
 @media print{.drbar{display:none!important}}
@@ -290,6 +290,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <label><input type="checkbox" id="oCur" onchange="render()">Current column</label>
   <label><input type="checkbox" id="oMcc" onchange="render()">MCC Colombo</label>
   <label title="Leave out all Cargills customers (every report)"><input type="checkbox" id="oNoCg" onchange="load()">Without Cargills</label>
+  <label id="parCtl" style="display:none" title="All outlets of one chain (Cargills, Keells, Arpico, Barista ...) as one line; click the line for its outlets"><input type="checkbox" id="oPar" onchange="DRX.clear(); DRN = 30; render()">Outlet Parent</label>
   <label><input type="checkbox" id="oSub" onchange="render()">CCS / DIS subtotals</label>
   <label><input type="checkbox" id="oTiles" checked onchange="render()">Tiles</label>
   <label><input type="checkbox" id="oHeat" checked onchange="render()">Shade ageing</label>
@@ -506,6 +507,7 @@ function money(v) {
 const sum = (list, k) => Math.round(list.reduce((a, r) => a + Number(r[k] || 0), 0) * 100) / 100;
 
 function render() {
+  parCtl.style.display = DR && (curReport === 'total' || curReport === 'lw') ? '' : 'none';
   document.body.classList.toggle('trend', curReport === 'trend');
   document.body.classList.toggle('rtn', curReport === 'rtn');
   document.body.classList.toggle('tva', curReport === 'tva');
@@ -820,6 +822,19 @@ document.addEventListener('mousemove', e => {
 // Filters: year and month the cheque was returned (Txn Date), operation (company or class). Click an operation row for its cheques.
 const RC = new Map(), RX = new Set();   // cache per date; expanded operation rows
 const CGRX = /^(z\s+)?([a-z]{2,3}\s*-\s*)?cargills/i;
+// v11.3 Outlet Parent (Oshan 2026-12-21): all outlets of one chain = one line. Known chains by name (after the area code CB-, GM-, PDK- ...), else the text before
+// the first "-" when two or more customers of the operation share it ("GREEN CABIN - HAVELOCK"). To add a chain or join two names: a line in PARL.
+const PARL = [[/^cargills/i, 'CARGILLS'], [/^(keells|jaykay)/i, 'KEELLS'], [/^arpico/i, 'ARPICO'], [/^(lanka\s+)?sathosa/i, 'LANKA SATHOSA'], [/^(laugfs|sun ?up)/i, 'LAUGFS (SUN UP)'], [/^spar\b/i, 'SPAR'], [/^super ?k\b/i, 'SUPER K'],
+  [/^glomark/i, 'GLOMARK'], [/^softlogic\s+(restaurants|delifrance)/i, 'SOFTLOGIC RESTAURANTS (DELIFRANCE)'], [/^softlogic/i, 'SOFTLOGIC SUPERMARKETS'], [/^sampath super/i, 'SAMPATH SUPER'], [/^barist/i, 'BARISTA'], [/^dine ?more/i, 'DINE MORE'],
+  [/^layove/i, 'LAYOVER'], [/^roots\b/i, 'ROOTS'], [/^oak ?-? ?ray/i, 'OAK RAY'], [/^banana leaf/i, 'BANANA LEAF'], [/^((kandy|depot|medawala)\s+)?staff sales?\b/i, 'STAFF SALES'], [/^(shortages? from|(depot|kandy|medawala) short\b)/i, 'SHORTAGES FROM STAFF']];
+const PARG = /^(cafe|hotel|restaurant|resort|stores?|super|supermarket|bakery|bakers|foodcity|city|colombo|kandy|galle|jaffna|negombo|cashsales?|donation)$/;   // too general to be a chain
+function parentMap(names) {   // customer name -> parent (only parents with two or more customers here)
+  const m = new Map(), n = new Map(), lab = new Map();
+  names.forEach(c => { const s = String(c).replace(/^z\s+/i, '').replace(/^([A-Z]{2}|PDK)\s*-\s*(?=\S)/, '').trim(), k = PARL.find(x => x[0].test(s)); let p = k ? k[1] : '';
+    if (!p) { const a = s.split(/\s*-\s*/)[0].replace(/[.,\s]+$/, ''), q = a.toLowerCase().replace(/\((pvt|private)\.?\)?|\b(pvt|private|ltd|limited|plc)\b/g, '').replace(/[^a-z0-9]/g, ''); if (q.length > 4 && !PARG.test(q)) { p = '=' + q; if (!lab.has(p)) lab.set(p, a.toUpperCase()); } }
+    if (p) { m.set(c, p); n.set(p, (n.get(p) || 0) + 1); } });
+  const out = new Map(); m.forEach((p, c) => { if (n.get(p) > 1) out.set(c, lab.get(p) || p); }); return out;
+}
 const RAGE = [['a30', '0-30', 0, 30], ['a60', '31-60', 31, 60], ['a90', '61-90', 61, 90], ['a180', '91-180', 91, 180], ['a365', '181-365', 181, 365], ['aov', 'Over 365', 366, 1e9]];
 const MONS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 async function loadRtn() {
@@ -1186,7 +1201,8 @@ async function loadDrill() {
 }
 function drSort(k) { DRSORT = k; render(); }
 function drSearch(v) { DRQ = v; render(); const i = $('drq'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }
-function drAll(on) { DRX.clear(); if (on) DRL.forEach(c => DRX.add(c.name)); render(); }
+function drAll(on) { DRX.clear(); if (on) DRV0.forEach(c => { DRX.add(c.key || c.name); if (c.kids && DRDF) c.kids.forEach(k => DRX.add(k.name)); }); render(); }   // Outlet Parent: opens the outlets; with a deadline filter also their invoices
+let DRV = [], DRV0 = [];   // rows on the screen (data-cu = index); all lines of the list, a parent or a customer each
 function renderDrill() {
   const d = $('dsel').value, nc = $('oNoCg').checked, heat = $('oHeat').checked, showCur = $('oCur').checked;
   const L0 = DRC.get(d + '|' + DR.rk);
@@ -1212,23 +1228,33 @@ function renderDrill() {
   all.forEach(c => c.cm = icCount(DR.company, c.name, c.lines)); const nCm = all.filter(c => c.cm > 0).length;
   DRL = all.filter(c => (!q || c.name.toUpperCase().includes(q)) && (!DRCF || (c.cm > 0) === (DRCF === 'yes') || (DRE && DRE.cu === c.name)))
     .sort((a, b) => DRSORT === 'name' ? a.name.localeCompare(b.name) : (b[DRSORT] - a[DRSORT]) || (b.total - a.total));
+  // Outlet Parent: the customers of one chain become one line {key, kids}; the kids keep the sort of the list
+  const par = $('oPar').checked, PM = par ? parentMap([...new Set(LA.map(r => r.customer || '(no name)'))]) : null;
+  if (par) { const F = all.filter(c => (!q || (PM.get(c.name) || c.name).toUpperCase().includes(q) || c.name.toUpperCase().includes(q)) && (!DRCF || (c.cm > 0) === (DRCF === 'yes') || (DRE && DRE.cu === c.name))), G = new Map(); DRV0 = [];
+    F.sort((a, b) => DRSORT === 'name' ? a.name.localeCompare(b.name) : (b[DRSORT] - a[DRSORT]) || (b.total - a.total));
+    DRL = F; F.forEach(c => { const p = PM.get(c.name); if (!p) { DRV0.push(c); return; } if (!G.has(p)) G.set(p, []); G.get(p).push(c); });
+    G.forEach((k, p) => { const o = agg(p, k.flatMap(c => c.lines)); o.key = '§' + p; o.kids = k; o.cm = k.reduce((a, c) => a + c.cm, 0); DRV0.push(o); });
+    DRV0.sort((a, b) => DRSORT === 'name' ? a.name.localeCompare(b.name) : (b[DRSORT] - a[DRSORT]) || (b.total - a.total));
+  } else DRV0 = DRL;
+  const nPar = DRV0.filter(c => c.kids).length;
   const S = DRL.length === all.length ? T : agg('Shown', DRL.flatMap(c => c.lines));
   const shade = (k, v) => !heat || v < 0.5 ? '' : k === 'over120' ? ' h3' : k === 'd91_120' ? ' h2' : k === 'd61_90' ? ' h1' : '';
   const ck = (id, v) => ` data-cell="${esc('#dr|' + DR.rk + '|' + id)}" data-v="${v}"`, cs = id => CS.has('#dr|' + DR.rk + '|' + id) ? ' cs' : '';
   const num = (id, k, v) => `<td class="n${Math.abs(v) < 0.5 ? ' z' : ''}${shade(k, v)}${cs(id + '|' + k)}"${ck(id + '|' + k, v)}>${money(v)}</td>`;
   const rs = v => Math.round(v).toLocaleString('en-US');
-  const maxT = Math.max(1, ...DRL.map(c => c.total));
+  const maxT = Math.max(1, ...DRV0.map(c => c.total));
   const th = (k, label, extra) => `<th data-ds="${k}" class="${DRSORT === k ? 'on' : ''}" title="Click: sort by ${esc(label)}${k === 'name' ? '' : ' (largest first)'}"${extra || ''}>${label}${DRSORT === k ? ' ▼' : ''}</th>`;
   const NC = cols.length + 5;
   let body = '';
-  const lim = !q && DRCF !== 'yes' && (!DRDF || DRDF === 'none'), VIS = lim ? DRL.slice(0, DRN) : DRL, cut = DRL.length - VIS.length;   // a search and "With comments" show every match
-  VIS.forEach((c, i) => {
-    const open = DRX.has(c.name), id = 'c|' + c.name;
-    body += `<tr data-cu="${i}"${open ? ' class="rx"' : ''}><td class="rk">${i + 1}</td><td class="cu"><span class="tw">${open ? '▼' : '▶'}</span>${esc(c.name)}${icBadge(c.cm)}</td>` +
+  const lim = !q && DRCF !== 'yes' && (!DRDF || DRDF === 'none'), VIS = lim ? DRV0.slice(0, DRN) : DRV0, cut = DRV0.length - VIS.length;   // a search and "With comments" show every match
+  DRV = []; VIS.forEach((c, i) => { DRV.push([c, i + 1, '']); if (c.kids && DRX.has(c.key)) c.kids.forEach((k, j) => DRV.push([k, j + 1, 'kid'])); });
+  DRV.forEach(([c, no, kid], i) => {
+    const open = DRX.has(c.key || c.name), id = (c.kids ? 'p|' : 'c|') + c.name, cl = [open ? 'rx' : '', c.kids ? 'par' : '', kid].filter(Boolean).join(' ');
+    body += `<tr data-cu="${i}"${cl ? ` class="${cl}"` : ''}><td class="rk">${kid ? '' : no}</td><td class="cu"><span class="tw">${open ? '▼' : '▶'}</span>${esc(c.name)}${c.kids ? `<span class="on1">(${c.kids.length} outlet${c.kids.length === 1 ? '' : 's'})</span>` : ''}${icBadge(c.cm)}</td>` +
       cols.map(b => num(id, b[0], c[b[0]])).join('') +
       `<td class="n tt${cs(id + '|total')}" style="--w:${(Math.max(0, c.total) / maxT * 100).toFixed(1)}%"${ck(id + '|total', c.total)}>${money(c.total)}</td>` +
       `<td class="n">${c.n}</td><td class="n${shade(drBand(c.old), 1)}">${c.old}</td></tr>`;
-    if (open) body += `<tr class="bd"><td colspan="${NC}"><table class="bdt"><thead><tr><th>Ref No</th><th>Type</th><th>Invoice date</th><th>Due date</th><th>Days</th><th>Age band</th><th>Amount</th><th>Paid / credited</th><th>Remaining</th><th>Comment</th></tr></thead><tbody>` +
+    if (open && !c.kids) body += `<tr class="bd${kid ? ' kid' : ''}"><td colspan="${NC}"><table class="bdt"><thead><tr><th>Ref No</th><th>Type</th><th>Invoice date</th><th>Due date</th><th>Days</th><th>Age band</th><th>Amount</th><th>Paid / credited</th><th>Remaining</th><th>Comment</th></tr></thead><tbody>` +
       c.lines.slice().sort((x, y) => Number(y.days || 0) - Number(x.days || 0)).map(r => { const v = Number(r.remaining), a = Number(r.amount || 0), b = drBand(r.days), iid = 'i|' + c.name + '|' + r.ref_no;
         const ic = icRow(DR.company, DR.cls, c.name, r.ref_no || '', 10), cmCell = ic.cell, box = ic.box;
         return `<tr${ic.attrs}><td class="l">${esc(r.ref_no || '')}</td><td class="l">${esc(r.txn_type || '')}</td><td>${r.txn_date ? fmtD(String(r.txn_date)) : ''}</td><td>${r.due_date ? fmtD(String(r.due_date)) : ''}</td>` +
@@ -1256,6 +1282,7 @@ function renderDrill() {
   if (DRDF) notes.push(`<b>Deadline filter: ${dll}</b> (only these invoices; the status is counted from today)`);
   if (DRREP) notes.push(`<b>Sales rep: ${esc(DRREP)}</b> (the tiles and the table show this rep only)`);
   if (DRCF) notes.push('<b>' + (DRCF === 'yes' ? 'Only customers with comments' : 'Only customers without a comment') + '</b> (the tiles show the whole operation)');
+  if (par) notes.push(`<b>Outlet Parent: the outlets of one chain or business are one line</b> (${nPar} parents; joined by the customer name; click the line for its outlets, then an outlet for its invoices)`);
   if (nc) notes.push('<b>Without Cargills</b>');
   if (curReport === 'lw') notes.push(`Details are for ${fmtD(d)} only (this week)`);
   notes.push('Days and age bands count from the invoice date, as in C40');
@@ -1267,8 +1294,8 @@ function renderDrill() {
     <div class="drbar"><button class="back" onclick="closeDrill()" title="Back to all operations (Esc)">← All operations</button>
       <input id="drq" placeholder="Search customer…" value="${esc(DRQ)}" oninput="drSearch(this.value)">
       <button onclick="drAll(true)">Open all</button><button onclick="drAll(false)">Close all</button>
-      ${DRN < 1e9 && lim && DRL.length > 30 ? `<button onclick="drMore(1e9)">Show all ${DRL.length}</button>` : lim && DRL.length > 30 ? '<button onclick="drMore(30)">Top 30 only</button>' : ''}
-      <span>${DRL.length === all.length ? all.length + ' customers' : DRL.length + ' of ' + all.length + ' customers'} · click a customer for its invoices · click a heading to sort</span></div>
+      ${DRN < 1e9 && lim && DRV0.length > 30 ? `<button onclick="drMore(1e9)">Show all ${DRV0.length}</button>` : lim && DRV0.length > 30 ? '<button onclick="drMore(30)">Top 30 only</button>' : ''}
+      <span>${DRL.length === all.length ? all.length + ' customers' : DRL.length + ' of ' + all.length + ' customers'}${par ? ' in ' + DRV0.length + ' lines (' + nPar + ' parents) · click a parent for its outlets' : ''} · click a customer for its invoices · click a heading to sort</span></div>
     <div class="drbar"><b class="lb">Sales rep:</b><span id="drRepBox" style="display:contents">${drRepHtml()}</span></div>
     <div class="drbar"><b class="lb">Age band (days):</b><button class="${bf ? '' : 'on'}" onclick="drBandSet('')" title="All age bands">All</button>
       ${BANDS.filter(b => b[0] !== 'cur' || showCur || DRB.has('cur')).map(b => `<button class="${DRB.has(b[0]) ? 'on' : ''}" onclick="drBandSet('${b[0]}')" title="Click: show / hide this band (several can be chosen)">${b[1]}</button>`).join('')}<i class="sep"></i>
@@ -1279,9 +1306,9 @@ function renderDrill() {
       ${DRDF ? `<span>${dll}: Rs ${rs(T.total)} · ${all.length} customer${all.length === 1 ? '' : 's'} · ${T.n} invoice${T.n === 1 ? '' : 's'}</span>` : ''}</div>
     ${tiles}
     ${DRL.length ? `<table class="drt"><thead><tr><th>#</th>${th('name', 'Customer', ' style="text-align:left"')}${cols.map(b => th(b[0], b[1])).join('')}${th('total', bf ? bl : 'Total')}${th('n', JC ? 'Entries' : 'Invoices')}${th('old', 'Oldest (days)')}</tr></thead>
-      <tbody>${body}${cut ? totRow(`Top ${VIS.length} shown`, agg('Top', VIS.flatMap(c => c.lines)), 'top') + totRow(`Other ${cut} customers`, agg('Other', DRL.slice(VIS.length).flatMap(c => c.lines)), 'oth') : ''}${DRL.length === all.length ? '' : totRow('Shown (' + [q ? 'search' : '', DRCF === 'yes' ? 'with comments' : DRCF ? 'no comment' : ''].filter(Boolean).join(', ') + ')', S, 'shown')}${totRow('Total ' + esc(DR.cls) + (DRREP ? ' · ' + esc(DRREP) : '') + (bf ? ' · ' + bl : '') + (DRDF ? ' · ' + dll : ''), T, 'tot')}</tbody></table>
-      ${cut ? `<div class="drmore">Top ${VIS.length} of ${DRL.length} customers shown (by ${esc((SK[DRSORT] || ['Total'])[0])})<button onclick="drMore(${DRN + 30})">Show 30 more</button><button onclick="drMore(1e9)">Show all ${DRL.length}</button></div>`
-        : DRN < 1e9 || DRL.length <= 30 ? '' : `<div class="drmore"><button onclick="drMore(30)">Show top 30 only</button></div>`}`
+      <tbody>${body}${cut ? totRow(`Top ${VIS.length} shown`, agg('Top', VIS.flatMap(c => c.lines)), 'top') + totRow(`Other ${cut} ${par ? 'lines' : 'customers'}`, agg('Other', DRV0.slice(VIS.length).flatMap(c => c.lines)), 'oth') : ''}${DRL.length === all.length ? '' : totRow('Shown (' + [q ? 'search' : '', DRCF === 'yes' ? 'with comments' : DRCF ? 'no comment' : ''].filter(Boolean).join(', ') + ')', S, 'shown')}${totRow('Total ' + esc(DR.cls) + (DRREP ? ' · ' + esc(DRREP) : '') + (bf ? ' · ' + bl : '') + (DRDF ? ' · ' + dll : ''), T, 'tot')}</tbody></table>
+      ${cut ? `<div class="drmore">Top ${VIS.length} of ${DRV0.length} ${par ? 'lines' : 'customers'} shown (by ${esc((SK[DRSORT] || ['Total'])[0])})<button onclick="drMore(${DRN + 30})">Show 30 more</button><button onclick="drMore(1e9)">Show all ${DRV0.length}</button></div>`
+        : DRN < 1e9 || DRV0.length <= 30 ? '' : `<div class="drmore"><button onclick="drMore(30)">Show top 30 only</button></div>`}`
       : `<div style="text-align:center;padding:30px;color:var(--mute);font-size:18px">${all.length ? (DRCF && !q ? (DRCF === 'yes' ? 'No customer has a comment here.' : 'Every customer has a comment here.') : 'No customer matches the search.') : DRDF ? 'No open invoice has this deadline status (' + dll + ') here.' : bf ? 'No open invoices in this age band.' : 'No open invoices for this operation on this date.'}</div>`}
     <div class="foot"><div></div><div>${notes.join(' · ')} · Source: C40 B2011 (Open Invoice) · IMS</div></div>`;
   const live = new Map([...$('board').querySelectorAll('td[data-cell]')].map(td => [td.dataset.cell, Number(td.dataset.v)]));
@@ -1293,7 +1320,7 @@ document.addEventListener('click', e => {
   const h = e.target.closest('#board table.drt th[data-ds]'); if (h) { drSort(h.dataset.ds); return; }
   if (e.target.closest('#board .icbox, #board table.bdt tr[data-iref]')) return;   // invoice comments: own handler
   const r = e.target.closest('#board table.drt tr[data-cu]');
-  if (r) { const c = DRL[+r.dataset.cu]; if (!c) return; if (DRX.has(c.name)) DRX.delete(c.name); else DRX.add(c.name); render(); }
+  if (r) { const c = (DRV[+r.dataset.cu] || [])[0]; if (!c) return; const k = c.key || c.name; if (DRX.has(k)) DRX.delete(k); else DRX.add(k); render(); }
 });
 
 // ---------- Over 60 Follow-up report (v7.12, Oshan 2026-12-03: "Over 60 all operations close follow-up is my main task") ----------
@@ -2239,7 +2266,7 @@ function xlsxBuild(cv) {   // cv = Current View
       if (lv) lvl[rr] = lv; else { const k = rw.classList; T.push({r: rr, k: k.contains('total') ? 't' : k.contains('sub') ? 's' : k.contains('subl') ? 'x' : k.contains('rpo') ? 'g' : 'i', c: nums}); }
       rr++; };
     const walk = (tb, c0, lv) => [...tb.rows].filter(rw => rw.offsetParent !== null && !rw.classList.contains('ice')).forEach(rw => {
-      const ins = [...rw.cells].flatMap(c => [...c.querySelectorAll('table')]).filter(n => n.parentElement.closest('table') === tb); if (ins.length) ins.forEach(n => walk(n, 1, lv + 1)); else emit(rw, c0, lv); });
+      const ins = [...rw.cells].flatMap(c => [...c.querySelectorAll('table')]).filter(n => n.parentElement.closest('table') === tb); const kd = !lv && rw.classList.contains('kid') ? 1 : 0; if (ins.length) ins.forEach(n => walk(n, 1, lv + 1 + kd)); else emit(rw, c0, lv + kd); });
     walk(t, 0, 0); r = rr;
     if (!TR) TR = T.find(x => x.k === 't') || null;
     cvFormulas(T.filter(x => x.c.length), (row, c, f) => { rows[row][c].f = f; }, curReport === 'total'); };
@@ -2318,7 +2345,7 @@ function xlsxBuild(cv) {   // cv = Current View
       cells += c.v !== undefined ? `<c r="${ref}"${s}>${c.f ? `<f>${c.f}</f>` : ''}<v>${c.v}</v></c>` : c.t ? `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${xe(c.t)}</t></is></c>` : `<c r="${ref}"${s}/>`; });
     sd += `<row r="${ri + 1}"${lvl[ri] ? ` outlineLevel="${lvl[ri]}"` : ''}${rowHt[ri] ? ` ht="${rowHt[ri]}" customHeight="1"` : ''}>${cells}</row>`; });
   const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">`
-    + `<sheetPr>${cv ? '<outlinePr summaryBelow="0"/>' : ''}<pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews>${cv ? `<sheetFormatPr defaultRowHeight="15" customHeight="1"${Object.keys(lvl).length ? ' outlineLevelRow="1"' : ''}/>` : ''}`
+    + `<sheetPr>${cv ? '<outlinePr summaryBelow="0"/>' : ''}<pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"/></sheetViews>${cv ? `<sheetFormatPr defaultRowHeight="15" customHeight="1"${Object.keys(lvl).length ? ` outlineLevelRow="${Math.max(...Object.values(lvl))}"` : ''}/>` : ''}`
     + `<cols>${wid.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w.toFixed(1)}" customWidth="1"/>`).join('')}</cols>`
     + `<sheetData>${sd}</sheetData>` + (merges.length ? `<mergeCells count="${merges.length}">${merges.map(([a, c1, a2, c2]) => `<mergeCell ref="${col(c1)}${a + 1}:${col(c2)}${a2 + 1}"/>`).join('')}</mergeCells>` : '')
     + `<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>${CP.length && Math.min(...CP.map(x => x[1])) >= 30 ? `<rowBreaks count="1" manualBreakCount="1"><brk id="${Math.min(...CP.map(x => x[1]))}" max="16383" man="1"/></rowBreaks>` : ''}${CP.length ? '<drawing r:id="rId1"/>' : ''}@@SPK@@</worksheet>`;
@@ -2464,25 +2491,30 @@ async function designXlsx() {
 async function cuBuild(d) {
   const sc = cmScope(), one = !!DR, fb = one ? new Set(DRB) : new Set(), fl = one && fb.size ? drbLabel() : '', fc = one ? DRCF : '', fq = one ? DRQ.trim().toUpperCase() : '', fd = one ? DRDF : '', fr = one ? DRREP : '', rk = one ? d + '|' + DR.rk : '';
   const D = await cmLoad(d, sc); if (!D) return;
+  const pm = one && $('oPar').checked ? parentMap([...new Set(D.L.filter(r => !fr || (!isJ(r) && drRepOf(rk, r) === fr)).map(r => r.customer || '(no name)'))]) : null;
   const {L, opOf, cmOf, dlOf, txt, cmp, co, cl, mcc, nc, jt} = D, num = v => Number(v || 0);
   const O = new Map();   // operation -> customer -> {l: invoices}
   L.forEach(r => { if ((isJ(r) && (fb.size || fr)) || (fb.size && !fb.has(drBand(r.days))) || (fr && drRepOf(rk, r) !== fr) || (fd && dlState(dlOf(cmOf(r)))[0] !== fd)) return; const o = opOf(r), c = r.customer || '(no name)';
     if (!O.has(o)) O.set(o, new Map()); const m = O.get(o); if (!m.has(c)) m.set(c, {cu: c, l: [], t: 0, a: 0, old: 0, cm: 0, ci: 0}); const g = m.get(c), seen = new Set(), cm = cmOf(r).filter(x => { const k = (x.by_name || '') + '|' + x.comment.trim() + '|' + fmtT(x.at).slice(0, 10); return !seen.has(k) && seen.add(k); });   // the same text saved twice by one person on one day = one comment
     g.l.push({r, cm}); g.t += num(r.remaining); g.a += num(r.amount); g.old = Math.max(g.old, num(r.days)); g.cm += cm.length; if (cm.length) g.ci++; });
-  const ops = [...O.entries()].map(([n, m]) => { const C = [...m.values()].filter(g => (!fq || g.cu.toUpperCase().includes(fq)) && (!fc || (g.cm > 0) === (fc === 'yes'))).sort((a, b) => b.t - a.t || cmp(a.cu, b.cu));
+  const ops = [...O.entries()].map(([n, m]) => { const C = [...m.values()].filter(g => (!fq || g.cu.toUpperCase().includes(fq) || (pm && String(pm.get(g.cu) || '').includes(fq))) && (!fc || (g.cm > 0) === (fc === 'yes'))).sort((a, b) => b.t - a.t || cmp(a.cu, b.cu));
     const S = k => C.reduce((a, g) => a + (typeof k === 'function' ? k(g) : g[k]), 0);
+    if (pm) { const G = new Map(), Z = []; C.forEach(g => { const p = pm.get(g.cu); if (!p) { Z.push(g); return; } if (!G.has(p)) { const x = {cu: p, kids: [], t: 0, a: 0, old: 0, cm: 0, ci: 0, q: 0}; G.set(p, x); Z.push(x); } const x = G.get(p); x.kids.push(g); ['t', 'a', 'cm', 'ci'].forEach(k => x[k] += g[k]); x.old = Math.max(x.old, g.old); x.q += g.l.length; });
+      C.P = Z.sort((a, b) => b.t - a.t || cmp(a.cu, b.cu)); }
     return {n, C, t: S('t'), a: S('a'), q: S(g => g.l.length), ci: S('ci'), cc: S(g => g.cm ? 1 : 0), tc: S(g => g.l.reduce((a, x) => a + (x.cm.length ? num(x.r.remaining) : 0), 0))}; })
     .filter(o => o.C.length).sort((a, b) => cmp(a.n, b.n));
   if (!ops.length) { alert('There are no customers for this selection.'); return; }
   const used = new Set(['summary']), sheetName = n => { const s = n.replace(/[\[\]:*?\/\\']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || 'Operation'; let x = s, i = 2; while (used.has(x.toLowerCase())) x = s.slice(0, 28) + ' ' + i++; used.add(x.toLowerCase()); return x; };
-  const name = sc === 'ALL' ? (ACC.all ? 'All operations' : 'My operations') : cl || co + ' all classes', fdl = fd ? DRDL_B.find(x => x[0] === fd)[1] : '', flt = [fr ? 'sales rep ' + fr : '', fl ? fl + ' days only' : '', fd ? 'deadline ' + fdl.toLowerCase() : '', fc === 'yes' ? 'customers with comments' : fc ? 'customers without comments' : '', fq ? 'search "' + DRQ.trim() + '"' : ''].filter(Boolean).join(', ');
+  const name = sc === 'ALL' ? (ACC.all ? 'All operations' : 'My operations') : cl || co + ' all classes', fdl = fd ? DRDL_B.find(x => x[0] === fd)[1] : '', flt = [fr ? 'sales rep ' + fr : '', fl ? fl + ' days only' : '', fd ? 'deadline ' + fdl.toLowerCase() : '', fc === 'yes' ? 'customers with comments' : fc ? 'customers without comments' : '', fq ? 'search "' + DRQ.trim() + '"' : '', pm ? 'Outlet Parent (one line for each chain)' : ''].filter(Boolean).join(', ');
   const sub = `Open invoices as at ${fmtD(d)} (C40 B2011) · downloaded ${new Date().toLocaleString('en-GB')}${nc ? ' · without Cargills' : ''}${mcc || one ? '' : ' · MCC Colombo not included'}${flt ? ' · filter: ' + flt : ''}`;
   const bn = k => BANDS.find(x => x[0] === k)[1];
   const sheets = ops.map(o => { const mx = Math.max(2, ...o.C.map(g => Math.max(...g.l.map(x => x.cm.length)))), bl = [...Array(mx - 1)].fill(''), rows = [];
-    o.C.forEach((g, i) => {
-      rows.push({t: 1, a: [{i: i + 1}, g.cu, {i: g.l.length}, '', '', '', '', {i: g.old}, '', {m: g.a}, {m: g.a - g.t}, {m: g.t}, g.cm ? g.cm + (g.cm === 1 ? ' comment' : ' comments') + ' on ' + g.ci + (g.ci === 1 ? ' invoice' : ' invoices') : '', ...bl]});
+    const cust = (g, i, up) => {
+      rows.push({t: 1, ...(up ? {lv: 1, hide: 1, col: 1} : pm ? {col: 1} : {}), a: [up ? '' : {i: i + 1}, g.cu, {i: g.l.length}, '', '', '', '', {i: g.old}, '', {m: g.a}, {m: g.a - g.t}, {m: g.t}, g.cm ? g.cm + (g.cm === 1 ? ' comment' : ' comments') + ' on ' + g.ci + (g.ci === 1 ? ' invoice' : ' invoices') : '', ...bl]});
       g.l.sort((x, y) => num(y.r.days) - num(x.r.days) || cmp(x.r.ref_no, y.r.ref_no)).forEach(x => { const r = x.r;
-        rows.push({lv: 1, a: ['', {g: g.cu}, '', r.ref_no, r.txn_type, {d: r.txn_date}, {d: r.due_date}, {i: num(r.days)}, bn(drBand(r.days)), {m: r.amount}, {m: num(r.amount) - num(r.remaining)}, {m: r.remaining}, ...[...Array(mx)].map((_, j) => ({w: x.cm[j] ? txt(x.cm[j]) : ''}))]}); }); });
+        rows.push({lv: up ? 2 : 1, ...(pm ? {hide: 1} : {}), a: ['', {g: g.cu}, '', r.ref_no, r.txn_type, {d: r.txn_date}, {d: r.due_date}, {i: num(r.days)}, bn(drBand(r.days)), {m: r.amount}, {m: num(r.amount) - num(r.remaining)}, {m: r.remaining}, ...[...Array(mx)].map((_, j) => ({w: x.cm[j] ? txt(x.cm[j]) : ''}))]}); }); };
+    (o.C.P || o.C).forEach((g, i) => { if (!g.kids) { cust(g, i); return; }
+      rows.push({t: 2, col: 1, a: [{i: i + 1}, `${g.cu} (${g.kids.length} outlet${g.kids.length === 1 ? '' : 's'})`, {i: g.q}, '', '', '', '', {i: g.old}, '', {m: g.a}, {m: g.a - g.t}, {m: g.t}, g.cm ? g.cm + (g.cm === 1 ? ' comment' : ' comments') + ' on ' + g.ci + (g.ci === 1 ? ' invoice' : ' invoices') : '', ...bl]}); g.kids.forEach(k => cust(k, 0, 1)); });
     return {name: sheetName(o.n), title: o.n + ' · Customers and open invoices', sub, freeze: 2, filter: 1, rows,
       head: ['#', 'Customer', 'Open Invoices', 'Ref No', 'Type', 'Invoice Date', 'Due Date', 'Days', 'Age Band', 'Amount (Rs)', 'Paid / Credited (Rs)', 'Outstanding (Rs)', ...[...Array(mx)].map((_, j) => 'Comment ' + (j + 1) + (j ? '' : ' (latest)'))],
       w: [6, 42, 10, 23, 17, 12, 12, 8, 11, 16, 16, 16, ...Array(mx).fill(46)],
@@ -2491,10 +2523,10 @@ async function cuBuild(d) {
   await cmXlsx([{name: 'Summary', title: name + ' · Outstanding customers, open invoices and comments', sub, freeze: 1,
     head: ['Operation', 'Customers', 'Open Invoices', 'Outstanding (Rs)', 'Customers with comments', 'Invoices with comments', 'Outstanding with comments (Rs)', 'Outstanding without comments (Rs)'], w: [36, 12, 12, 19, 14, 14, 21, 21],
     rows: ops.map(o => row(o.n, o.C.length, o.q, o.t, o.cc, o.ci, o.tc)), total: {t: 2, a: row('Total', ops.reduce((a, o) => a + o.C.length, 0), T('q'), T('t'), T('cc'), T('ci'), T('tc'))},
-    notes: ['Each operation has its own sheet: blue row = customer (largest outstanding first), the rows under it = its open invoices and returned cheques (oldest first).',
+    notes: [...(pm ? ['Outlet Parent: dark blue row = all outlets of one chain or business (joined by the customer name), folded (every customer is one line); press + at the left, or 2 / 3 at the top, for the outlets and the invoices.'] : []), 'Each operation has its own sheet: blue row = customer (largest outstanding first), the rows under it = its open invoices and returned cheques (oldest first).',
       'The 1 / 2 buttons at the left of a sheet show the customers only / the customers with their invoices. Comment 1 = the latest comment.',
       'Outstanding = open invoices and returned cheques (' + jt + '), before unapplied receipts and credit notes.']}, ...sheets],
-    ('Outstanding customers and invoices ' + name + ' ' + d + (nc ? ' without Cargills' : '') + (fr ? ' ' + fr : '') + (fl ? ' ' + fl : '') + (fd ? ' deadline ' + fdl : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.xlsx');
+    ('Outstanding customers and invoices ' + name + ' ' + d + (nc ? ' without Cargills' : '') + (fr ? ' ' + fr : '') + (fl ? ' ' + fl : '') + (fd ? ' deadline ' + fdl : '') + (pm ? ' by parent' : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() + '.xlsx');
 }
 // plain data workbook: rows = [cells] or {a: cells, t: 1 blue row / 2 navy total, lv: outline level}; cells = text, {m} money, {i} whole number, {d} date, {ok} Commented / No comment, {w} wrapped text
 async function cmXlsx(sheets, file) {
@@ -2518,11 +2550,11 @@ async function cmXlsx(sheets, file) {
   const body = s => { const n = s.head.length, e = 4 + s.rows.length; let r = 4;
     let sd = `<row r="1" ht="24" customHeight="1">${str('A1', 1, s.title)}</row><row r="2">${str('A2', 2, s.sub)}</row><row r="4" ht="46" customHeight="1">${s.head.map((h, c) => str(col(c) + 4, 3, h)).join('')}</row>`;
     const row = (x0, t0) => { const a = x0.a || x0, t = x0.t || t0; r++; let k = 1; a.forEach((c, j) => { const x = c && typeof c === 'object' ? c.w : c; if (x) k = Math.max(k, String(x).split('\n').reduce((z, p) => z + Math.max(1, Math.ceil(p.length * 1.15 / (s.w[j] - 1))), 0)); });
-      sd += `<row r="${r}"${k > 1 ? ` ht="${Math.min(400, k * 13.5 + 2)}" customHeight="1"` : ''}${x0.lv ? ` outlineLevel="${x0.lv}"` : ''}>${a.map((c, j) => cell(c, col(j) + r, t)).join('')}</row>`; };
+      sd += `<row r="${r}"${k > 1 ? ` ht="${Math.min(400, k * 13.5 + 2)}" customHeight="1"` : ''}${x0.lv ? ` outlineLevel="${x0.lv}"` : ''}${x0.hide ? ' hidden="1"' : ''}${x0.col ? ' collapsed="1"' : ''}>${a.map((c, j) => cell(c, col(j) + r, t)).join('')}</row>`; };
     s.rows.forEach(a => row(a)); if (s.total) row(s.total, 1);
     (s.notes || []).forEach((t, j) => { r++; if (!j) r++; sd += `<row r="${r}">${str('A' + r, 2, t)}</row>`; });
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><outlinePr summaryBelow="0"/><pageSetUpPr fitToPage="1"/></sheetPr>`
-      + `<sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane xSplit="${s.freeze}" ySplit="4" topLeftCell="${col(s.freeze)}5" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>${s.rows.some(x => x.lv) ? '<sheetFormatPr defaultRowHeight="15" outlineLevelRow="1"/>' : ''}`
+      + `<sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane xSplit="${s.freeze}" ySplit="4" topLeftCell="${col(s.freeze)}5" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>${s.rows.some(x => x.lv) ? `<sheetFormatPr defaultRowHeight="15" outlineLevelRow="${s.rows.some(x => x.lv === 2) ? 2 : 1}"/>` : ''}`
       + `<cols>${s.w.map((w, j) => `<col min="${j + 1}" max="${j + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sd}</sheetData>` + (s.filter && s.rows.length ? `<autoFilter ref="A4:${col(n - 1)}${e}"/>` : '')
       + `<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`; };
   const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', K = 'application/vnd.openxmlformats-officedocument.spreadsheetml.', H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
