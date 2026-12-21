@@ -2,6 +2,7 @@
 // One access editor per user (side drawer): pick a role template, tick operations, set a level per module, Save once.
 // Saving sends ONE upsert (all rows) + ONE delete + ONE profile patch, then reloads the list once.
 // Replaces renderUsers / permClick from index.html (same data: fu_access rows user_id + module + operation + level).
+// v11.2 (2026-12-21): CBL Operation (module cblcash) has its own box (6): one level for the 3 CBL operations, so it never widens the other modules.
 // v8.4 (2026-12-12): Outstanding has its own box (5) in the editor: a level per operation, apart from the operations ticked for the other modules.
 (function () {
   const LV = ['none', 'view', 'edit', 'full'];
@@ -158,17 +159,18 @@
   };
 
   // ---------- editor ----------
+  const cbOf = id => { const n = Math.max(0, ...accOf(id).filter(a => a.module === 'cblcash').map(a => rk(a.level))); return LV[n]; };
   function fromAccess(u) {
-    const ac = accOf(u.id).filter(a => a.module !== 'receivable'), opsSet = [...new Set(ac.map(a => a.operation))], lv = {};
+    const ac = accOf(u.id).filter(a => a.module !== 'receivable' && a.module !== 'cblcash'), opsSet = [...new Set(ac.map(a => a.operation))], lv = {};
     ac.forEach(a => { if (rk(a.level) > rk(lv[a.module] || 'none')) lv[a.module] = a.level; });
     // mixed = the rows are not one block (some module missing an operation, or a different level per operation)
     const mixed = Object.keys(lv).some(m => opsSet.some(o => { const r = ac.find(a => a.module === m && a.operation === o); return !r || r.level !== lv[m]; }));
-    return {ops: opsSet, lv, mixed, os: osOf(u.id)};
+    return {ops: opsSet, lv, mixed, os: osOf(u.id), cb: cbOf(u.id)};
   }
   function openEditor(id) {
     const u = uData.users.find(x => x.id === id); if (!u) return;
     uSel = id; const s = fromAccess(u);
-    E = {id, u, ops: s.ops, lv: s.lv, os: s.os, mixed: s.mixed, role: '', job: u.job_title || '', rep: u.rep_name || '', msg: ''};
+    E = {id, u, ops: s.ops, lv: s.lv, os: s.os, cb: s.cb, mixed: s.mixed, role: '', job: u.job_title || '', rep: u.rep_name || '', msg: ''};
     paintDrawer();
   }
   function closeEditor() { E = null; uSel = null; const d = $('pmDrawer'), b = $('pmBack'); if (d) d.remove(); if (b) b.remove(); }
@@ -183,7 +185,7 @@
   function diff() {
     const have = accOf(E.id), key = r => r.module + '|' + r.operation;
     // a mixed user keeps the other rows as they are until the admin changes something in the access boxes
-    const want = (E.mixed && !E.touched ? have.filter(r => r.module !== 'receivable') : desired()).concat(osRows());
+    const want = (E.mixed && !E.touched ? have.filter(r => r.module !== 'receivable' && r.module !== 'cblcash') : desired()).concat(osRows(), E.cb && E.cb !== 'none' ? [{module: 'cblcash', operation: '*', level: E.cb}] : []);
     const hm = {}; have.forEach(r => hm[key(r)] = r); const wm = {}; want.forEach(r => wm[key(r)] = r);
     const up = want.filter(r => !hm[key(r)] || hm[key(r)].level !== r.level), del = have.filter(r => !wm[key(r)]);
     const prof = (E.job || '') !== (E.u.job_title || '') || (E.rep || '') !== (E.u.rep_name || '');
@@ -226,13 +228,14 @@
       + '<div class="row2" style="margin-top:8px"><button class="btn" data-pm="osq" data-l="view">View for the box 3 operations</button><button class="btn" data-pm="osq" data-l="edit">Edit for the box 3 operations</button><button class="btn" data-pm="osq" data-l="none">Remove all</button></div><div class="pm-mods" style="margin-top:6px">'
       + '<div class="pm-mod"><div class="nm"><b>All operations</b><small>every class, also YARA, CRYSBRO and MCC Colombo</small></div>' + seg('*', oa) + '</div>'
       + osOps().map(o => '<div class="pm-mod' + (oa ? ' cov' : '') + '"><div class="nm"><b>' + esc(o.name) + '</b><small>' + esc(o.code) + '</small></div>' + seg(o.code, Math.max(oa, rk(E.os[o.code])), oa > 0) + '</div>').join('') + '</div></div>';
+    h += '<div class="pm-sec"><h4>6. Account: CBL Operation <span>(CBL Colombo, Kandy and Galle together, not tied to box 3)</span></h4><div class="pm-legend">Cheque in Hand, Cash in Hand, PD Cheque · View = see and print the reports · Edit = also enter the day</div><div class="pm-mods"><div class="pm-mod"><div class="nm"><b>CBL Operation</b></div><div class="pm-seg">' + ['none', 'view', 'edit'].map(x => '<button data-pm="cb" data-l="' + x + '" class="' + ((x === 'edit' ? rk(E.cb) >= 2 : x === (E.cb || 'none')) ? 'on' : '') + '">' + LVTXT[x] + '</button>').join('') + '</div></div></div></div>';
     h += '</div>';
     const chg = dd.up.length + dd.del.length + (dd.prof ? 1 : 0);
     const noOps = !(E.mixed && !E.touched) && desired().length === 0 && Object.values(E.lv).some(l => l && l !== 'none');
     h += '<div class="pm-df"><div class="sum">' + (noOps ? '<span style="color:var(--danger)">Tick at least one operation.</span>' : (dd.want.length + ' access rows · ' + (chg ? '<b>' + chg + ' change' + (chg > 1 ? 's' : '') + '</b> to save' : 'no changes'))) + (E.msg ? '<br><span style="color:var(--danger)">' + esc(E.msg) + '</span>' : '') + '</div><button class="btn" data-pm="close">Cancel</button><button class="btn p" data-pm="save"' + (chg && !noOps && !admin && (!rp || E.repOk) ? '' : ' disabled') + '>Save</button></div>';
     const st = d.querySelector('.pm-db'), top = st ? st.scrollTop : 0;
     d.innerHTML = h; const nb = d.querySelector('.pm-db'); if (nb) nb.scrollTop = top;
-    const cp = $('pmCopy'); if (cp) cp.onchange = () => { const s = fromAccess(uData.users.find(x => x.id === cp.value)); E.ops = s.ops; E.lv = s.lv; E.os = s.os; E.role = ''; E.touched = true; paintDrawer(); };
+    const cp = $('pmCopy'); if (cp) cp.onchange = () => { const s = fromAccess(uData.users.find(x => x.id === cp.value)); E.ops = s.ops; E.lv = s.lv; E.os = s.os; E.cb = s.cb; E.role = ''; E.touched = true; paintDrawer(); };
   }
   function drawerInput(e) { if (e.target.id === 'pmJob') { E.job = e.target.value; refreshFoot(); } else if (e.target.id === 'pmRep') { E.rep = e.target.value; E.repOk = false; refreshFoot(); } }
   function refreshFoot() { const a = document.activeElement, id = a && a.id, p = a && a.selectionStart; paintDrawer(); if (id && $(id)) { $(id).focus(); try { $(id).setSelectionRange(p, p); } catch (x) {} } }
@@ -242,9 +245,10 @@
     if (k === 'repok') { E.repOk = !E.repOk; return paintDrawer(); }
     if (['role','clear','op','lv'].includes(k)) E.touched = true;
     if (k === 'os') { const o = b.dataset.o; if (b.dataset.l === 'none') delete E.os[o]; else E.os[o] = b.dataset.l; return paintDrawer(); }
+    if (k === 'cb') { E.cb = b.dataset.l; return paintDrawer(); }
     if (k === 'osq') { const l = b.dataset.l; if (l === 'none') E.os = {}; else if (E.ops.includes('*')) E.os = {'*': l}; else { if (!E.ops.length) { E.msg = 'Tick the operations in box 3 first, or choose them one by one in box 5.'; return paintDrawer(); } E.msg = ''; E.os = {}; E.ops.filter(o => o !== 'MNG').forEach(o => E.os[o] = l); } return paintDrawer(); }
     if (k === 'role') { const r = ROLES.find(x => x.k === b.dataset.k); E.role = r.k; E.lv = Object.assign({}, r.m); if (r.allOps) E.ops = ['*']; if (r.os) E.os = Object.assign({}, r.os); if (!E.job || ROLES.some(x => x.job === E.job)) E.job = r.job; return paintDrawer(); }
-    if (k === 'clear') { E.role = ''; E.lv = {}; E.ops = []; E.os = {}; return paintDrawer(); }
+    if (k === 'clear') { E.role = ''; E.lv = {}; E.ops = []; E.os = {}; E.cb = 'none'; return paintDrawer(); }
     if (k === 'op') { const o = b.dataset.o; if (o === '*') E.ops = E.ops.includes('*') ? [] : ['*']; else { E.ops = E.ops.filter(x => x !== '*'); E.ops = E.ops.includes(o) ? E.ops.filter(x => x !== o) : E.ops.concat(o); } return paintDrawer(); }
     if (k === 'lv') { E.lv[b.dataset.m] = b.dataset.l; E.role = ''; return paintDrawer(); }
     if (k === 'save') {

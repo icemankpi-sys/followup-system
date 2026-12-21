@@ -69,9 +69,9 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   const PG = {landscape: {w: 1047, h: 695, mh: '182mm'}, portrait: {w: 718, h: 1024, mh: '269mm'}};
   // zoom that fits el on one page of W x H px; the width is widened as the zoom drops so the block still fills the page width
   function fitTo(el, W, H) {
-    let z = 1;
-    for (let k = 0; k < 4; k++) { el.style.width = Math.round(W / z) + 'px'; z = Math.min(1, H / el.scrollHeight); }
-    el.style.width = Math.round(W / z) + 'px'; z = Math.min(z, H / el.scrollHeight) * 0.93;   // screen measure runs a little short of the printed height
+    let z = 1, zw = 1;   // zw (v11.2): a table that is wider than the page also makes the print smaller, so no column is cut
+    for (let k = 0; k < 4; k++) { el.style.width = Math.round(W / z) + 'px'; if (el.scrollWidth > el.clientWidth + 1) zw = Math.min(zw, W / el.scrollWidth); z = Math.min(zw, H / el.scrollHeight); }
+    el.style.width = Math.round(W / z) + 'px'; z = Math.min(z, zw, H / el.scrollHeight) * 0.93;   // screen measure runs a little short of the printed height
     el.style.width = ''; return z;
   }
   window.addEventListener('beforeprint', () => {
@@ -93,7 +93,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     const st = document.createElement('style'); st.id = 'ccPrSt';
     // Chrome paginates a zoomed block by its unzoomed height, which left a blank 2nd page: the page box is held to one A4 height
     st.textContent = '@media print{' + sel + '{width:' + Math.round(PG[orient].w / z) + 'px!important;zoom:' + z.toFixed(3) + '}'
-      + 'body,#app,#content,#page{max-height:' + PG[orient].mh + '!important;overflow:hidden!important}}';
+      + '.shell,html #content,#page{padding:0!important;margin:0!important}body,#app,#content,#page{max-height:' + PG[orient].mh + '!important;overflow:hidden!important}}';
     document.head.appendChild(st);
   });
   window.addEventListener('afterprint', () => {
