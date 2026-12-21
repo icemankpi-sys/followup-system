@@ -739,62 +739,62 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     grid[grid.length - 1].ht = 56;
     return ccXlsx('Daily collection by operation ' + ymd(ws) + ' to ' + ymd(we) + '.xlsx', 'By operation', grid, ['A1:' + L + '1', 'A2:' + L + '2', 'A' + (R + 2) + ':' + L + (R + 2)], [32, 17, 9].concat(days.map(() => 13), [15, 15, 15, 8]), 4);
   }
-  // ---- v11.5 / v11.6 (2026-12-21, Oshan): Daily Target. Weekly Collection Target (as arOpw), then every day split in two: Target = everything unpaid that has completed
+  // ---- v11.5 / v11.6 (2026-12-21, Oshan): Daily Target. v11.7 (Oshan): Weekly Target of this report only = everything that completes 60 days by the Friday of the week, each bill once (rpc cc_week_60_target, Supabase/87); then every day split in two: Target = everything unpaid that has completed
   // 60 days or more on that day (rpc cc_day_collect_target, Supabase/86; every operation 60 days) and Actual Collection = the Daily Collection entry, with the difference % small.
   function dctLoad(k, ds) {   // one load per week (weekly target + each day up to today), one redraw
     C.dct = C.dct || {}; if (C.dct[k]) return;
     C.dct[k] = {w: {}, d: {}, wait: true};
     const N = {w: {}, d: {}}, bad = () => { N.err = true; };
-    Promise.all([api('/rest/v1/rpc/cc_week_collect_target', {method: 'POST', body: {p_week: k}}).then(a => { (a || []).forEach(x => { N.w[x.op_group] = {d: x.over_days, v: Number(x.amount)}; N.was = x.as_of; }); }, bad)]
+    Promise.all([api('/rest/v1/rpc/cc_week_60_target', {method: 'POST', body: {p_week: k}}).then(a => { (a || []).forEach(x => { N.w[x.op_group] = {v: Number(x.amount)}; N.was = x.as_of; }); }, bad)]
       .concat(ds.map(d => api('/rest/v1/rpc/cc_day_collect_target', {method: 'POST', body: {p_date: d}}).then(a => { const o = N.d[d] = {m: {}}; (a || []).forEach(x => { o.m[x.op_group] = Number(x.amount); o.as = x.as_of; }); }, bad))))
       .then(() => { C.dct[k] = N; if ($('adXl') && C.ar && C.ar.sub === 'opd' && ymd(C.ar.wws) === k) arOpd(); if (N.err) delete C.dct[k]; });
   }
-  const dNote = X => ['Weekly Collection Target = the C40 outstanding (invoices and returned cheques, without journals) already over the operation\'s limit on the Monday of the week: MT, AMB and IT over 60 days, CBL over 45, GT over 30, PLT over 17.',
+  const dNote = X => ['Weekly Target = the unpaid sales (C40 invoices and returned cheques, without journals) that have completed 60 days on the Monday, plus those that complete 60 days on Tuesday, Wednesday, Thursday and Friday of the week, every operation 60 days, from the Monday export' + (X.was && X.was < X.k ? ' (no export of the Monday yet: that of ' + fmtD(pd(X.was)) + ')' : '') + '. Each bill is counted once.',
     'Target (each day) = all sales still unpaid that have completed 60 days or more on that day, every operation 60 days, from that morning\'s C40 export' + (X.late.length ? ' (no export on ' + X.late.map(d => fmtD(pd(d))).join(', ') + ': the last one before it, days counted up to the day)' : '') + '. An unpaid bill is in the target of every day until it is paid, so the days are not added together.',
     'Actual Collection = the amount entered in Daily Collection for the operation\'s bank accounts (- = not entered yet). Difference % = (Actual - Target) / Target. GT - Kandy includes GT - Madawala; AMB includes Jaffna (NDB).',
-    'Weekly target = the operation\'s target for the week (Monthly target by operation), else its accounts\' own targets. Excess / (Short) = total actual collection minus the weekly target.'];
+    'Excess / (Short) = total actual collection of the week (Monday to Sunday) minus the Weekly Target; % = total actual / Weekly Target.'];
   function arOpd() {
     const R = C.ar; R.wws = R.wws || R.ws || monday(new Date());
     const X = arWkData(), {ws, days, k, tk} = X, we = days[6], dk = days.map(ymd); dctLoad(k, dk.filter(d => d <= tk)); const W = C.dct[k];
     const rows = X.rows = X.rows.filter(r => r.gl.length || r.n !== 'GT - Madawala');
-    X.late = dk.filter(d => W.d[d] && W.d[d].as && W.d[d].as < d);
-    rows.forEach(r => { r.w = W.w[r.n] || null; r.dt = dk.map(d => W.d[d] && W.d[d].m[r.n] != null ? W.d[d].m[r.n] : null); r.da = dk.map((d, i) => d <= tk && r.gl.some(l => amt(l, d) != null) ? r.dv[i] : null); });
+    X.was = W.was; X.late = dk.filter(d => W.d[d] && W.d[d].as && W.d[d].as < d);
+    rows.forEach(r => { r.w = W.w[r.n] || null; r.t = r.w ? r.w.v : null; r.dt = dk.map(d => W.d[d] && W.d[d].m[r.n] != null ? W.d[d].m[r.n] : null); r.da = dk.map((d, i) => d <= tk && r.gl.some(l => amt(l, d) != null) ? r.dv[i] : null); });
     const some = f => rows.some(r => f(r) != null), tot = f => some(f) ? sumA(rows.map(r => f(r) || 0)) : null;
     const wait = '<span class="hint">' + (W.wait ? '...' : '-') + '</span>', bl = 'border-left:2px solid #b9c1d6;';
     const df = (a, t) => a == null || !t ? '' : '<div class="' + (a >= t ? 'up' : 'down') + '" style="font-size:11px;font-weight:600">' + ((a - t) / t * 100).toFixed(1) + '%</div>';
     const dayC = (t, a, i) => dk[i] > tk ? '<td style="' + bl + '"></td><td></td>' : '<td class="n" style="' + bl + '">' + (t == null ? wait : money0(t)) + '</td><td class="n">' + (a == null ? '<span class="hint">-</span>' : '<b>' + money0(a) + '</b>') + df(a, t) + '</td>';
     const xs = (c, t) => t ? '<td class="n"><span class="' + (c - t >= 0 ? 'up' : 'down') + '">' + am(c - t) + '</span></td><td class="n">' + pct(c, t) + '%</td>' : '<td></td><td></td>';
-    const WT = tot(r => r.w ? r.w.v : null), TT = sumA(rows.map(r => r.tot)), TG = tot(r => r.t), now = d => d === tk ? 'background:#c98a00;color:#fff;' : '';
+    const TT = sumA(rows.map(r => r.tot)), TG = tot(r => r.t), now = d => d === tk ? 'background:#c98a00;color:#fff;' : '';
     $('arBody').innerHTML = '<div class="wknav noprint"><button class="btn" id="adPrev">&lsaquo; Previous week</button><b>' + wkLabel(ws) + ' &middot; ' + fmtD(ws) + ' to ' + fmtD(we) + ' ' + we.getFullYear() + '</b><button class="btn" id="adNext">Next week &rsaquo;</button><button class="btn" id="adNow">This week</button><button class="btn" id="adXl">&#11015; Excel</button><button class="btn p" id="adPr">Print / PDF</button></div>'
       + '<h2 class="pt" style="margin-bottom:2px">Daily Target &middot; ' + wkLabel(ws) + ' &middot; ' + fmtD(ws) + ' to ' + fmtD(we) + ' ' + we.getFullYear() + '</h2><div class="hint">' + (op ? 'Operation ' + esc(op) : 'All operations') + ' &middot; Target = unpaid sales that have completed 60 days on the day &middot; Iceman IMS</div>'
       + (W.err ? '<div class="hint down">Some target figures could not be loaded. Open the report again.</div>' : '')
-      + '<style>@media print{#page table.dtg{font-size:6.6pt!important;table-layout:auto}#page table.dtg th,#page table.dtg td{padding:3px 2px!important;font-size:6.7pt!important}#page table.dtg div{font-size:5.6pt!important}#page table.dtg td,#page table.dtg th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style><div class="wrap"><table class="dtg" data-print-land style="min-width:1250px"><thead><tr><th rowspan="2">Operation</th><th rowspan="2" class="n">Weekly Collection<br>Target</th>' + days.map((d, i) => '<th colspan="2" style="text-align:center;' + bl + now(dk[i]) + '">' + DOW[i] + ' ' + d.getDate() + '</th>').join('')
-      + '<th rowspan="2" class="n" style="' + bl + '">Total actual<br>collection</th><th rowspan="2" class="n">Weekly<br>target</th><th rowspan="2" class="n">Excess / (Short)</th><th rowspan="2" class="n">%</th></tr><tr>' + days.map((d, i) => '<th class="n" style="' + bl + now(dk[i]) + '">Target</th><th class="n" style="' + now(dk[i]) + '">Actual</th>').join('') + '</tr></thead><tbody>'
-      + rows.map((r, i) => '<tr' + (i % 2 ? ' class="z"' : '') + '><td><b>' + esc(r.n) + '</b></td><td class="n">' + (r.w ? '<b>' + money0(r.w.v) + '</b><div class="hint" style="margin:0;font-size:11px">Over ' + r.w.d + ' days</div>' : wait) + '</td>' + days.map((d, j) => dayC(r.dt[j], r.da[j], j)).join('')
-        + '<td class="n" style="' + bl + '"><b>' + (r.gl.length ? money0(r.tot) : '-') + '</b></td><td class="n">' + (r.t == null ? '' : money0(r.t)) + '</td>' + xs(r.tot, r.t) + '</tr>').join('')
-      + '<tr class="tot"><td>Total</td><td class="n">' + (WT == null ? '' : money0(WT)) + '</td>' + days.map((d, j) => dayC(tot(r => r.dt[j]), tot(r => r.da[j]), j)).join('') + '<td class="n" style="' + bl + '">' + money0(TT) + '</td><td class="n">' + (TG == null ? '' : money0(TG)) + '</td>' + (TG ? '<td class="n">' + am(TT - TG) + '</td><td class="n">' + pct(TT, TG) + '%</td>' : '<td></td><td></td>') + '</tr></tbody></table></div>'
+      + '<style>@media print{#page table.dtg{font-size:6.6pt!important;table-layout:auto}#page table.dtg th,#page table.dtg td{padding:3px 2px!important;font-size:6.7pt!important}#page table.dtg div{font-size:5.6pt!important}#page table.dtg td,#page table.dtg th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style><div class="wrap"><table class="dtg" data-print-land style="min-width:1250px"><thead><tr><th rowspan="2">Operation</th><th rowspan="2" class="n">Weekly Target<div style="font-weight:400;font-size:11px">60 days by ' + fmtD(days[4]) + '</div></th>' + days.map((d, i) => '<th colspan="2" style="text-align:center;' + bl + now(dk[i]) + '">' + DOW[i] + ' ' + d.getDate() + '</th>').join('')
+      + '<th rowspan="2" class="n" style="' + bl + '">Total actual<br>collection</th><th rowspan="2" class="n">Excess / (Short)</th><th rowspan="2" class="n">%</th></tr><tr>' + days.map((d, i) => '<th class="n" style="' + bl + now(dk[i]) + '">Target</th><th class="n" style="' + now(dk[i]) + '">Actual</th>').join('') + '</tr></thead><tbody>'
+      + rows.map((r, i) => '<tr' + (i % 2 ? ' class="z"' : '') + '><td><b>' + esc(r.n) + '</b></td><td class="n">' + (r.w ? '<b>' + money0(r.w.v) + '</b>' : wait) + '</td>' + days.map((d, j) => dayC(r.dt[j], r.da[j], j)).join('')
+        + '<td class="n" style="' + bl + '"><b>' + (r.gl.length ? money0(r.tot) : '-') + '</b></td>' + xs(r.tot, r.t) + '</tr>').join('')
+      + '<tr class="tot"><td>Total</td><td class="n">' + (TG == null ? '' : money0(TG)) + '</td>' + days.map((d, j) => dayC(tot(r => r.dt[j]), tot(r => r.da[j]), j)).join('') + '<td class="n" style="' + bl + '">' + money0(TT) + '</td>' + (TG ? '<td class="n">' + am(TT - TG) + '</td><td class="n">' + pct(TT, TG) + '%</td>' : '<td></td><td></td>') + '</tr></tbody></table></div>'
       + dNote(X).map(t => '<div class="hint">' + esc(t) + '</div>').join('');
     $('adPrev').onclick = () => { R.wws = addD(ws, -7); arOpd(); }; $('adNext').onclick = () => { R.wws = addD(ws, 7); arOpd(); }; $('adNow').onclick = () => { R.wws = monday(new Date()); arOpd(); };
     $('adPr').onclick = () => window.print();
     $('adXl').onclick = () => { try { if (W.wait) throw new Error('the figures are still loading'); arOpdXlsx(X); } catch (e) { alert('Excel not made: ' + e.message); } };
   }
-  function arOpdXlsx(X) {   // A operation, B weekly collection target, then per day Target / Actual / Difference %, then the week
-    const {ws, days, rows, tk} = X, we = days[6], col = xlCol, D = i => 2 + i * 3, cT = 23, cG = 24, cX = 25, cP = 26, L = col(cP), dp = (t, a) => 'IF(OR(N(' + t + ')=0,' + a + '=""),"",(' + a + '-' + t + ')/' + t + ')';
-    const h1 = [{t: 'Operation', s: 3}, {t: 'Weekly Collection Target', s: 3}], h2 = [{s: 3}, {s: 3}], merges = ['A1:' + L + '1', 'A2:' + L + '2', 'A4:A5', 'B4:B5'];
+  function arOpdXlsx(X) {   // A operation, B Weekly Target, then per day Target / Actual / Difference %, then the week
+    const {ws, days, rows, tk} = X, we = days[6], col = xlCol, D = i => 2 + i * 3, cT = 23, cG = 1, cX = 24, cP = 25, L = col(cP), dp = (t, a) => 'IF(OR(N(' + t + ')=0,' + a + '=""),"",(' + a + '-' + t + ')/' + t + ')';
+    const h1 = [{t: 'Operation', s: 3}, {t: 'Weekly Target (60 days by ' + fmtD(days[4]) + ')', s: 3}], h2 = [{s: 3}, {s: 3}], merges = ['A1:' + L + '1', 'A2:' + L + '2', 'A4:A5', 'B4:B5'];
     days.forEach((d, i) => { h1.push({t: DOW[i] + ' ' + fmtD(d), s: 3}, {s: 3}, {s: 3}); h2.push({t: 'Target', s: 3}, {t: 'Actual', s: 3}, {t: 'Diff %', s: 3}); merges.push(col(D(i)) + '4:' + col(D(i) + 2) + '4'); });
-    ['Total actual collection', 'Weekly target', 'Excess / (Short)', '%'].forEach((t, i) => { h1.push({t, s: 3}); h2.push({s: 3}); merges.push(col(cT + i) + '4:' + col(cT + i) + '5'); });
+    ['Total actual collection', 'Excess / (Short)', '%'].forEach((t, i) => { h1.push({t, s: 3}); h2.push({s: 3}); merges.push(col(cT + i) + '4:' + col(cT + i) + '5'); });
     const grid = [[{t: 'Daily Target · ' + wkLabel(ws) + ' · ' + fmtD(ws) + ' to ' + fmtD(we) + ' ' + we.getFullYear(), s: 1}], [{t: (op ? 'Operation ' + op : 'All operations') + ' · downloaded ' + new Date().toLocaleString('en-GB') + ' from Iceman IMS', s: 2}], [], h1, h2];
     h1.ht = 30;
     const f = grid.length + 1, l = f + rows.length - 1, acts = r => days.map((d, i) => col(D(i) + 1) + r).join(',');
     rows.forEach((r, i) => { const n = grid.length + 1, z = i % 2, tx = z ? 6 : 4, nu = z ? 7 : 5, pc = z ? 13 : 12, v = x => x == null ? {s: nu} : {v: x, s: nu}, g = [{t: r.n, s: tx}, v(r.w ? r.w.v : null)];
       days.forEach((d, j) => g.push(v(r.dt[j]), v(r.da[j]), {f: dp(col(D(j)) + n, col(D(j) + 1) + n), s: pc}));
-      g.push({f: 'SUM(' + acts(n) + ')', s: nu}, v(r.t), {f: 'IF(' + col(cG) + n + '="","",' + col(cT) + n + '-' + col(cG) + n + ')', s: nu}, {f: 'IF(N(' + col(cG) + n + ')=0,"",' + col(cT) + n + '/' + col(cG) + n + ')', s: pc}); grid.push(g); });
+      g.push({f: 'SUM(' + acts(n) + ')', s: nu}, {f: 'IF(' + col(cG) + n + '="","",' + col(cT) + n + '-' + col(cG) + n + ')', s: nu}, {f: 'IF(N(' + col(cG) + n + ')=0,"",' + col(cT) + n + '/' + col(cG) + n + ')', s: pc}); grid.push(g); });
     const n = l + 1, sm = c => ({f: 'IF(COUNT(' + col(c) + f + ':' + col(c) + l + ')=0,"",SUM(' + col(c) + f + ':' + col(c) + l + '))', s: 11}), tr = [{t: 'Total', s: 10}, sm(1)];
     days.forEach((d, j) => tr.push(sm(D(j)), sm(D(j) + 1), {f: dp(col(D(j)) + n, col(D(j) + 1) + n), s: 15}));
-    tr.push(sm(cT), sm(cG), {f: 'IF(N(' + col(cG) + n + ')=0,"",' + col(cT) + n + '-' + col(cG) + n + ')', s: 11}, {f: 'IF(N(' + col(cG) + n + ')=0,"",' + col(cT) + n + '/' + col(cG) + n + ')', s: 15});
+    tr.push(sm(cT), {f: 'IF(N(' + col(cG) + n + ')=0,"",' + col(cT) + n + '-' + col(cG) + n + ')', s: 11}, {f: 'IF(N(' + col(cG) + n + ')=0,"",' + col(cT) + n + '/' + col(cG) + n + ')', s: 15});
     grid.push(tr, []);
     dNote(X).concat('Totals, differences and % are formulas.').forEach(t => { const r = grid.length + 1; grid.push([{t, s: 22}]); grid[r - 1].ht = 18; merges.push('A' + r + ':' + L + r); });
-    return ccXlsx('Daily Target ' + ymd(ws) + ' to ' + ymd(we) + '.xlsx', 'Daily Target', grid, merges, [18, 17].concat(...days.map(d => ymd(d) > tk ? [8, 8, 7] : [15, 15, 8]), [16, 15, 16, 8]), 5);
+    return ccXlsx('Daily Target ' + ymd(ws) + ' to ' + ymd(we) + '.xlsx', 'Daily Target', grid, merges, [18, 18].concat(...days.map(d => ymd(d) > tk ? [8, 8, 7] : [15, 15, 8]), [16, 16, 8]), 5);
   }
   // ---- report 2 ----
   function arAcc() {
