@@ -497,23 +497,26 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     const out = new Uint8Array(all.reduce((a, b) => a + b.length, 0)); let p = 0; all.forEach(b => { out.set(b, p); p += b.length; }); return out;
   }
   // grid: rows of cells {t: text} | {v: number} | {f: formula, v: cached}, each with s = style no. (see XS below); merges ['A1:B1']; widths [chars]
-  function ccXlsx(file, sheet, grid, merges, widths, freeze) {
+  // v11.8: ext (optional) = extra styles {fmts: [[id, code]], fonts: [xml], fills: [xml], xs: [[nf, font, fill, border, h-align, wrap, v-align]]}; ext fonts count from 6, fills from 6, xs from 23
+  function ccXlsx(file, sheet, grid, merges, widths, freeze, ext) {
+    ext = ext || {};
     const xe = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
     const col = n => { let s = ''; n++; while (n) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = (n - m - 1) / 26; } return s; };
     const NUM = '#,##0.00;[Red](#,##0.00);"-"', NUMT = '#,##0.00;(#,##0.00);"-"';
     // fonts: 0 normal, 1 bold, 2 title, 3 white bold, 4 italic grey, 5 amber bold | fills: 2 navy, 3 zebra, 4 amber | border 1 thin
     const XS = [[0, 0, 0, 0, 'left'], [0, 2, 0, 0, 'left'], [0, 4, 0, 0, 'left'], [0, 3, 2, 1, 'center', 1], [0, 0, 0, 1, 'left'], [164, 0, 0, 1, 'right'], [0, 0, 3, 1, 'left'], [164, 0, 3, 1, 'right'],
       [0, 5, 4, 1, 'left'], [164, 5, 4, 1, 'right'], [0, 3, 2, 1, 'left'], [165, 3, 2, 1, 'right'], [9, 0, 0, 1, 'right'], [9, 0, 3, 1, 'right'], [9, 5, 4, 1, 'right'], [9, 3, 2, 1, 'right'], [0, 1, 0, 0, 'left'],
-      [0, 1, 5, 1, 'left'], [164, 1, 5, 1, 'right'], [9, 1, 5, 1, 'right'], [0, 0, 0, 1, 'left', 1], [0, 0, 3, 1, 'left', 1], [0, 4, 0, 0, 'left', 1]];   // 17-19 group rows (blue-grey), 20-21 wrapped text, 22 long note (wrapped)
+      [0, 1, 5, 1, 'left'], [164, 1, 5, 1, 'right'], [9, 1, 5, 1, 'right'], [0, 0, 0, 1, 'left', 1], [0, 0, 3, 1, 'left', 1], [0, 4, 0, 0, 'left', 1]].concat(ext.xs || []);   // 17-19 group rows (blue-grey), 20-21 wrapped text, 22 long note (wrapped)
+    const EF = ext.fmts || [], EO = ext.fonts || [], EL = ext.fills || [];
     const styles = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-      + '<numFmts count="2"><numFmt numFmtId="164" formatCode="' + xe(NUM) + '"/><numFmt numFmtId="165" formatCode="' + xe(NUMT) + '"/></numFmts>'
-      + '<fonts count="6"><font><sz val="10"/><name val="Calibri"/></font><font><b/><sz val="10"/><name val="Calibri"/></font><font><b/><sz val="14"/><color rgb="FF1D1F63"/><name val="Calibri"/></font>'
-      + '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><i/><sz val="9"/><color rgb="FF5A6B7D"/><name val="Calibri"/></font><font><b/><sz val="10"/><color rgb="FF5A3D00"/><name val="Calibri"/></font></fonts>'
-      + '<fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1D1F63"/><bgColor indexed="64"/></patternFill></fill>'
-      + '<fill><patternFill patternType="solid"><fgColor rgb="FFEEF3FF"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF1C2"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDCE3EE"/><bgColor indexed="64"/></patternFill></fill></fills>'
+      + '<numFmts count="' + (2 + EF.length) + '"><numFmt numFmtId="164" formatCode="' + xe(NUM) + '"/><numFmt numFmtId="165" formatCode="' + xe(NUMT) + '"/>' + EF.map(([i, c]) => '<numFmt numFmtId="' + i + '" formatCode="' + xe(c) + '"/>').join('') + '</numFmts>'
+      + '<fonts count="' + (6 + EO.length) + '"><font><sz val="10"/><name val="Calibri"/></font><font><b/><sz val="10"/><name val="Calibri"/></font><font><b/><sz val="14"/><color rgb="FF1D1F63"/><name val="Calibri"/></font>'
+      + '<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><i/><sz val="9"/><color rgb="FF5A6B7D"/><name val="Calibri"/></font><font><b/><sz val="10"/><color rgb="FF5A3D00"/><name val="Calibri"/></font>' + EO.join('') + '</fonts>'
+      + '<fills count="' + (6 + EL.length) + '"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1D1F63"/><bgColor indexed="64"/></patternFill></fill>'
+      + '<fill><patternFill patternType="solid"><fgColor rgb="FFEEF3FF"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF1C2"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDCE3EE"/><bgColor indexed="64"/></patternFill></fill>' + EL.join('') + '</fills>'
       + '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFC9D1DC"/></left><right style="thin"><color rgb="FFC9D1DC"/></right><top style="thin"><color rgb="FFC9D1DC"/></top><bottom style="thin"><color rgb="FFC9D1DC"/></bottom><diagonal/></border></borders>'
       + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="' + XS.length + '">'
-      + XS.map(([nf, fo, fi, bo, ha, wr]) => '<xf numFmtId="' + nf + '" fontId="' + fo + '" fillId="' + fi + '" borderId="' + bo + '" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="' + ha + '" vertical="center"' + (wr ? ' wrapText="1"' : '') + '/></xf>').join('')
+      + XS.map(([nf, fo, fi, bo, ha, wr, va]) => '<xf numFmtId="' + nf + '" fontId="' + fo + '" fillId="' + fi + '" borderId="' + bo + '" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="' + ha + '" vertical="' + (va || 'center') + '"' + (wr ? ' wrapText="1"' : '') + '/></xf>').join('')
       + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
     const rows = grid.map((rw, ri) => '<row r="' + (ri + 1) + '"' + (rw.ht ? ' ht="' + rw.ht + '" customHeight="1"' : '') + '>' + rw.map((c, ci) => { if (!c) return ''; const ref = col(ci) + (ri + 1), s = ' s="' + (c.s || 0) + '"';
       if (c.f) return '<c r="' + ref + '"' + s + '><f>' + xe(c.f) + '</f>' + (c.v != null && isFinite(c.v) ? '<v>' + c.v + '</v>' : '') + '</c>';
@@ -765,7 +768,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     const dayC = (t, a, i) => dk[i] > tk ? '<td style="' + bl + '"></td><td></td>' : '<td class="n" style="' + bl + '">' + (t == null ? wait : money0(t)) + '</td><td class="n">' + (a == null ? '<span class="hint">-</span>' : '<b>' + money0(a) + '</b>') + df(a, t) + '</td>';
     const xs = (c, t) => t ? '<td class="n"><span class="' + (c - t >= 0 ? 'up' : 'down') + '">' + am(c - t) + '</span></td><td class="n">' + pct(c, t) + '%</td>' : '<td></td><td></td>';
     const TT = sumA(rows.map(r => r.tot)), TG = tot(r => r.t), now = d => d === tk ? 'background:#c98a00;color:#fff;' : '';
-    $('arBody').innerHTML = '<div class="wknav noprint"><button class="btn" id="adPrev">&lsaquo; Previous week</button><b>' + wkLabel(ws) + ' &middot; ' + fmtD(ws) + ' to ' + fmtD(we) + ' ' + we.getFullYear() + '</b><button class="btn" id="adNext">Next week &rsaquo;</button><button class="btn" id="adNow">This week</button><button class="btn" id="adXl">&#11015; Excel</button><button class="btn p" id="adPr">Print / PDF</button></div>'
+    $('arBody').innerHTML = '<div class="wknav noprint"><button class="btn" id="adPrev">&lsaquo; Previous week</button><b>' + wkLabel(ws) + ' &middot; ' + fmtD(ws) + ' to ' + fmtD(we) + ' ' + we.getFullYear() + '</b><button class="btn" id="adNext">Next week &rsaquo;</button><button class="btn" id="adNow">This week</button><button class="btn" id="adXd">&#11015; Excel (with design)</button><button class="btn" id="adXl">&#11015; Excel (data)</button><button class="btn p" id="adPr">Print / PDF</button></div>'
       + '<h2 class="pt" style="margin-bottom:2px">Daily Target &middot; ' + wkLabel(ws) + ' &middot; ' + fmtD(ws) + ' to ' + fmtD(we) + ' ' + we.getFullYear() + '</h2><div class="hint">' + (op ? 'Operation ' + esc(op) : 'All operations') + ' &middot; Target = unpaid sales that have completed 60 days on the day &middot; Iceman IMS</div>'
       + (W.err ? '<div class="hint down">Some target figures could not be loaded. Open the report again.</div>' : '')
       + '<style>@media print{#page table.dtg{font-size:6.6pt!important;table-layout:auto}#page table.dtg th,#page table.dtg td{padding:3px 2px!important;font-size:6.7pt!important}#page table.dtg div{font-size:5.6pt!important}#page table.dtg td,#page table.dtg th{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style><div class="wrap"><table class="dtg" data-print-land style="min-width:1250px"><thead><tr><th rowspan="2">Operation</th><th rowspan="2" class="n">Weekly Target<div style="font-weight:400;font-size:11px">60 days by ' + fmtD(days[4]) + '</div></th>' + days.map((d, i) => '<th colspan="2" style="text-align:center;' + bl + now(dk[i]) + '">' + DOW[i] + ' ' + d.getDate() + '</th>').join('')
@@ -777,6 +780,47 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     $('adPrev').onclick = () => { R.wws = addD(ws, -7); arOpd(); }; $('adNext').onclick = () => { R.wws = addD(ws, 7); arOpd(); }; $('adNow').onclick = () => { R.wws = monday(new Date()); arOpd(); };
     $('adPr').onclick = () => window.print();
     $('adXl').onclick = () => { try { if (W.wait) throw new Error('the figures are still loading'); arOpdXlsx(X); } catch (e) { alert('Excel not made: ' + e.message); } };
+    $('adXd').onclick = () => { try { if (W.wait) throw new Error('the figures are still loading'); arOpdUiXlsx(X); } catch (e) { alert('Excel not made: ' + e.message); } };
+  }
+  // v11.8 (2026-12-22, Oshan): Daily Target "Excel (with design)" = the table as on the screen: day headings over Target / Actual (today gold), the difference % small
+  // under each Actual (green up / red down), zebra rows, Excess / (Short) red when short; every operation = a value row + a % row. Totals, differences and % are formulas.
+  function arOpdUiXlsx(X) {
+    const {ws, days, rows, tk} = X, we = days[6], col = xlCol, dk = days.map(ymd), D = i => 2 + i * 2, cG = 1, cT = 16, cX = 17, cP = 18, L = col(cP);
+    const EXT = {fmts: [[166, '#,##0;[Red](#,##0);0'], [167, '[Color10]+0.0%;[Red]-0.0%;0.0%'], [168, '0%']],
+      fonts: ['<font><b/><sz val="8"/><name val="Calibri"/></font>', '<font><sz val="10"/><color rgb="FF8A94A6"/><name val="Calibri"/></font>'],
+      fills: ['<fill><patternFill patternType="solid"><fgColor rgb="FFC98A00"/><bgColor indexed="64"/></patternFill></fill>'],
+      xs: [[0, 1, 0, 1, 'left', 1, 'top'], [0, 1, 3, 1, 'left', 1, 'top'], [166, 0, 0, 1, 'right', 0, 'top'], [166, 0, 3, 1, 'right', 0, 'top'], [166, 1, 0, 1, 'right', 0, 'top'], [166, 1, 3, 1, 'right', 0, 'top'],
+        [167, 6, 0, 1, 'right', 0, 'top'], [167, 6, 3, 1, 'right', 0, 'top'], [0, 3, 6, 1, 'center', 1], [0, 7, 0, 1, 'right', 0, 'top'], [0, 7, 3, 1, 'right', 0, 'top'],
+        [0, 1, 5, 1, 'left', 0, 'top'], [166, 1, 5, 1, 'right', 0, 'top'], [167, 6, 5, 1, 'right', 0, 'top'], [168, 0, 0, 1, 'right', 0, 'top'], [168, 0, 3, 1, 'right', 0, 'top'], [168, 1, 5, 1, 'right', 0, 'top']]};
+    const S = {op: [23, 24], num: [25, 26], bold: [27, 28], pc: [29, 30], gold: 31, dash: [32, 33], tT: 34, tN: 35, tP: 36, pp: [37, 38], tPP: 39};
+    const fut = j => dk[j] > tk, hs = j => dk[j] === tk ? S.gold : 3, dp = (t, a) => 'IF(OR(N(' + t + ')=0,NOT(ISNUMBER(' + a + '))),"",(' + a + '-' + t + ')/' + t + ')';
+    const h1 = [{t: 'Operation', s: 3}, {t: 'Weekly Target', s: 3}], h2 = [{s: 3}, {t: '60 days by ' + DOW[4] + ' ' + fmtD(days[4]), s: 3}], merges = ['A1:' + L + '1', 'A2:' + L + '2', 'A4:A5'];
+    days.forEach((d, i) => { h1.push({t: DOW[i] + ' ' + d.getDate(), s: hs(i)}, {s: hs(i)}); h2.push({t: 'Target', s: hs(i)}, {t: 'Actual', s: hs(i)}); merges.push(col(D(i)) + '4:' + col(D(i) + 1) + '4'); });
+    ['Total actual collection', 'Excess / (Short)', '%'].forEach((t, i) => { h1.push({t, s: 3}); h2.push({s: 3}); merges.push(col(cT + i) + '4:' + col(cT + i) + '5'); });
+    h1.ht = 20; h2.ht = 28;
+    const grid = [[{t: 'Daily Target · ' + wkLabel(ws) + ' · ' + fmtD(ws) + ' to ' + fmtD(we) + ' ' + we.getFullYear(), s: 1}],
+      [{t: (op ? 'Operation ' + op : 'All operations') + ' · Target = unpaid sales that have completed 60 days on the day · downloaded ' + new Date().toLocaleString('en-GB') + ' from Iceman IMS', s: 2}], [], h1, h2];
+    const vm = (c, n) => merges.push(col(c) + n + ':' + col(c) + (n + 1)), first = grid.length + 1, vr = rows.map((_, i) => first + i * 2);
+    const line = (n, z, st, wk, dt, da, act, tot) => {   // value row n and % row n + 1 of one operation (or the Total)
+      const T = st ? S.tT : S.op[z], N = st ? S.tN : S.num[z], B = st ? S.tN : S.bold[z], P = st ? S.tP : S.pc[z], DS = st ? S.tN : S.dash[z], a = [], b = [];
+      a.push({t: st ? 'Total' : act, s: T}); b.push({s: T}); vm(0, n);
+      a.push(wk); b.push({s: B}); vm(cG, n);
+      days.forEach((d, j) => { const tc = col(D(j)) + n, ac = col(D(j) + 1) + n;
+        if (fut(j)) { a.push({s: N}, {s: N}); b.push({s: N}, {s: N}); vm(D(j), n); vm(D(j) + 1, n); return; }
+        a.push(dt(j)); b.push({s: N}); vm(D(j), n);
+        a.push(da(j)); b.push({f: dp(tc, ac), s: P}); });
+      a.push(tot); b.push({s: B}); vm(cT, n);
+      a.push({f: 'IF(N(' + col(cG) + n + ')=0,"",' + col(cT) + n + '-' + col(cG) + n + ')', s: B}); b.push({s: B}); vm(cX, n);
+      a.push({f: 'IF(N(' + col(cG) + n + ')=0,"",' + col(cT) + n + '/' + col(cG) + n + ')', s: st ? S.tPP : S.pp[z]}); b.push({s: st ? S.tPP : S.pp[z]}); vm(cP, n);
+      b.ht = 13; grid.push(a, b); };
+    rows.forEach((r, i) => { const n = grid.length + 1, z = i % 2, B = S.bold[z], DS = S.dash[z];
+      line(n, z, false, r.w ? {v: r.w.v, s: B} : {t: '-', s: DS}, j => r.dt[j] == null ? {t: '-', s: DS} : {v: r.dt[j], s: S.num[z]}, j => r.da[j] == null ? {t: '-', s: DS} : {v: r.da[j], s: B}, r.n,
+        r.gl.length ? {f: 'SUM(' + days.map((d, j) => col(D(j) + 1) + n).join(',') + ')', s: B} : {t: '-', s: DS}); });
+    const sm = c => ({f: 'IF(COUNT(' + vr.map(x => col(c) + x).join(',') + ')=0,"",SUM(' + vr.map(x => col(c) + x).join(',') + '))', s: S.tN});
+    line(grid.length + 1, 0, true, sm(cG), j => sm(D(j)), j => sm(D(j) + 1), '', sm(cT));
+    grid.push([]);
+    dNote(X).concat('Totals, differences and % are formulas. The data version of this report is "Excel (data)".').forEach(t => { const r = grid.length + 1; grid.push([{t, s: 22}]); grid[r - 1].ht = 18; merges.push('A' + r + ':' + L + r); });
+    return ccXlsx('Daily Target ' + ymd(ws) + ' to ' + ymd(we) + ' (design).xlsx', 'Daily Target', grid, merges, [16, 18].concat(...days.map((d, j) => fut(j) ? [9, 9] : [13, 13]), [15, 16, 7]), 5, EXT);
   }
   function arOpdXlsx(X) {   // A operation, B Weekly Target, then per day Target / Actual / Difference %, then the week
     const {ws, days, rows, tk} = X, we = days[6], col = xlCol, D = i => 2 + i * 3, cT = 23, cG = 1, cX = 24, cP = 25, L = col(cP), dp = (t, a) => 'IF(OR(N(' + t + ')=0,' + a + '=""),"",(' + a + '-' + t + ')/' + t + ')';
