@@ -892,7 +892,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   }
   function dcData() {
     const R = C.ar, today = new Date(); today.setHours(0, 0, 0, 0);
-    const S = dcSeg(R.dcd ? pd(R.dcd) : today), mk = ymd(S.m), tk = ymd(today), days = []; for (let d = S.a; d <= S.b; d = addD(d, 1)) days.push(d);
+    const S = R.dcr ? {a: pd(R.dcr[0]), b: pd(R.dcr[1]), m: new Date(pd(R.dcr[0]).getFullYear(), pd(R.dcr[0]).getMonth(), 1)} : dcSeg(R.dcd ? pd(R.dcd) : today), mk = ymd(S.m), tk = ymd(today), days = []; for (let d = S.a; d <= S.b; d = addD(d, 1)) days.push(d);
     dcLoad(mk); const W = C.dcm[mk] || {err: true, lines: [], days: 26}, vat = R.dcv !== 'net', val = x => x.net == null ? null : Number(x.net) + (vat ? Number(x.tax) : 0);
     const G = opGroups(accLanes(), null).concat(OPW.filter(([n, cs]) => n !== 'GT - Madawala' && cs.some(c => canC(c, 'view')) && (!op || cs.includes(op)) && !accLanes().some(l => cs.includes(l.operation))).map(([n, cs]) => ({n, cs, gl: []})));
     const act = gl => days.map(d => { const k = ymd(d); return k <= tk && gl.some(l => amt(l, k) != null) ? sumA(gl.map(l => amt(l, k) || 0)) : null; });
@@ -903,12 +903,18 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
       ls.forEach(l => { const gl = g.gl.filter(x => x.operation === LINE_LANE[l.line]); items.push({k: 'line', label: l.line, m: val(l), da: act(gl), hasA: gl.length > 0}); });
       items.push({k: 'tot', n: ls.length, label: g.n + ' TOTAL', m: M, da, hasA: g.gl.length > 0});
     });
-    return {S, mk, tk, days, W, vat, items, wd: Number(W.days) || 26, src: W.src ? dcMon(pd(W.src)) : '', mName: dcMon(S.m)};
+    // v12.3: the two rows under the GRAND Total: Weekly Collection = Daily Collection x the Monday to Saturday days shown, Monthly Collection = the whole month (collected from the 1st up to the last day shown)
+    const ex = [], ml = G.flatMap(g => g.gl), upTo = ymd(S.b) < tk ? S.b : today; let mc = null, wc = null, last = null;
+    for (let d = S.m; d <= upTo; d = addD(d, 1)) { const k = ymd(d), v = ml.filter(l => amt(l, k) != null).map(l => amt(l, k)); if (!v.length) continue; mc = (mc || 0) + sumA(v); if (d >= S.a) wc = (wc || 0) + sumA(v); last = d;
+      G.forEach(g => { const M = sumA(W.lines.filter(l => l.op_group === g.n).map(l => val(l) || 0)), x = sumA(g.gl.map(l => amt(l, k) || 0)); if (M > 0 && x > M) ex.push(g.n + ' ' + dcDay(d) + ': ' + money0(x)); }); }
+    const wkd = Math.min(days.filter(d => d.getDay() !== 0).length, Number(W.days) || 26), miss = items.filter(i => i.k !== 'line' && i.m == null).map(i => i.label.replace(' TOTAL', ''));   // miss = operations whose sales are not loaded: no Short / Over then
+    return {S, mk, tk, days, W, vat, items, mc, wc, last, ex, wkd, miss, own: !!R.dcr && days.length > 7, wd: Number(W.days) || 26, src: W.src ? dcMon(pd(W.src)) : '', mName: dcMon(S.m)};
   }
   const dcNote = X => ['Monthly Collection of ' + X.mName + ' = the sales of ' + (X.src || 'two months before') + ' (C40 Sales By Customer Details, credit notes taken off, ' + (X.vat ? 'with VAT' : 'without VAT') + '). MT is split into MMT / HORECA by customer. YARA, Crysbro and MCC are not included.',
     'Daily Collection = Monthly Collection / ' + X.wd + ' working days.',
     'Days = the amounts entered in Daily Collection for the operation\'s bank accounts (- = not entered). They are entered per bank account, so they are on the TOTAL row only, except AMB JAFFNA (own account, Jaffna NDB). % = (collected - Daily Collection) / Daily Collection.',
-    'GRAND Total: under each day, the difference in Rs (collected - Daily Collection of all operations) and the %. Until every operation has entered a day, that day shows short.'];
+    'GRAND Total: under each day, the difference in Rs (collected - Daily Collection of all operations) and the %. Until every operation has entered a day, that day shows short.',
+    'Weekly Collection = Daily Collection x ' + X.wkd + ' (the Monday to Saturday days shown). Monthly Collection = the whole month, collected from the 1st up to the last day entered. Short = still to collect, Over = collected more than that.'];
   function arDc() {
     const R = C.ar, X = dcData(), {S, days, W, items, wd, tk} = X, main = items.filter(i => i.k !== 'line'), sum = f => main.some(i => f(i) != null) ? sumA(main.map(i => f(i) || 0)) : null;
     const wait = '<span class="hint">' + (W.wait ? '...' : '-') + '</span>', bl = 'border-left:2px solid #b9c1d6;', now = d => ymd(d) === tk ? 'background:#c98a00;color:#fff;' : '';
@@ -917,22 +923,36 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     const dc = (a, t, d, hasA, g) => '<td class="n" style="' + bl + '">' + (ymd(d) > tk || !hasA ? '' : a == null ? '<span class="hint">-</span>' : '<b>' + money0(a) + '</b>' + (g ? rs(a, t) : '') + df(a, t)) + '</td>';
     const row = i => { const ln = i.k === 'line', b = v => v == null ? wait : ln ? money0(v) : '<b>' + money0(v) + '</b>', t = i.m == null ? null : i.m / wd;
       return '<tr class="' + (ln ? 'dl' : i.k === 'tot' ? 'dsub' : 'done') + '"><td>' + (ln ? esc(i.label) : '<b>' + esc(i.label) + '</b>') + '</td><td class="n">' + b(i.m) + '</td><td class="n">' + b(t) + '</td>' + days.map((d, j) => dc(i.da[j], t, d, i.hasA)).join('') + '</tr>'; };
+    const balRow = (label, small, T, c) => { const v = (c || 0) - T, ok = v >= 0; return '<tr class="bal"><td><b>' + label + '</b><div class="hint" style="font-size:11px">' + small + '</div></td><td class="n"><b>' + money0(T) + '</b></td><td colspan="' + (days.length + 1) + '"><div class="balc"><span>Collected' + (c != null && X.last ? ' up to ' + dcDay(X.last) : '') + ' <b>' + money0(c || 0) + '</b></span>'
+      + '<span class="' + (ok ? 'up' : 'down') + '"><b>' + (ok ? 'Over' : 'Short') + ' Rs ' + money0(Math.abs(v)) + '</b>' + (T ? ' (' + (v / T * 100).toFixed(1) + '%)' : '') + '</span></div></td></tr>'; };
     const GM = sum(i => i.m), GT = GM == null ? null : GM / wd, adm = me && me.role === 'admin', per = dcDay(S.a) + ' to ' + dcDay(S.b);
     $('arBody').innerHTML = '<div class="wknav noprint"><button class="btn" id="dcPrev">&lsaquo; Previous</button><b>' + per + '</b><button class="btn" id="dcNext">Next &rsaquo;</button><button class="btn" id="dcNow">This week</button>'
+      + '<label>From <input id="dcFrom" type="date" value="' + ymd(S.a) + '"></label><label>To <input id="dcTo" type="date" value="' + ymd(S.b) + '"></label>'
       + '<select id="dcVat" title="Sales value"><option value="vat"' + (X.vat ? ' selected' : '') + '>Sales with VAT</option><option value="net"' + (X.vat ? '' : ' selected') + '>Sales without VAT</option></select>'
       + '<label>Working days <input id="dcWd" type="number" min="1" max="31" style="width:60px" value="' + wd + '"' + (adm && !W.wait && !W.err ? '' : ' disabled') + '></label>'
       + '<button class="btn" id="dcXl">&#11015; Excel</button><button class="btn p" id="dcPr">Print / PDF</button></div>'
       + '<h2 class="pt" style="margin-bottom:2px">Daily Collection &middot; ' + esc(X.mName) + ' &middot; ' + per + '</h2><div class="hint">' + (op ? 'Operation ' + esc(op) : 'All operations') + ' &middot; Monthly Collection = ' + esc(X.src || '...') + ' sales ' + (X.vat ? 'with' : 'without') + ' VAT &middot; ' + wd + ' working days &middot; Iceman IMS</div>'
+      + (R.dcMsg ? '<div class="hint down">' + esc(R.dcMsg) + '</div>' : '')
       + (W.err ? '<div class="hint down">The sales figures could not be loaded. Open the report again.</div>' : '')
       + (!W.wait && !W.err && GM == null ? '<div class="hint down">The sales of ' + esc(X.src) + ' are not loaded yet.</div>' : '')
       + (W.unplaced ? '<div class="hint">Not included: Rs ' + money0(Number(W.unplaced)) + ' (with VAT) of sales lines with no operation in C40 (no Ref No).</div>' : '')
-      + '<style>table.dcg tbody td:first-child{white-space:nowrap}table.dcg tbody td{vertical-align:top}table.dcg tr.dl td{background:#fff;color:#33415c}table.dcg tr.dl td:first-child{padding-left:22px}table.dcg tr.dsub td{background:#fff3d6;border-bottom:2px solid #b9c1d6}table.dcg tr.done td{background:#f4f7ff;border-bottom:2px solid #b9c1d6}'
+      + '<style>table.dcg tbody td:first-child{white-space:nowrap}table.dcg tbody td{vertical-align:top}table.dcg tr.dl td{background:#fff;color:#33415c}table.dcg tr.dl td:first-child{padding-left:22px}table.dcg tr.dsub td{background:#fff3d6;border-bottom:2px solid #b9c1d6}table.dcg tr.done td{background:#f4f7ff;border-bottom:2px solid #b9c1d6}table.dcg tr.bal td{background:#e6ecfb;border-top:2px solid #b9c1d6}.balc{display:flex;flex-wrap:wrap;gap:2px 34px;font-size:14px}@media print{#page table.dcg .balc,#page table.dcg .balc *{font-size:8.5pt!important}}'
       + '@media print{#page table.dcg th,#page table.dcg td{padding:2px 4px!important;font-size:8.5pt!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}#page table.dcg td div{font-size:7pt!important}}</style>'
-      + '<div class="wrap"><table class="dcg" data-print-land style="min-width:900px"><thead><tr><th>Operation</th><th class="n">Monthly Collection<div style="font-weight:400;font-size:11px">' + esc(X.src) + ' sales</div></th><th class="n">Daily Collection<div style="font-weight:400;font-size:11px">/ ' + wd + ' days</div></th>'
+      + '<div class="wrap"><table class="dcg" data-print-land style="min-width:' + (900 + Math.max(0, days.length - 7) * 105) + 'px"><thead><tr><th>Operation</th><th class="n">Monthly Collection<div style="font-weight:400;font-size:11px">' + esc(X.src) + ' sales</div></th><th class="n">Daily Collection<div style="font-weight:400;font-size:11px">/ ' + wd + ' days</div></th>'
       + days.map(d => '<th class="n" style="' + bl + now(d) + '">' + dcDay(d) + '<div style="font-weight:400;font-size:11px">' + d.toLocaleDateString('en-GB', {weekday: 'short'}) + '</div></th>').join('') + '</tr></thead><tbody>' + items.map(row).join('')
-      + '<tr class="tot"><td>GRAND Total</td><td class="n">' + (GM == null ? wait : money0(GM)) + '</td><td class="n">' + (GT == null ? wait : money0(GT)) + '</td>' + days.map((d, j) => dc(sum(i => i.da[j]), GT, d, true, true)).join('') + '</tr></tbody></table></div>'
+      + '<tr class="tot"><td>GRAND Total</td><td class="n">' + (GM == null ? wait : money0(GM)) + '</td><td class="n">' + (GT == null ? wait : money0(GT)) + '</td>' + days.map((d, j) => dc(sum(i => i.da[j]), X.miss.length ? null : GT, d, true, true)).join('') + '</tr>'
+      + (GM == null || X.miss.length ? '' : balRow(X.own ? 'Collection for the dates' : 'Weekly Collection', X.wkd + ' working days', GT * X.wkd, X.wc) + balRow('Monthly Collection', esc(X.mName), GM, X.mc)) + '</tbody></table></div>'
+      + (GM != null && X.miss.length ? '<div class="down" style="margin:6px 0">The sales of ' + esc(X.src) + ' are not loaded for: ' + esc(X.miss.join(', ')) + '. So the GRAND Total difference and the Short / Over rows are not shown.</div>' : '')
+      + (X.ex.length ? '<div class="down" style="font-weight:600;margin:6px 0">Check this entry: ' + esc(X.ex.join('; ')) + '. One day is more than the operation\'s whole Monthly Collection, so the totals and the Short / Over rows may be wrong.</div>' : '')
       + dcNote(X).map(t => '<div class="hint">' + esc(t) + '</div>').join('');
-    $('dcPrev').onclick = () => { R.dcd = ymd(addD(S.a, -1)); arDc(); }; $('dcNext').onclick = () => { R.dcd = ymd(addD(S.b, 1)); arDc(); }; $('dcNow').onclick = () => { R.dcd = null; arDc(); };
+    const wk = d => { R.dcd = d; R.dcr = null; R.dcMsg = ''; arDc(); };
+    $('dcPrev').onclick = () => wk(ymd(addD(S.a, -1))); $('dcNext').onclick = () => wk(ymd(addD(S.b, 1))); $('dcNow').onclick = () => wk(null);
+    // v12.3: own dates (Oshan). One month at a time, because every month has its own sales month and working days
+    const rng = isTo => { const f = $('dcFrom').value, u = $('dcTo').value; if (!f || !u || f < '2020' || u < '2020') return;
+      let x = pd(f), y = pd(u); R.dcMsg = ''; if (y < x) { if (isTo) x = y; else y = addD(x, 6); } else if (!isTo && ymd(x).slice(0, 7) !== ymd(y).slice(0, 7)) y = addD(x, 6);
+      const e = new Date(x.getFullYear(), x.getMonth() + 1, 0); if (y > e) { y = e; if (isTo) R.dcMsg = 'The dates stop at ' + dcDay(e) + ': the next month has its own Monthly Collection, so choose it separately.'; }
+      R.dcr = [ymd(x), ymd(y)]; arDc(); };
+    $('dcFrom').onchange = () => rng(false); $('dcTo').onchange = () => rng(true);
     $('dcVat').onchange = e => { R.dcv = e.target.value; arDc(); };
     $('dcWd').onchange = e => { const v = parseInt(e.target.value, 10); if (!(v >= 1 && v <= 31)) { e.target.value = wd; return; }
       api('/rest/v1/rpc/cc_set_month_days', {method: 'POST', body: {p_month: X.mk, p_days: v}}).then(() => { delete C.dcm[X.mk]; arDc(); }, x => { alert('Not saved: ' + x.message); arDc(); }); };
@@ -941,11 +961,11 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   }
   function arDcXlsx(X) {   // the table as on the screen; the working days are one cell (B3), Daily Collection, totals and % are formulas
     const {S, days, items, wd, tk} = X, col = xlCol, nc = 3 + days.length, L = col(nc - 1), per = dcDay(S.a) + ' to ' + dcDay(S.b), merges = ['A1:' + L + '1', 'A2:' + L + '2'];
-    const EXT = {fmts: [[166, '#,##0;[Red](#,##0);0'], [167, '[Color10]+0.0%;[Red]-0.0%;0.0%'], [168, '+0.0%;-0.0%;0.0%'], [169, '+#,##0;-#,##0;0']], fonts: ['<font><b/><sz val="8"/><name val="Calibri"/></font>', '<font><b/><sz val="8"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>'],
+    const EXT = {fmts: [[166, '#,##0;[Red](#,##0);0'], [167, '[Color10]+0.0%;[Red]-0.0%;0.0%'], [168, '+0.0%;-0.0%;0.0%'], [169, '+#,##0;-#,##0;0'], [170, '[Color10]#,##0;[Red]-#,##0;0']], fonts: ['<font><b/><sz val="8"/><name val="Calibri"/></font>', '<font><b/><sz val="8"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>'],
       fills: ['<fill><patternFill patternType="solid"><fgColor rgb="FFC98A00"/><bgColor indexed="64"/></patternFill></fill>', '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF3D6"/><bgColor indexed="64"/></patternFill></fill>'],
       // 23-25 line name / number / blank, 26-28 single row (blue) name / number / %, 29-31 TOTAL (amber), 32-34 GRAND Total (navy), 35 gold heading, 36 working days, 37 GRAND Total difference in Rs
       xs: [[0, 0, 0, 1, 'left'], [166, 0, 0, 1, 'right'], [167, 6, 0, 1, 'right'], [0, 1, 3, 1, 'left', 0, 'top'], [166, 1, 3, 1, 'right', 0, 'top'], [167, 6, 3, 1, 'right', 0, 'top'], [0, 1, 7, 1, 'left', 0, 'top'], [166, 1, 7, 1, 'right', 0, 'top'], [167, 6, 7, 1, 'right', 0, 'top'],
-        [0, 3, 2, 1, 'left', 0, 'top'], [166, 3, 2, 1, 'right', 0, 'top'], [168, 7, 2, 1, 'right', 0, 'top'], [0, 3, 6, 1, 'center', 1], [0, 1, 4, 1, 'center'], [169, 7, 2, 1, 'right', 0, 'top']]};
+        [0, 3, 2, 1, 'left', 0, 'top'], [166, 3, 2, 1, 'right', 0, 'top'], [168, 7, 2, 1, 'right', 0, 'top'], [0, 3, 6, 1, 'center', 1], [0, 1, 4, 1, 'center'], [169, 7, 2, 1, 'right', 0, 'top'], [0, 1, 5, 1, 'left'], [166, 1, 5, 1, 'right'], [170, 1, 5, 1, 'right'], [167, 1, 5, 1, 'right']]};   // 38-41 weekly / monthly row
     const ST = {line: [23, 24, 25], one: [26, 27, 28], tot: [29, 30, 31], grand: [32, 33, 34]};
     const grid = [[{t: 'Daily Collection · ' + X.mName + ' · ' + per, s: 1}], [{t: (op ? 'Operation ' + op : 'All operations') + ' · Monthly Collection = ' + X.src + ' sales ' + (X.vat ? 'with' : 'without') + ' VAT · downloaded ' + new Date().toLocaleString('en-GB') + ' from Iceman IMS', s: 2}],
       [{t: 'Working days of the month', s: 16}, {v: wd, s: 36}], [{t: 'Operation', s: 3}, {t: 'Monthly Collection (' + X.src + ' sales)', s: 3}, {t: 'Daily Collection', s: 3}].concat(days.map(d => ({t: dcDay(d), s: ymd(d) === tk ? 35 : 3})))];
@@ -958,9 +978,13 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
       const rows = []; if (i.k === 'line') { const n = put('line', i.label, i.m == null ? null : {v: i.m, s: N}, da, i.hasA); (l0 = l0 || []).push(n); return; }
       mainR.push(put(i.k, i.label, i.m == null ? null : i.k === 'tot' ? {f: l0.map(n => 'B' + n).join('+'), s: N} : {v: i.m, s: N}, da, true)); l0 = null; });
     const N = ST.grand[1], sm = c => ({f: 'SUM(' + mainR.map(n => c + n).join(',') + ')', s: N}), any = j => items.some(i => i.k !== 'line' && i.da[j] != null);
-    put('grand', 'GRAND Total', items.some(i => i.m != null) ? sm('B') : null, j => any(j) ? sm(col(3 + j)) : null, true);
+    const gr = put('grand', 'GRAND Total', items.some(i => i.m != null) ? sm('B') : null, j => any(j) ? sm(col(3 + j)) : null, true);
+    if (!X.miss.length && items.some(i => i.m != null)) { const e0 = Math.round(((X.mc || 0) - (X.wc || 0)) * 100) / 100, rg = 'SUM(D' + gr + ':' + L + gr + ')';
+      [[(X.own ? 'Collection for the dates (' : 'Weekly Collection (') + X.wkd + ' working days)', 'C' + gr + '*' + X.wkd, rg], ['Monthly Collection (' + X.mName + ')', 'B' + gr, e0 + '+' + rg]].forEach(([t, T, c]) => { const n = grid.length + 1;
+        grid.push([{t, s: 38}, {f: T, s: 39}, {t: 'Collected' + (X.last ? ' up to ' + dcDay(X.last) : ''), s: 38}, {f: c, s: 39}, {f: 'IF(D' + n + '<B' + n + ',"Short","Over")', s: 38}, {f: 'D' + n + '-B' + n, s: 40}, {f: 'IF(B' + n + '=0,"",F' + n + '/B' + n + ')', s: 41}]); grid[n - 1].ht = 20; }); }
+    if (X.ex.length) grid.push([{t: 'Check this entry: ' + X.ex.join('; ') + '. One day is more than the operation\'s whole Monthly Collection, so the totals may be wrong.', s: 16}]);
     grid.push([]); dcNote(X).concat('Change the working days in B3 and the daily figures follow.').forEach(t => { const r = grid.length + 1; grid.push([{t, s: 22}]); grid[r - 1].ht = 28; merges.push('A' + r + ':' + L + r); });
-    return ccXlsx('Daily Collection ' + ymd(S.a) + ' to ' + ymd(S.b) + '.xlsx', 'Daily Collection', grid, merges, [26, 20, 17].concat(days.map(() => 14)), 4, EXT);
+    return ccXlsx('Daily Collection ' + ymd(S.a) + ' to ' + ymd(S.b) + '.xlsx', 'Daily Collection', grid, merges, [36, 20, 24].concat(days.map(() => 14)), 4, EXT);
   }
   // ---- report 2 ----
   function arAcc() {
