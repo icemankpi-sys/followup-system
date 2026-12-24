@@ -907,12 +907,14 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   }
   const dcNote = X => ['Monthly Collection of ' + X.mName + ' = the sales of ' + (X.src || 'two months before') + ' (C40 Sales By Customer Details, credit notes taken off, ' + (X.vat ? 'with VAT' : 'without VAT') + '). MT is split into MMT / HORECA by customer. YARA, Crysbro and MCC are not included.',
     'Daily Collection = Monthly Collection / ' + X.wd + ' working days.',
-    'Days = the amounts entered in Daily Collection for the operation\'s bank accounts (- = not entered). They are entered per bank account, so they are on the TOTAL row only, except AMB JAFFNA (own account, Jaffna NDB). % = (collected - Daily Collection) / Daily Collection.'];
+    'Days = the amounts entered in Daily Collection for the operation\'s bank accounts (- = not entered). They are entered per bank account, so they are on the TOTAL row only, except AMB JAFFNA (own account, Jaffna NDB). % = (collected - Daily Collection) / Daily Collection.',
+    'GRAND Total: under each day, the difference in Rs (collected - Daily Collection of all operations) and the %. Until every operation has entered a day, that day shows short.'];
   function arDc() {
     const R = C.ar, X = dcData(), {S, days, W, items, wd, tk} = X, main = items.filter(i => i.k !== 'line'), sum = f => main.some(i => f(i) != null) ? sumA(main.map(i => f(i) || 0)) : null;
     const wait = '<span class="hint">' + (W.wait ? '...' : '-') + '</span>', bl = 'border-left:2px solid #b9c1d6;', now = d => ymd(d) === tk ? 'background:#c98a00;color:#fff;' : '';
     const df = (a, t) => a == null || !t ? '' : '<div class="' + (a >= t ? 'up' : 'down') + '" style="font-size:11px;font-weight:600">' + ((a - t) / t * 100).toFixed(1) + '%</div>';
-    const dc = (a, t, d, hasA) => '<td class="n" style="' + bl + '">' + (ymd(d) > tk || !hasA ? '' : a == null ? '<span class="hint">-</span>' : '<b>' + money0(a) + '</b>' + df(a, t)) + '</td>';
+    const rs = (a, t) => a == null || !t ? '' : '<div class="' + (a >= t ? 'up' : 'down') + '" style="font-size:12px;font-weight:600">' + (Math.round(a - t) > 0 ? '+' : '') + money0(a - t) + '</div>';   // GRAND Total only: the difference in Rs
+    const dc = (a, t, d, hasA, g) => '<td class="n" style="' + bl + '">' + (ymd(d) > tk || !hasA ? '' : a == null ? '<span class="hint">-</span>' : '<b>' + money0(a) + '</b>' + (g ? rs(a, t) : '') + df(a, t)) + '</td>';
     const row = i => { const ln = i.k === 'line', b = v => v == null ? wait : ln ? money0(v) : '<b>' + money0(v) + '</b>', t = i.m == null ? null : i.m / wd;
       return '<tr class="' + (ln ? 'dl' : i.k === 'tot' ? 'dsub' : 'done') + '"><td>' + (ln ? esc(i.label) : '<b>' + esc(i.label) + '</b>') + '</td><td class="n">' + b(i.m) + '</td><td class="n">' + b(t) + '</td>' + days.map((d, j) => dc(i.da[j], t, d, i.hasA)).join('') + '</tr>'; };
     const GM = sum(i => i.m), GT = GM == null ? null : GM / wd, adm = me && me.role === 'admin', per = dcDay(S.a) + ' to ' + dcDay(S.b);
@@ -928,7 +930,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
       + '@media print{#page table.dcg th,#page table.dcg td{padding:2px 4px!important;font-size:8.5pt!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}#page table.dcg td div{font-size:7pt!important}}</style>'
       + '<div class="wrap"><table class="dcg" data-print-land style="min-width:900px"><thead><tr><th>Operation</th><th class="n">Monthly Collection<div style="font-weight:400;font-size:11px">' + esc(X.src) + ' sales</div></th><th class="n">Daily Collection<div style="font-weight:400;font-size:11px">/ ' + wd + ' days</div></th>'
       + days.map(d => '<th class="n" style="' + bl + now(d) + '">' + dcDay(d) + '<div style="font-weight:400;font-size:11px">' + d.toLocaleDateString('en-GB', {weekday: 'short'}) + '</div></th>').join('') + '</tr></thead><tbody>' + items.map(row).join('')
-      + '<tr class="tot"><td>GRAND Total</td><td class="n">' + (GM == null ? wait : money0(GM)) + '</td><td class="n">' + (GT == null ? wait : money0(GT)) + '</td>' + days.map((d, j) => dc(sum(i => i.da[j]), GT, d, true)).join('') + '</tr></tbody></table></div>'
+      + '<tr class="tot"><td>GRAND Total</td><td class="n">' + (GM == null ? wait : money0(GM)) + '</td><td class="n">' + (GT == null ? wait : money0(GT)) + '</td>' + days.map((d, j) => dc(sum(i => i.da[j]), GT, d, true, true)).join('') + '</tr></tbody></table></div>'
       + dcNote(X).map(t => '<div class="hint">' + esc(t) + '</div>').join('');
     $('dcPrev').onclick = () => { R.dcd = ymd(addD(S.a, -1)); arDc(); }; $('dcNext').onclick = () => { R.dcd = ymd(addD(S.b, 1)); arDc(); }; $('dcNow').onclick = () => { R.dcd = null; arDc(); };
     $('dcVat').onchange = e => { R.dcv = e.target.value; arDc(); };
@@ -939,18 +941,18 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   }
   function arDcXlsx(X) {   // the table as on the screen; the working days are one cell (B3), Daily Collection, totals and % are formulas
     const {S, days, items, wd, tk} = X, col = xlCol, nc = 3 + days.length, L = col(nc - 1), per = dcDay(S.a) + ' to ' + dcDay(S.b), merges = ['A1:' + L + '1', 'A2:' + L + '2'];
-    const EXT = {fmts: [[166, '#,##0;[Red](#,##0);0'], [167, '[Color10]+0.0%;[Red]-0.0%;0.0%'], [168, '+0.0%;-0.0%;0.0%']], fonts: ['<font><b/><sz val="8"/><name val="Calibri"/></font>', '<font><b/><sz val="8"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>'],
+    const EXT = {fmts: [[166, '#,##0;[Red](#,##0);0'], [167, '[Color10]+0.0%;[Red]-0.0%;0.0%'], [168, '+0.0%;-0.0%;0.0%'], [169, '+#,##0;-#,##0;0']], fonts: ['<font><b/><sz val="8"/><name val="Calibri"/></font>', '<font><b/><sz val="8"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>'],
       fills: ['<fill><patternFill patternType="solid"><fgColor rgb="FFC98A00"/><bgColor indexed="64"/></patternFill></fill>', '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF3D6"/><bgColor indexed="64"/></patternFill></fill>'],
-      // 23-25 line name / number / blank, 26-28 single row (blue) name / number / %, 29-31 TOTAL (amber), 32-34 GRAND Total (navy), 35 gold heading, 36 working days
+      // 23-25 line name / number / blank, 26-28 single row (blue) name / number / %, 29-31 TOTAL (amber), 32-34 GRAND Total (navy), 35 gold heading, 36 working days, 37 GRAND Total difference in Rs
       xs: [[0, 0, 0, 1, 'left'], [166, 0, 0, 1, 'right'], [167, 6, 0, 1, 'right'], [0, 1, 3, 1, 'left', 0, 'top'], [166, 1, 3, 1, 'right', 0, 'top'], [167, 6, 3, 1, 'right', 0, 'top'], [0, 1, 7, 1, 'left', 0, 'top'], [166, 1, 7, 1, 'right', 0, 'top'], [167, 6, 7, 1, 'right', 0, 'top'],
-        [0, 3, 2, 1, 'left', 0, 'top'], [166, 3, 2, 1, 'right', 0, 'top'], [168, 7, 2, 1, 'right', 0, 'top'], [0, 3, 6, 1, 'center', 1], [0, 1, 4, 1, 'center']]};
+        [0, 3, 2, 1, 'left', 0, 'top'], [166, 3, 2, 1, 'right', 0, 'top'], [168, 7, 2, 1, 'right', 0, 'top'], [0, 3, 6, 1, 'center', 1], [0, 1, 4, 1, 'center'], [169, 7, 2, 1, 'right', 0, 'top']]};
     const ST = {line: [23, 24, 25], one: [26, 27, 28], tot: [29, 30, 31], grand: [32, 33, 34]};
     const grid = [[{t: 'Daily Collection · ' + X.mName + ' · ' + per, s: 1}], [{t: (op ? 'Operation ' + op : 'All operations') + ' · Monthly Collection = ' + X.src + ' sales ' + (X.vat ? 'with' : 'without') + ' VAT · downloaded ' + new Date().toLocaleString('en-GB') + ' from Iceman IMS', s: 2}],
       [{t: 'Working days of the month', s: 16}, {v: wd, s: 36}], [{t: 'Operation', s: 3}, {t: 'Monthly Collection (' + X.src + ' sales)', s: 3}, {t: 'Daily Collection', s: 3}].concat(days.map(d => ({t: dcDay(d), s: ymd(d) === tk ? 35 : 3})))];
     grid[3].ht = 32; const mainR = [];
-    const put = (k, label, m, da, two) => { const n = grid.length + 1, [A, N, P] = ST[k], a = [{t: label, s: A}, m || {t: '-', s: N}, m ? {f: 'B' + n + '/$B$3', s: N} : {t: '-', s: N}], b = [{s: A}, {s: N}, {s: N}];
-      days.forEach((d, j) => { const c = col(3 + j) + n; a.push(da(j) || {s: N}); b.push(da(j) ? {f: 'IF(OR(NOT(ISNUMBER(' + c + ')),N(C' + n + ')=0),"",(' + c + '-C' + n + ')/C' + n + ')', s: P} : {s: N}); });
-      grid.push(a); if (two) { b.ht = 13; grid.push(b); ['A', 'B', 'C'].forEach(c => merges.push(c + n + ':' + c + (n + 1))); } return n; };
+    const put = (k, label, m, da, two) => { const n = grid.length + 1, [A, N, P] = ST[k], a = [{t: label, s: A}, m || {t: '-', s: N}, m ? {f: 'B' + n + '/$B$3', s: N} : {t: '-', s: N}], b = [{s: A}, {s: N}, {s: N}], g = k === 'grand', q = b.slice();
+      days.forEach((d, j) => { const c = col(3 + j) + n; a.push(da(j) || {s: N}); b.push(da(j) ? {f: 'IF(OR(NOT(ISNUMBER(' + c + ')),N(C' + n + ')=0),"",(' + c + '-C' + n + ')/C' + n + ')', s: P} : {s: N}); q.push(da(j) ? {f: 'IF(OR(NOT(ISNUMBER(' + c + ')),N(C' + n + ')=0),"",' + c + '-C' + n + ')', s: 37} : {s: N}); });
+      grid.push(a); if (g) { q.ht = 14; grid.push(q); } if (two) { b.ht = 13; grid.push(b); ['A', 'B', 'C'].forEach(c => merges.push(c + n + ':' + c + (n + (g ? 2 : 1)))); } return n; };
     let l0 = null;
     items.forEach(i => { const N = ST[i.k][1], da = j => ymd(days[j]) > tk || !i.hasA ? null : i.da[j] == null ? {t: '-', s: N} : {v: i.da[j], s: N};
       const rows = []; if (i.k === 'line') { const n = put('line', i.label, i.m == null ? null : {v: i.m, s: N}, da, i.hasA); (l0 = l0 || []).push(n); return; }
