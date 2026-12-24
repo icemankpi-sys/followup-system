@@ -884,16 +884,21 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   // With VAT is the default: customers pay the invoice with VAT, so the bank collections include it.
   const dcSeg = d => { const m1 = new Date(d.getFullYear(), d.getMonth(), 1), m2 = new Date(d.getFullYear(), d.getMonth() + 1, 0), a = monday(d), b = addD(a, 6); return {a: a < m1 ? m1 : a, b: b > m2 ? m2 : b, m: m1}; };
   const dcMon = d => d.toLocaleDateString('en-GB', {month: 'long', year: 'numeric'}), dcDay = d => pad(d.getDate()) + '-' + d.toLocaleDateString('en-GB', {month: 'short'}).slice(0, 3) + '-' + String(d.getFullYear()).slice(2);
-  function dcLoad(mk) {
+  // v12.5 (Oshan): the sales can be of any dates he chooses (R.sr = [from, to]; rpc cc_sales_range, Supabase/95) in place of the month two months before, with the number of working days typed by hand (R.sd);
+  // tick "Target on all 7 days" (R.all7) = Sundays and 25 December have a target too. The choice holds until the page is loaded again.
+  const dcOff = d => d.getDay() === 0 || ymd(d).slice(5) === '12-25';
+  const dcWdOf = (x, y) => { let n = 0; for (let d = x; d <= y; d = addD(d, 1)) if (!dcOff(d)) n++; return Math.max(1, n); };
+  function dcLoad(mk, own) {
     C.dcm = C.dcm || {}; if (C.dcm[mk]) return;
     C.dcm[mk] = {wait: true, lines: [], days: 26};
-    api('/rest/v1/rpc/cc_month_collect', {method: 'POST', body: {p_month: mk}}).then(o => { C.dcm[mk] = o; }, () => { C.dcm[mk] = {err: true, lines: [], days: 26}; })
+    (own ? api('/rest/v1/rpc/cc_sales_range', {method: 'POST', body: {p_from: own[0], p_to: own[1]}}) : api('/rest/v1/rpc/cc_month_collect', {method: 'POST', body: {p_month: mk}})).then(o => { C.dcm[mk] = o; }, () => { C.dcm[mk] = {err: true, lines: [], days: 26}; })
       .then(() => { if ($('dcXl') && C.ar && C.ar.sub === 'dc') arDc(); if (C.dcm[mk] && C.dcm[mk].err) delete C.dcm[mk]; });
   }
   function dcData() {
     const R = C.ar, today = new Date(); today.setHours(0, 0, 0, 0);
-    const S = R.dcr ? {a: pd(R.dcr[0]), b: pd(R.dcr[1]), m: new Date(pd(R.dcr[0]).getFullYear(), pd(R.dcr[0]).getMonth(), 1)} : dcSeg(R.dcd ? pd(R.dcd) : today), mk = ymd(S.m), tk = ymd(today), days = []; for (let d = S.a; d <= S.b; d = addD(d, 1)) days.push(d);
-    dcLoad(mk); const W = C.dcm[mk] || {err: true, lines: [], days: 26}, vat = R.dcv !== 'net', val = x => x.net == null ? null : Number(x.net) + (vat ? Number(x.tax) : 0);
+    const own = R.sr || null, wk7 = d => ({a: monday(d), b: addD(monday(d), 6), m: new Date(d.getFullYear(), d.getMonth(), 1)});
+    const S = R.dcr ? {a: pd(R.dcr[0]), b: pd(R.dcr[1]), m: new Date(pd(R.dcr[0]).getFullYear(), pd(R.dcr[0]).getMonth(), 1)} : (own ? wk7 : dcSeg)(R.dcd ? pd(R.dcd) : today), mk = own ? own.join('_') : ymd(S.m), tk = ymd(today), days = []; for (let d = S.a; d <= S.b; d = addD(d, 1)) days.push(d);
+    dcLoad(mk, own); const W = C.dcm[mk] || {err: true, lines: [], days: 26}, vat = R.dcv !== 'net', val = x => x.net == null ? null : Number(x.net) + (vat ? Number(x.tax) : 0);
     const G = opGroups(accLanes(), null).concat(OPW.filter(([n, cs]) => n !== 'GT - Madawala' && cs.some(c => canC(c, 'view')) && (!op || cs.includes(op)) && !accLanes().some(l => cs.includes(l.operation))).map(([n, cs]) => ({n, cs, gl: []})));
     const act = gl => days.map(d => { const k = ymd(d); return k <= tk && gl.some(l => amt(l, k) != null) ? sumA(gl.map(l => amt(l, k) || 0)) : null; });
     const items = [];
@@ -905,18 +910,18 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     });
     // v12.4 (Oshan's layout): under the GRAND Total (the day's collection) Balance = collected - Daily Collection, Cumulative = collected from the first date shown, Cumulative Balance = the balances added up.
     // Sundays and 25 December have no Daily Collection target (the 26 working days of December 2026 = Monday to Saturday without the 25th). A past day with nothing entered counts as 0 once a later day is entered.
-    const ml = G.flatMap(g => g.gl), noT = d => d.getDay() === 0 || ymd(d).slice(5) === '12-25', tot = act(ml), lastJ = tot.reduce((p, v, j) => v != null ? j : p, -1), ex = [];
+    const ml = G.flatMap(g => g.gl), noT = d => !R.all7 && dcOff(d), tot = act(ml), lastJ = tot.reduce((p, v, j) => v != null ? j : p, -1), ex = [];
     const miss = items.filter(i => i.k !== 'line' && i.m == null).map(i => i.label.replace(' TOTAL', ''));   // operations whose sales are not loaded: no balance then
-    G.forEach(g => { const M = sumA(W.lines.filter(l => l.op_group === g.n).map(l => val(l) || 0)); act(g.gl).forEach((x, j) => { if (M > 0 && x > M) ex.push(g.n + ' ' + dcDay(days[j]) + ': ' + money0(x)); }); });
-    const wd = Number(W.days) || 26, GT = miss.length ? null : sumA(items.filter(i => i.k !== 'line').map(i => i.m)) / wd; let c = 0, k = 0;
+    G.forEach(g => { const M = sumA(W.lines.filter(l => l.op_group === g.n).map(l => val(l) || 0)); act(g.gl).forEach((x, j) => { if (!own && M > 0 && x > M) ex.push(g.n + ' ' + dcDay(days[j]) + ': ' + money0(x)); }); });
+    const wd = own ? R.sd : Number(W.days) || 26, GT = miss.length ? null : sumA(items.filter(i => i.k !== 'line').map(i => i.m)) / wd; let c = 0, k = 0;
     const bal = days.map((d, j) => { const off = noT(d); if (j > lastJ) return {off, on: false}; c += tot[j] || 0; if (!off) k++; return {off, on: true, a: tot[j], t: off ? 0 : GT, c, k, ct: GT == null ? null : GT * k}; });
-    return {S, mk, tk, days, W, vat, items, ex, miss, bal, noT, wd, src: W.src ? dcMon(pd(W.src)) : '', mName: dcMon(S.m)};
+    return {S, mk, tk, days, W, vat, items, ex, miss, bal, noT, wd, own, all7: !!R.all7, src: own ? dcDay(pd(own[0])) + ' to ' + dcDay(pd(own[1])) : W.src ? dcMon(pd(W.src)) : '', mName: own ? '' : dcMon(S.m), cName: own ? 'Sales Collection' : 'Monthly Collection', late: own && W.upto && own[1] >= W.upto ? W.upto : ''};
   }
-  const dcNote = X => ['Monthly Collection of ' + X.mName + ' = the sales of ' + (X.src || 'two months before') + ' (C40 Sales By Customer Details, credit notes taken off, ' + (X.vat ? 'with VAT' : 'without VAT') + '). MT is split into MMT / HORECA by customer. YARA, Crysbro and MCC are not included.',
-    'Daily Collection = Monthly Collection / ' + X.wd + ' working days.',
+  const dcNote = X => [(X.own ? 'Sales Collection = the sales of ' : 'Monthly Collection of ' + X.mName + ' = the sales of ') + (X.src || 'two months before') + ' (C40 Sales By Customer Details, credit notes taken off, ' + (X.vat ? 'with VAT' : 'without VAT') + '). MT is split into MMT / HORECA by customer. YARA, Crysbro and MCC are not included.',
+    'Daily Collection = ' + X.cName + ' / ' + X.wd + ' working days' + (X.own ? ' (typed on the page)' : '') + '.',
     'Days = the amounts entered in Daily Collection for the operation\'s bank accounts (- = not entered). They are entered per bank account, so they are on the TOTAL row only, except AMB JAFFNA (own account, Jaffna NDB). % = (collected - Daily Collection) / Daily Collection.',
     'Balance = GRAND Total of the day - Daily Collection. Cumulative = collected from ' + dcDay(X.S.a) + ' (the first date shown). Cumulative Balance = the balances of the days added up. Until every operation has entered a day, that day shows short.',
-    'Sundays and 25 December have no Daily Collection target, so a collection on those days is all balance.'];
+    X.all7 ? 'Every day has a Daily Collection target, Sundays too.' : 'Sundays and 25 December have no Daily Collection target, so a collection on those days is all balance.'];
   function arDc() {
     const R = C.ar, X = dcData(), {S, days, W, items, wd, tk} = X, main = items.filter(i => i.k !== 'line'), sum = f => main.some(i => f(i) != null) ? sumA(main.map(i => f(i) || 0)) : null;
     const wait = '<span class="hint">' + (W.wait ? '...' : '-') + '</span>', bl = 'border-left:2px solid #b9c1d6;', now = d => ymd(d) === tk ? 'background:#c98a00;color:#fff;' : '';
@@ -930,16 +935,20 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     $('arBody').innerHTML = '<div class="wknav noprint"><button class="btn" id="dcPrev">&lsaquo; Previous</button><b>' + per + '</b><button class="btn" id="dcNext">Next &rsaquo;</button><button class="btn" id="dcNow">This week</button>'
       + '<label>From <input id="dcFrom" type="date" value="' + ymd(S.a) + '"></label><label>To <input id="dcTo" type="date" value="' + ymd(S.b) + '"></label>'
       + '<select id="dcVat" title="Sales value"><option value="vat"' + (X.vat ? ' selected' : '') + '>Sales with VAT</option><option value="net"' + (X.vat ? '' : ' selected') + '>Sales without VAT</option></select>'
-      + '<label>Working days <input id="dcWd" type="number" min="1" max="31" style="width:60px" value="' + wd + '"' + (adm && !W.wait && !W.err ? '' : ' disabled') + '></label>'
       + '<button class="btn" id="dcXl">&#11015; Excel</button><button class="btn p" id="dcPr">Print / PDF</button></div>'
-      + '<h2 class="pt" style="margin-bottom:2px">Daily Collection &middot; ' + esc(X.mName) + ' &middot; ' + per + '</h2><div class="hint">' + (op ? 'Operation ' + esc(op) : 'All operations') + ' &middot; Monthly Collection = ' + esc(X.src || '...') + ' sales ' + (X.vat ? 'with' : 'without') + ' VAT &middot; ' + wd + ' working days &middot; Iceman IMS</div>'
+      + '<div class="wknav noprint"><label>Sales used <select id="dcSm"><option value="m"' + (X.own ? '' : ' selected') + '>Month (two months before)</option><option value="r"' + (X.own ? ' selected' : '') + '>My own dates</option></select></label>'
+      + (X.own ? '<label>Sales from <input id="dcSf" type="date" value="' + X.own[0] + '"></label><label>to <input id="dcSt" type="date" value="' + X.own[1] + '"></label>' : '')
+      + '<label>Working days <input id="dcWd" type="number" min="1" max="' + (X.own ? 400 : 31) + '" style="width:64px" value="' + wd + '"' + (X.own || (adm && !W.wait && !W.err) ? '' : ' disabled') + '></label>'
+      + '<label><input id="dcA7" type="checkbox"' + (X.all7 ? ' checked' : '') + '> Target on all 7 days</label></div>'
+      + '<h2 class="pt" style="margin-bottom:2px">Daily Collection &middot; ' + (X.mName ? esc(X.mName) + ' &middot; ' : '') + per + '</h2><div class="hint">' + (op ? 'Operation ' + esc(op) : 'All operations') + ' &middot; ' + X.cName + ' = ' + esc(X.src || '...') + ' sales ' + (X.vat ? 'with' : 'without') + ' VAT &middot; ' + wd + ' working days &middot; Iceman IMS</div>'
       + (R.dcMsg ? '<div class="hint down">' + esc(R.dcMsg) + '</div>' : '')
+      + (X.late ? '<div class="hint down">The sales are in the IMS only up to ' + dcDay(addD(pd(X.late), -1)) + ' (the last C40 export), so the last days of the sales dates are not complete.</div>' : '')
       + (W.err ? '<div class="hint down">The sales figures could not be loaded. Open the report again.</div>' : '')
       + (!W.wait && !W.err && GM == null ? '<div class="hint down">The sales of ' + esc(X.src) + ' are not loaded yet.</div>' : '')
       + (W.unplaced ? '<div class="hint">Not included: Rs ' + money0(Number(W.unplaced)) + ' (with VAT) of sales lines with no operation in C40 (no Ref No).</div>' : '')
       + '<style>table.dcg tbody td:first-child{white-space:nowrap}table.dcg tbody td{vertical-align:top}table.dcg tr.dl td{background:#fff;color:#33415c}table.dcg tr.dl td:first-child{padding-left:22px}table.dcg tr.dsub td{background:#fff3d6;border-bottom:2px solid #b9c1d6}table.dcg tr.done td{background:#f4f7ff;border-bottom:2px solid #b9c1d6}table.dcg tr.bal td{background:#e6ecfb;border-top:2px solid #b9c1d6}'
       + '@media print{#page table.dcg th,#page table.dcg td{padding:2px 4px!important;font-size:8.5pt!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}#page table.dcg td div{font-size:7pt!important}}</style>'
-      + '<div class="wrap"><table class="dcg" data-print-land style="min-width:' + (900 + Math.max(0, days.length - 7) * 105) + 'px"><thead><tr><th>Operation</th><th class="n">Monthly Collection<div style="font-weight:400;font-size:11px">' + esc(X.src) + ' sales</div></th><th class="n">Daily Collection<div style="font-weight:400;font-size:11px">/ ' + wd + ' days</div></th>'
+      + '<div class="wrap"><table class="dcg" data-print-land style="min-width:' + (900 + Math.max(0, days.length - 7) * 105) + 'px"><thead><tr><th>Operation</th><th class="n">' + X.cName + '<div style="font-weight:400;font-size:11px">' + esc(X.src) + ' sales</div></th><th class="n">Daily Collection<div style="font-weight:400;font-size:11px">/ ' + wd + ' days</div></th>'
       + days.map(d => '<th class="n" style="' + bl + now(d) + '">' + dcDay(d) + '<div style="font-weight:400;font-size:11px">' + d.toLocaleDateString('en-GB', {weekday: 'short'}) + '</div></th>').join('') + '</tr></thead><tbody>' + items.map(row).join('')
       + '<tr class="tot"><td>GRAND Total</td><td class="n">' + (GM == null ? wait : money0(GM)) + '</td><td class="n">' + (GT == null ? wait : money0(GT)) + '</td>' + days.map((d, j) => dc(sum(i => i.da[j]), null, d, true)).join('') + '</tr>'
       + (GM == null || X.miss.length ? '' : bRow('Balance', 'GRAND Total - Daily Collection', b => sg((b.a || 0) - b.t, b.t))
@@ -952,11 +961,17 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     // v12.3: own dates (Oshan). One month at a time, because every month has its own sales month and working days
     const rng = isTo => { const f = $('dcFrom').value, u = $('dcTo').value; if (!f || !u || f < '2020' || u < '2020') return;
       let x = pd(f), y = pd(u); R.dcMsg = ''; if (y < x) { if (isTo) x = y; else y = addD(x, 6); } else if (!isTo && ymd(x).slice(0, 7) !== ymd(y).slice(0, 7)) y = addD(x, 6);
-      const e = new Date(x.getFullYear(), x.getMonth() + 1, 0); if (y > e) { y = e; if (isTo) R.dcMsg = 'The dates stop at ' + dcDay(e) + ': the next month has its own Monthly Collection, so choose it separately.'; }
+      const e = X.own ? addD(x, 61) : new Date(x.getFullYear(), x.getMonth() + 1, 0); if (y > e) { y = e; if (isTo) R.dcMsg = X.own ? 'The table shows 62 days at most.' : 'The dates stop at ' + dcDay(e) + ': the next month has its own Monthly Collection, so choose it separately.'; }
       R.dcr = [ymd(x), ymd(y)]; arDc(); };
     $('dcFrom').onchange = () => rng(false); $('dcTo').onchange = () => rng(true);
     $('dcVat').onchange = e => { R.dcv = e.target.value; arDc(); };
-    $('dcWd').onchange = e => { const v = parseInt(e.target.value, 10); if (!(v >= 1 && v <= 31)) { e.target.value = wd; return; }
+    $('dcSm').onchange = e => { R.dcMsg = ''; if (e.target.value === 'r') { const f = W.src ? pd(W.src) : new Date(S.m.getFullYear(), S.m.getMonth() - 2, 1), u = new Date(f.getFullYear(), f.getMonth() + 1, 0); R.sr = [ymd(f), ymd(u)]; R.sd = wd; }
+      else { R.sr = null; if (R.dcr && R.dcr[0].slice(0, 7) !== R.dcr[1].slice(0, 7)) R.dcr = null; } arDc(); };
+    if (X.own) { const sr = isTo => { const f = $('dcSf').value, u = $('dcSt').value; if (!f || !u || f < '2020' || u < '2020') return; let x = pd(f), y = pd(u); if (y < x) { if (isTo) x = y; else y = addD(x, 6); } if (y > addD(x, 400)) y = addD(x, 400);
+      R.sr = [ymd(x), ymd(y)]; R.sd = dcWdOf(x, y); arDc(); }; $('dcSf').onchange = () => sr(false); $('dcSt').onchange = () => sr(true); }
+    $('dcA7').onchange = e => { R.all7 = e.target.checked; arDc(); };
+    $('dcWd').onchange = e => { const v = parseInt(e.target.value, 10); if (!(v >= 1 && v <= (X.own ? 400 : 31))) { e.target.value = wd; return; }
+      if (X.own) { R.sd = v; arDc(); return; }
       api('/rest/v1/rpc/cc_set_month_days', {method: 'POST', body: {p_month: X.mk, p_days: v}}).then(() => { delete C.dcm[X.mk]; arDc(); }, x => { alert('Not saved: ' + x.message); arDc(); }); };
     $('dcPr').onclick = () => window.print();
     $('dcXl').onclick = () => { try { if (W.wait) throw new Error('the figures are still loading'); arDcXlsx(X); } catch (e) { alert('Excel not made: ' + e.message); } };
@@ -969,8 +984,8 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
       xs: [[0, 0, 0, 1, 'left'], [166, 0, 0, 1, 'right'], [167, 6, 0, 1, 'right'], [0, 1, 3, 1, 'left', 0, 'top'], [166, 1, 3, 1, 'right', 0, 'top'], [167, 6, 3, 1, 'right', 0, 'top'], [0, 1, 7, 1, 'left', 0, 'top'], [166, 1, 7, 1, 'right', 0, 'top'], [167, 6, 7, 1, 'right', 0, 'top'],
         [0, 3, 2, 1, 'left', 0, 'top'], [166, 3, 2, 1, 'right', 0, 'top'], [168, 7, 2, 1, 'right', 0, 'top'], [0, 3, 6, 1, 'center', 1], [0, 1, 4, 1, 'center'], [169, 7, 2, 1, 'right', 0, 'top'], [0, 1, 5, 1, 'left'], [166, 1, 5, 1, 'right'], [170, 1, 5, 1, 'right'], [167, 1, 5, 1, 'right']]};   // 38-41 balance / cumulative rows
     const ST = {line: [23, 24, 25], one: [26, 27, 28], tot: [29, 30, 31], grand: [32, 33, 34]};
-    const grid = [[{t: 'Daily Collection · ' + X.mName + ' · ' + per, s: 1}], [{t: (op ? 'Operation ' + op : 'All operations') + ' · Monthly Collection = ' + X.src + ' sales ' + (X.vat ? 'with' : 'without') + ' VAT · downloaded ' + new Date().toLocaleString('en-GB') + ' from Iceman IMS', s: 2}],
-      [{t: 'Working days of the month', s: 16}, {v: wd, s: 36}], [{t: 'Operation', s: 3}, {t: 'Monthly Collection (' + X.src + ' sales)', s: 3}, {t: 'Daily Collection', s: 3}].concat(days.map(d => ({t: dcDay(d), s: ymd(d) === tk ? 35 : 3})))];
+    const grid = [[{t: 'Daily Collection · ' + (X.mName ? X.mName + ' · ' : '') + per, s: 1}], [{t: (op ? 'Operation ' + op : 'All operations') + ' · ' + X.cName + ' = ' + X.src + ' sales ' + (X.vat ? 'with' : 'without') + ' VAT · downloaded ' + new Date().toLocaleString('en-GB') + ' from Iceman IMS', s: 2}],
+      [{t: X.own ? 'Working days of the sales dates' : 'Working days of the month', s: 16}, {v: wd, s: 36}], [{t: 'Operation', s: 3}, {t: X.cName + ' (' + X.src + ' sales)', s: 3}, {t: 'Daily Collection', s: 3}].concat(days.map(d => ({t: dcDay(d), s: ymd(d) === tk ? 35 : 3})))];
     grid[3].ht = 32; const mainR = [];
     const put = (k, label, m, da, two) => { const n = grid.length + 1, [A, N, P] = ST[k], a = [{t: label, s: A}, m || {t: '-', s: N}, m ? {f: 'B' + n + '/$B$3', s: N} : {t: '-', s: N}], b = [{s: A}, {s: N}, {s: N}];
       days.forEach((d, j) => { const c = col(3 + j) + n; a.push(da(j) || {s: N}); b.push(da(j) && !X.noT(d) ? {f: 'IF(OR(NOT(ISNUMBER(' + c + ')),N(C' + n + ')=0),"",(' + c + '-C' + n + ')/C' + n + ')', s: P} : {s: N}); });
