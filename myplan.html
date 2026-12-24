@@ -7,7 +7,8 @@
 <title>My Daily Plan</title>
 <!-- Iceman IMS v8.9 (2026-12-16): My Daily Plan. Opens inside the IMS (ims-myplan.js) with the same sign-in.
      No plan text, names, e-mail addresses or figures are in this file: everything is read from the database, which gives
-     it to one login only (Supabase/70, my_is_owner). Tabs: Daily Plan, Discuss with Director, New RTN Cheques. -->
+     it to one login only (Supabase/70, my_is_owner). Tabs: Daily Plan, Discuss with Director, New RTN Cheques,
+     Emails to Send (v12.0, 2026-12-24, Supabase/91: drafts and addresses only; this page never sends an email). -->
 <style>
 @page { size: A4; margin: 10mm 10mm 12mm; }
 :root{
@@ -167,6 +168,26 @@ body{padding:10px 12px}
 .rt-msg{font-size:8.8pt;color:var(--p3);font-weight:700}
 @media screen and (max-width:760px){.tiles,.figs{grid-template-columns:repeat(2,1fr)}.cols{grid-template-columns:1fr}.slot{grid-template-columns:92px 1fr}.head{flex-wrap:wrap}.tk-bar{position:static}}
 @media print{body{padding:0}.mp-date{display:none}.rt-card{break-inside:avoid}.rt-btns,.rt-top,.rt-f,.rt-warn{display:none!important}.rt-mail{border:0;padding:0}}
+.em{--w:96px}
+.em textarea{font:inherit;font-size:9.5pt;width:100%;border:1px solid var(--line);border-radius:8px;padding:5px 10px;background:#fff;color:var(--ink);resize:vertical;overflow:auto}
+.em .rt-card{border-left-color:var(--p2)} .em .rt-card.P1{border-left-color:var(--p1)} .em .rt-card.P3{border-left-color:var(--p3)} .em .rt-card.sent{border-left-color:var(--p3)}
+.em .em-title{width:100%;font-weight:700;font-size:11.5pt;color:var(--navy);margin:5px 0}
+.em-row{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:8.5pt;color:var(--muted);font-weight:700}
+.em-row label>*{margin-left:5px;font-weight:400} .em-row input[type=checkbox]{vertical-align:-2px}
+.em input.late{border-color:var(--p1);background:var(--p1s);color:var(--p1);font-weight:700}
+.em .rt-f{grid-template-columns:var(--w) minmax(0,1fr) auto}
+.em .em-bad{background:var(--p1s);color:var(--p1);font-weight:700}
+.em .rt-mail{min-height:90px} .em .rt-mail:empty::before{content:attr(data-ph);color:var(--muted)}
+.em-lang{display:flex;gap:6px;align-items:center;margin:8px 0 6px}
+.em button.em-x{margin-left:auto;border:0;background:none;color:var(--muted)} .em button.em-x:hover{color:var(--p1)}
+.em details{margin:12px 0} .em summary{cursor:pointer;font-weight:700;color:var(--navy);padding:6px 0}
+.em-book{border:1px solid var(--line);border-left:6px solid var(--teal);border-radius:12px;padding:10px 14px;margin:10px 0;background:#fbfefe}
+.em-book h2{margin:0 0 4px;font-size:12pt;color:var(--navy)}
+.em-op{display:grid;grid-template-columns:150px 1fr;gap:3px 10px;padding:6px 0;border-top:1px dashed var(--line);align-items:start;font-size:9.5pt}
+.em-op>b{padding-top:4px} .em-chips{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin:2px 0}
+.em button.em-chip{border-radius:99px;font-size:8.8pt;padding:3px 10px;background:var(--blues);border-color:#c7d6fb} .em button.em-chip.out{background:var(--p2s);border-color:#f3d9ad}
+@media screen and (max-width:760px){.em .rt-f{grid-template-columns:1fr auto}.em .rt-f>b{grid-column:1/3}.em-op{grid-template-columns:1fr}}
+@media print{.em-row,.em-lang,.em-book{display:none!important}}
 </style>
 </head>
 <body>
@@ -179,6 +200,7 @@ body{padding:10px 12px}
 <div id="tab-plan"><div class="mp-empty" id="load">Loading...</div></div>
 <div id="tab-director" class="dd dd-hide"></div>
 <div id="tab-rtn" class="rt dd-hide"></div>
+<div id="tab-emails" class="rt em dd-hide"></div>
 <script>
 'use strict';
 const URL_ = 'https://wsskyomrvhcfpsdukwaw.supabase.co';
@@ -232,33 +254,34 @@ const rs = v => Number(v || 0).toLocaleString('en-US', {minimumFractionDigits: 2
 const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const hash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return 'h' + h.toString(36); };
 // the plan's HTML comes from the morning task: scripts, event handlers and outside links are taken out before it is shown
-function clean(html) {
+function clean(html, more) {
   const d = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html');
   d.querySelectorAll('script,style,iframe,object,embed,link,meta,form,img,svg,base').forEach(e => e.remove());
-  d.querySelectorAll('*').forEach(e => [...e.attributes].forEach(a => { if (!['class', 'style', 'title'].includes(a.name) || /url\s*\(|expression/i.test(a.value)) e.removeAttribute(a.name); }));
+  d.querySelectorAll('*').forEach(e => [...e.attributes].forEach(a => { if (!['class', 'style', 'title'].concat(more || []).includes(a.name) || /url\s*\(|expression/i.test(a.value)) e.removeAttribute(a.name); }));
   return d.body.innerHTML;
 }
 
 // ---------- saving: changes wait here until the database has them; a copy stays in this browser until then ----------
 const DIRTY = 'myplan-unsaved';
-let dirty = {state: {}, topics: {}}, timer = null, saving = null;
-try { const x = JSON.parse(localStorage.getItem(DIRTY) || 'null'); if (x && x.state && x.topics) dirty = x; } catch (e) {}
-const hasDirty = () => Object.keys(dirty.state).length + Object.keys(dirty.topics).length > 0;
+let dirty = {state: {}, topics: {}, emails: {}}, timer = null, saving = null;
+try { const x = JSON.parse(localStorage.getItem(DIRTY) || 'null'); if (x && x.state && x.topics) { dirty = x; x.emails = x.emails || {}; } } catch (e) {}
+const hasDirty = () => Object.keys(dirty.state).length + Object.keys(dirty.topics).length + Object.keys(dirty.emails).length > 0;
 function keep() { try { if (hasDirty()) localStorage.setItem(DIRTY, JSON.stringify(dirty)); else localStorage.removeItem(DIRTY); } catch (e) {} }
 function note(t, err) { document.querySelectorAll('.mp-save').forEach(e => { e.textContent = t; e.classList.toggle('err', !!err); }); }
 function queue() { keep(); note('Save වෙනවා...'); clearTimeout(timer); timer = setTimeout(flush, 700); }
 function flush() {
   clearTimeout(timer); if (saving) return saving.then(flush); if (!hasDirty()) return Promise.resolve();
-  const out = dirty; dirty = {state: {}, topics: {}};
+  const out = dirty; dirty = {state: {}, topics: {}, emails: {}};
   saving = (async () => {
     try {
       for (const d of Object.keys(out.state)) { const s = out.state[d]; const r = await rpc('my_put_state', {p_date: d, p_items: s.items || {}, p_note: s.note === undefined ? null : s.note, p_note_at: s.note_at || null}); delete out.state[d]; if (d === P.date) P.remote = r; }
       const t = Object.values(out.topics); if (t.length) { await rpc('my_put_topics', {p: t}); out.topics = {}; }
+      const m = Object.values(out.emails); if (m.length) { await rpc('my_put_emails', {p: m}); out.emails = {}; }
       if (!hasDirty()) note('Save වුණා ' + new Date().toTimeString().slice(0, 5));
     } catch (e) {
       // put back what was not saved, unless something newer was typed meanwhile
       for (const d in out.state) { const a = out.state[d], b = dirty.state[d]; dirty.state[d] = b ? Object.assign({}, a, b, {items: Object.assign({}, a.items, b.items)}) : a; }
-      dirty.topics = Object.assign({}, out.topics, dirty.topics);
+      dirty.topics = Object.assign({}, out.topics, dirty.topics); dirty.emails = Object.assign({}, out.emails, dirty.emails);
       note('තාම save වුණේ නැහැ (' + e.message + '). Connection එක ආවම save වෙනවා', true); clearTimeout(timer); timer = setTimeout(flush, 15000);
     }
     keep();
@@ -476,6 +499,8 @@ async function copyHtml(el) {
 }
 function copySync(el) { const s = getSelection(), r = document.createRange(); r.selectNodeContents(el); s.removeAllRanges(); s.addRange(r); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} s.removeAllRanges(); return ok; }
 const mailOnly = s => addrs(s).map(x => (x.match(/<([^>]+)>/) || [0, x])[1]).filter(x => x.includes('@')).join(',');
+// Outlook web compose window (Outlook's own to / cc link drops the CC; a mailto link inside it keeps To, several CC and the subject)
+function compose(to, cc, subject) { window.open('https://outlook.office.com/mail/deeplink/compose?mailtouri=' + encodeURIComponent('mailto:' + mailOnly(to) + '?' + (mailOnly(cc) ? 'cc=' + mailOnly(cc) + '&' : '') + 'subject=' + encodeURIComponent(subject)), '_blank', 'noopener'); }
 async function saveContact(op, f, v) { const c = R.contacts[op] || (R.contacts[op] = {op_name: op, dear: '', to_list: '', cc_list: ''}); if (c[f] === v) return; const old = c[f]; c[f] = v; try { await api('/rest/v1/my_rtn_contacts', {op_name: op, dear: c.dear, to_list: c.to_list, cc_list: c.cc_list, note: null, updated_at: now()}, 'POST', {Prefer: 'resolution=merge-duplicates,return=minimal'}); c.note = null; } catch (e) { c[f] = old; alert('Contact එක save වුණේ නැහැ: ' + e.message); } }
 function rcard(g) {
   const d = draft(g, R.lang), sent = g.rows.every(r => r.sent_at), c = mk('div', 'rt-card' + (sent ? ' sent' : '')), solo = g.ops.length === 1;
@@ -491,8 +516,7 @@ function rcard(g) {
   b.appendChild(btn('main', '✉ Outlook draft එක open කරන්න', () => {
     // copied first, while this page still has the focus; only To, CC and Subject go in the link, never the email text
     const ok = copySync(m);
-    // (Outlook's own to / cc link drops the CC; a mailto link inside it keeps To, several CC and the subject)
-    window.open('https://outlook.office.com/mail/deeplink/compose?mailtouri=' + encodeURIComponent('mailto:' + mailOnly(inp.to.value) + '?' + (mailOnly(inp.cc.value) ? 'cc=' + mailOnly(inp.cc.value) + '&' : '') + 'subject=' + encodeURIComponent(inp.subject.value)), '_blank', 'noopener');
+    compose(inp.to.value, inp.cc.value, inp.subject.value);
     msg.textContent = ok ? 'Email එක copy වුණා. Outlook window එක open වුණාම Ctrl+V කරන්න' : 'Copy වුණේ නැහැ. "Email එක copy කරන්න" click කරන්න';
   }));
   b.appendChild(btn('', '📋 Email එක copy කරන්න', async () => { msg.textContent = await copyHtml(m) ? 'Copy වුණා' : 'Copy වුණේ නැහැ'; }));
@@ -522,21 +546,170 @@ function renderR() {
   if (R.mode === 'all' && g.length > 1) rbox.appendChild(rcard({op: '', ops: g.map(q => q.op), rows: x.rows})); else g.forEach(q => rbox.appendChild(rcard(q)));
 }
 
+// ---------- tab 4: Emails to Send (v12.0). The page only prepares and copies; the email is sent by hand from Outlook ----------
+const M = {list: [], date: '', lang: {}, ready: false, err: '', book: null, bookErr: '', showBook: false, q: '', fold: {}};
+const mbox = $('tab-emails'), HOME = '@icemanlk.com';
+const ts = s => Date.parse(s || '') || 0, dayOf = s => ts(s) ? ymd(new Date(ts(s))) : '';
+const mails = s => String(s || '').match(/[^\s<>;,"()]+@[^\s<>;,"()]+\.[^\s<>;,"()]+/g) || [];
+const outside = s => uniq(mails(s).filter(a => !a.toLowerCase().endsWith(HOME)));
+const copyList = s => uniq(mails(s)).join('; ');
+const liveM = () => M.list.filter(x => !x.deleted);
+const unsent = d => liveM().filter(x => !x.sentAt && (x.date || '') <= d);
+// newest updatedAt wins; the sent mark has its own time, so a changed text never takes a sent mark away (same rule as my_put_emails)
+function mergeM(src) {
+  let ch = false;
+  src.forEach(x => {
+    if (!x || !x.id) return; const o = M.list.find(y => y.id === x.id);
+    if (!o) { M.list.push(Object.assign({}, x)); ch = true; return; }
+    const s = ts(x.sentMarkAt) > ts(o.sentMarkAt) ? x : o, a = s.sentAt || '', b = s.sentMarkAt || '';
+    if (s === x) ch = true;
+    if (ts(x.updatedAt) > ts(o.updatedAt)) { Object.keys(o).forEach(k => { delete o[k]; }); Object.assign(o, x); ch = true; }
+    o.sentAt = a; o.sentMarkAt = b;
+  });
+  return ch;
+}
+async function pullEmails() { const r = await api('/rest/v1/my_emails?select=data'); M.err = ''; if (mergeM(r.map(x => x.data)) && view === 'emails' && !mbox.contains(document.activeElement)) renderM(); count(); }
+function keepM(x) { dirty.emails[x.id] = x; count(); queue(); }
+function touchM(x) { x.updatedAt = new Date(Math.max(Date.now(), ts(x.updatedAt) + 1)).toISOString(); keepM(x); }
+function markM(x, on) { x.sentMarkAt = new Date(Math.max(Date.now(), ts(x.sentMarkAt) + 1)).toISOString(); x.sentAt = on ? x.sentMarkAt : ''; keepM(x); renderM(); }
+
+// body: HTML when it starts with "<", else plain text with **bold**, "- " / "1. " lists and | a | b | tables
+function bodyHtml(s) {
+  s = String(s || '').replace(/\r/g, '').trim(); if (!s) return '';
+  if (s[0] === '<') return clean(s, ['colspan', 'rowspan', 'start']);
+  const inl = t => esc(t.trim()).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'), cell = 'border:1px solid #bfc7d1;padding:4px 8px;vertical-align:top';
+  const kind = l => !l.trim() ? '' : /^\s*\|.*\|\s*$/.test(l) ? 'table' : /^\s*[-•]\s+/.test(l) ? 'ul' : /^\s*\d+[.)]\s+/.test(l) ? 'ol' : 'p';
+  const L = s.split('\n'); let h = '', i = 0;
+  while (i < L.length) {
+    const k = kind(L[i]), g = []; while (i < L.length && kind(L[i]) === k) g.push(L[i++]);
+    if (k === 'p') h += '<p style="margin:0 0 10px">' + g.map(inl).join('<br>') + '</p>';
+    if (k === 'ul') h += '<ul style="margin:0 0 10px">' + g.map(l => '<li>' + inl(l.replace(/^\s*[-•]\s+/, '')) + '</li>').join('') + '</ul>';
+    if (k === 'ol') h += '<ol start="' + parseInt(g[0].trim(), 10) + '" style="margin:0 0 10px">' + g.map(l => '<li>' + inl(l.replace(/^\s*\d+[.)]\s+/, '')) + '</li>').join('') + '</ol>';
+    if (k === 'table') {
+      const rows = g.filter(l => !/^[\s|:-]+$/.test(l)).map(l => l.trim().slice(1, -1).split('|'));
+      h += '<table style="border-collapse:collapse;font-size:11pt;margin:0 0 10px">' + rows.map((r, n) => '<tr>' + r.map(c => { const num = /^[\s*\d,.()-]*\d[\s*\d,.()-]*$/.test(c) && /[,.]\d/.test(c); return n ? '<td style="' + cell + (num ? ';text-align:right;white-space:nowrap' : '') + '">' + inl(c) + '</td>' : '<th style="' + cell + ';background:#eef2f6;text-align:left">' + inl(c) + '</th>'; }).join('') + '</tr>').join('') + '</table>';
+    }
+  }
+  return h;
+}
+const plain = s => { const d = new DOMParser().parseFromString(bodyHtml(s).replace(/<\/(p|div|li|tr|td|th)>|<br>/g, '$& '), 'text/html'); return d.body.textContent; };
+const fontOf = l => l === 'si' ? "'Iskoola Pota',Calibri" : 'Calibri,Arial';
+const LF = {si: 'bodySi', en: 'bodyEn'}, LN = {si: 'සිංහල', en: 'English'};
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+  const a = mk('textarea'); a.value = t; a.style.cssText = 'position:fixed;left:-9999px;top:0'; document.body.appendChild(a); a.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} a.remove(); return ok;
+}
+function flash(b, ok, bad) { const o = b.dataset.t || (b.dataset.t = b.textContent); b.textContent = ok ? '✓ Copy වුණා' : bad || 'Copy වුණේ නැහැ'; clearTimeout(b._t); b._t = setTimeout(() => { b.textContent = o; }, 1600); }
+function copyBtn(cls, txt, get) { const b = btn(cls, txt, async () => { const v = get(); flash(b, v ? await copyText(v) : false, v ? '' : 'හිස්'); }); return b; }
+// the body is copied from a hidden clean copy with the right font, so Outlook gets the text, lists and tables without the page's box
+function bodyCopy(x, l) { const h = mk('div'); h.style.cssText = 'position:fixed;left:-9999px;top:0;width:800px;background:#fff'; h.innerHTML = '<div style="font-family:' + fontOf(l) + ',sans-serif;font-size:11pt;color:#000">' + bodyHtml(x[LF[l]]) + '</div>'; document.body.appendChild(h); return h; }
+function copyBodySync(x, l) { if (!x[LF[l]]) return false; const h = bodyCopy(x, l), ok = copySync(h); h.remove(); return ok; }
+async function copyBody(x, l) { if (!x[LF[l]]) return false; const h = bodyCopy(x, l), ok = await copyHtml(h); h.remove(); return ok; }
+const langOf = x => M.lang[x.id] || (LF[x.lang] ? x.lang : x.bodyEn || !x.bodySi ? 'en' : 'si');
+const threadOf = x => x.thread || x.subject || '';
+const subjectOf = x => x.reply ? 'RE: ' + threadOf(x).replace(/^\s*(re|fw|fwd)\s*:\s*/i, '') : x.subject || '';
+
+function warnings(x) {
+  const w = [], ext = outside(x.to + ';' + x.cc), txt = [x.reply ? '' : x.subject, plain(x.bodySi), plain(x.bodyEn)].join(' ');
+  if (ext.length) {
+    w.push(['', '⚠ පිට company එකකට යන email එකක්: ' + ext.join(', ') + '. Text එකේ "ERP system" කියලා තියෙන්න ඕන, "C40" නෙවෙයි.']);
+    if (/C\s*-?\s*40/i.test(txt)) w.push(['em-bad', '⛔ මේ email එකේ "C40" කියලා තියෙනවා. යවන්න කලින් "ERP system" කියලා වෙනස් කරන්න.']);
+  }
+  [['To', x.to], ['CC', x.cc]].forEach(q => { const bad = addrs(q[1] || '').filter(a => !mails(a).length); if (bad.length) w.push(['', q[0] + ' එකේ email address එකක් නැති නම්: ' + bad.join('; ')]); });
+  if (!mails(x.to).length && !x.reply) w.push(['', 'To එකේ address එකක් නැහැ.']);
+  const ph = uniq(txt.match(/\[[^\]\n]{1,60}\]/g) || []); if (ph.length) w.push(['', 'තාම පුරවන්න තියෙන තැන්: ' + ph.join(', ')]);
+  return w;
+}
+function dayIn(val, title, fn) { const d = mk('input'); d.type = 'date'; d.value = val || ''; d.title = title; d.addEventListener('change', () => fn(d.value)); return d; }
+function mcard(x) {
+  const sent = !!x.sentAt, day = M.date || today(), pr = /^P[123]$/.test(x.priority) ? x.priority : 'P2', l = langOf(x);
+  const c = mk('div', 'rt-card ' + pr + (sent ? ' sent' : '')); c.dataset.id = x.id;
+  const top = mk('div', 'em-row'); top.appendChild(mk('span', 'pill ' + pr.toLowerCase(), pr));
+  if (sent) top.appendChild(mk('span', 'pill done', '✓ යැව්වා ' + dmy(dayOf(x.sentAt)) + ' ' + new Date(ts(x.sentAt)).toTimeString().slice(0, 5)));
+  else if (x.date && x.date < day) top.appendChild(mk('span', 'pill over', '↪ ' + dmy(x.date) + ' සිට යවලා නැහැ'));
+  const late = mk('span', 'pill over', 'Deadline පහු වෙලා'); if (!sent && x.deadline && x.deadline < today()) top.appendChild(late);
+  const w = mk('div'), paint = () => { w.textContent = ''; if (!x.sentAt) warnings(x).forEach(q => w.appendChild(mk('div', 'rt-warn ' + q[0], q[1]))); };
+  const set = (f, v) => { x[f] = v; touchM(x); paint(); };
+  top.appendChild(label('Priority', sel(['P1', 'P2', 'P3'], pr, v => { set('priority', v); renderM(); })));
+  top.appendChild(label('යවන දිනය', dayIn(x.date, 'යවන්න තියෙන දිනය', v => { if (v) { set('date', v); renderM(); } })));
+  const dl = dayIn(x.deadline, 'Deadline', v => { set('deadline', v); renderM(); }); dl.classList.toggle('late', !sent && !!x.deadline && x.deadline < today()); top.appendChild(label('Deadline', dl));
+  const rp = mk('input'); rp.type = 'checkbox'; rp.checked = !!x.reply; rp.addEventListener('change', () => { if (rp.checked && !x.thread) x.thread = x.subject || ''; if (!rp.checked && !x.subject) x.subject = x.thread || ''; set('reply', rp.checked); renderM(); }); top.appendChild(label('Reply එකක්', rp));
+  const del = btn('em-x', '🗑', () => { if (del.dataset.ask) { x.deleted = true; touchM(x); renderM(); } else { del.dataset.ask = '1'; del.textContent = 'Delete කරන්නද? ආයෙත් click කරන්න'; setTimeout(() => { delete del.dataset.ask; del.textContent = '🗑'; }, 4000); } }); del.title = 'Delete'; top.appendChild(del);
+  c.appendChild(top);
+  const t = mk('input', 'em-title'); t.value = x.title || ''; t.placeholder = 'මේ email එක මොකක්ද (ඔයාට බලාගන්න විතරයි, email එකට යන්නේ නැහැ)'; t.addEventListener('input', () => set('title', t.value)); c.appendChild(t);
+  if (x.note) c.appendChild(mk('div', 'rt-warn', '📎 ' + x.note));
+  c.appendChild(w);
+  const f = mk('div', 'rt-f');
+  [['To', 'to'], ['CC', 'cc']].forEach(q => {
+    const a = mk('textarea'); a.rows = Math.min(4, Math.max(1, Math.ceil((x[q[1]] || '').length / 110))); a.value = x[q[1]] || ''; a.placeholder = x.reply ? 'Reply All එකෙන් එන අය ඇරෙන්න අලුතෙන් දාන්න ඕන අය' : 'Name <email>; Name <email>'; a.addEventListener('input', () => set(q[1], a.value));
+    f.appendChild(mk('b', '', q[0])); f.appendChild(a); f.appendChild(copyBtn('', '📋 ' + q[0] + ' copy', () => copyList(x[q[1]])));
+  });
+  const sf = x.reply ? 'thread' : 'subject', si = mk('input'); si.value = x.reply ? threadOf(x) : x.subject || ''; si.addEventListener('input', () => set(sf, si.value));
+  f.appendChild(mk('b', '', x.reply ? 'Reply All in thread:' : 'Subject')); f.appendChild(si); f.appendChild(copyBtn('', '📋 Subject copy', () => x.reply ? threadOf(x) : x.subject));
+  c.appendChild(f);
+  const lg = mk('div', 'em-lang'); ['si', 'en'].forEach(k => lg.appendChild(btn(k === l ? 'on' : '', LN[k] + (x[LF[k]] ? '' : ' (හිස්)'), () => { M.lang[x.id] = k; renderM(); }))); c.appendChild(lg);
+  const m = mk('div', 'rt-mail'); m.contentEditable = 'true'; m.spellcheck = false; m.dataset.ph = LN[l] + ' email එක මෙතන ලියන්න හෝ paste කරන්න'; m.style.fontFamily = fontOf(l) + ',sans-serif'; m.style.fontSize = '11pt'; m.innerHTML = bodyHtml(x[LF[l]]);
+  m.addEventListener('input', () => { let h = m.innerText.trim() ? clean(m.innerHTML, ['colspan', 'rowspan', 'start']).trim() : ''; if (h && h[0] !== '<') h = '<div>' + h + '</div>'; if (!h) m.textContent = ''; set(LF[l], h); });
+  c.appendChild(m);
+  const b = mk('div', 'rt-btns'), msg = mk('span', 'rt-msg'), said = ok => ok ? LN[l] + ' email එක copy වුණා. ' : 'Email එක copy වුණේ නැහැ (හිස්ද බලන්න). ';
+  if (x.reply) b.appendChild(btn('main', '↩ Outlook open කරලා Reply All', () => { const ok = copyBodySync(x, l); window.open('https://outlook.office.com/mail/', '_blank', 'noopener'); msg.textContent = said(ok) + 'Outlook එකේ "' + threadOf(x) + '" thread එක open කරලා, Reply All දීලා Ctrl+V කරන්න'; }));
+  b.appendChild(btn(x.reply ? '' : 'main', x.reply ? '✉ අලුත් email එකක් විදිහට open කරන්න' : '✉ Outlook එකේ open කරන්න', () => { const ok = copyBodySync(x, l); compose(x.to || '', x.cc || '', subjectOf(x)); msg.textContent = said(ok) + 'Outlook window එක open වුණාම Ctrl+V කරන්න, බලලා Send කරන්න'; }));
+  ['si', 'en'].forEach(k => { const q = btn('', '📋 ' + LN[k] + ' copy', async () => flash(q, await copyBody(x, k), x[LF[k]] ? '' : 'හිස්')); b.appendChild(q); });
+  b.appendChild(btn('', sent ? '↩ Sent mark එක අයින් කරන්න' : '✓ යැව්වා කියලා mark කරන්න', () => markM(x, !sent)));
+  b.appendChild(msg); c.appendChild(b); paint(); return c;
+}
+function addMail() { const x = {id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date: M.date && M.date > today() ? M.date : today(), title: '', reply: false, thread: '', subject: '', to: '', cc: '', bodySi: '', bodyEn: '', priority: 'P2', deadline: '', note: '', createdAt: now(), sentAt: '', sentMarkAt: ''}; if (M.date && M.date < today()) M.date = ''; M.list.push(x); touchM(x); renderM(); const f = mbox.querySelector('[data-id="' + x.id + '"] .em-title'); if (f) { f.scrollIntoView({block: 'center'}); f.focus(); } }
+function fold(key, title, list) { if (!list.length) return; const d = mk('details'), s = mk('summary', '', title + ' (' + list.length + ')'); d.open = !!M.fold[key]; d.appendChild(s); const fill = () => { if (d.open && d.childNodes.length === 1) list.forEach(x => d.appendChild(mcard(x))); }; d.addEventListener('toggle', () => { M.fold[key] = d.open; fill(); }); fill(); mbox.appendChild(d); }
+function renderM() {
+  mbox.textContent = ''; const day = M.date || today(), top = mk('div', 'rt-top tk-ui');
+  top.appendChild(btn('main', '+ Email එකක්', addMail)); top.append('දිනය: '); top.appendChild(dayIn(day, 'දිනය', v => { M.date = v === today() ? '' : v; renderM(); }));
+  if (day !== today()) top.appendChild(btn('', 'අද', () => { M.date = ''; renderM(); }));
+  top.appendChild(btn(M.showBook ? 'on' : '', '📇 Address book', () => { M.showBook = !M.showBook; renderM(); })); top.appendChild(mk('span', 'mp-save', 'ලියන ගමන් save වෙනවා')); mbox.appendChild(top);
+  if (M.showBook) mbox.appendChild(book());
+  if (M.err) mbox.appendChild(mk('div', 'rt-warn em-bad', 'Emails load වුණේ නැහැ: ' + M.err)); else if (!M.ready && !M.list.length) { mbox.appendChild(mk('div', 'mp-empty', 'Loading...')); return; }
+  const by = (a, b) => (a.priority || 'P2').localeCompare(b.priority || 'P2') || (a.deadline || '9999').localeCompare(b.deadline || '9999') || (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || '');
+  const u = unsent(day).sort(by), all = liveM(), s = all.filter(x => x.sentAt && (dayOf(x.sentAt) === day || x.date === day)).sort((a, b) => ts(b.sentAt) - ts(a.sentAt)), fut = all.filter(x => !x.sentAt && x.date > day).sort((a, b) => a.date.localeCompare(b.date) || by(a, b));
+  const sm = mk('div', 'rt-sum'); [[u.length, 'යවන්න තියෙන emails'], [u.filter(x => x.date < day).length, 'කලින් දවස් වලින් ඉතුරු ඒවා'], [u.filter(x => outside(x.to + ';' + x.cc).length).length, 'පිට company වලට යන ඒවා'], [s.length, 'මේ දවසේ යැව්ව ඒවා']].forEach(q => { const d = mk('div'); d.appendChild(mk('b', '', q[0])); d.appendChild(mk('span', '', q[1])); sm.appendChild(d); }); mbox.appendChild(sm);
+  u.forEach(x => mbox.appendChild(mcard(x))); if (!u.length) mbox.appendChild(mk('div', 'mp-empty', dmy(day) + ' දිනට යවන්න තියෙන emails නැහැ.'));
+  fold('later', 'ඉදිරි දවස් වල emails', fut); fold('sent', '✓ යැව්ව emails', s);
+}
+// address book: only what is in the database (RTN contacts, mail_cdo, mail_cdo_cc, Email Addresses page)
+function book() {
+  const b = mk('div', 'em-book'); b.appendChild(mk('h2', '', 'Address book')); b.appendChild(mk('div', 'meta mp-save', 'නම click කළාම ඒ address එක copy වෙනවා'));
+  const q = mk('input'); q.placeholder = 'නම, operation එක හෝ email එක හොයන්න'; q.value = M.q; q.style.width = '100%'; q.style.margin = '6px 0'; b.appendChild(q);
+  const body = mk('div'); b.appendChild(body);
+  const chip = (n, e, tag) => { const a = mails(e)[0]; const k = btn('em-chip' + (outside(a).length ? ' out' : ''), (tag ? tag + ' ' : '') + (n ? n + ' · ' : '') + a, async () => flash(k, await copyText(a))); return k; };
+  const chips = s => addrs(s).filter(a => mails(a).length).map(a => chip(a.replace(/<[^>]*>/, '').replace(mails(a)[0], '').trim(), a));
+  const row = (name, groups) => { const r = mk('div', 'em-op'), g = mk('div'); r.appendChild(mk('b', '', name)); groups.forEach(x => { const c = mk('div', 'em-chips'); if (x.all) c.appendChild(copyBtn('', '📋 ' + x.t, () => x.all)); x.c.forEach(e => c.appendChild(e)); if (x.c.length || x.all) g.appendChild(c); }); r.appendChild(g); r.dataset.s = r.textContent.toLowerCase(); return r; };
+  const miss = [], B = M.book;
+  Object.values(R.contacts).filter(k => k.op_name !== '_sign').sort((a, c) => a.sort - c.sort).forEach(k => { if (!mails(k.to_list).length) miss.push(opN(k.op_name) + ' (To)'); body.appendChild(row(opN(k.op_name), [{t: 'To', all: copyList(k.to_list), c: chips(k.to_list)}, {t: 'CC', all: copyList(k.cc_list), c: chips(k.cc_list)}])); });
+  if (B) {
+    const has = B.cdo.filter(x => mails(x.email).length); B.cdo.filter(x => !mails(x.email).length).forEach(x => miss.push('CDO ' + x.code + ' ' + (x.name || '')));
+    body.appendChild(row('CBL CDOs', [{t: 'CDO ඔක්කොම', all: copyList(has.map(x => x.email).join(';')), c: has.map(x => chip(x.name, x.email, x.code))}]));
+    const ops = uniq(B.cdo_cc.map(x => x.op)); ops.forEach(o => { const v = B.cdo_cc.filter(x => x.op === o); body.appendChild(row('CDO emails CC: ' + (o === '*' ? 'හැම එකටම' : opN(o)), [{t: 'CC', all: copyList(v.map(x => x.email).join(';')), c: v.map(x => chip('', x.email))}])); });
+    if (B.other.length) body.appendChild(row('Email Addresses page', [{t: '', all: '', c: B.other.map(x => chip(x.name, x.email))}]));
+  } else body.appendChild(mk('div', 'rt-warn', M.bookErr ? 'CDO addresses load වුණේ නැහැ: ' + M.bookErr : 'CDO addresses load වෙනවා...'));
+  if (miss.length) b.insertBefore(mk('div', 'rt-warn', 'තාම address එකක් නැති අය: ' + miss.join(', ')), body);
+  const run = () => { M.q = q.value; const s = q.value.trim().toLowerCase(); body.querySelectorAll('.em-op').forEach(r => { r.style.display = !s || r.dataset.s.includes(s) ? '' : 'none'; }); }; q.addEventListener('input', run); run();
+  return b;
+}
+
 // ---------- tabs ----------
-const V = {plan: ['items', '📋 Daily Plan', 'Daily Plan'], director: ['dash', '🤝 Discuss with Director', 'Discuss with Director'], rtn: ['report', '🏦 New RTN Cheques', 'New RTN Cheques']};
+const V = {plan: ['items', '📋 Daily Plan', 'Daily Plan'], director: ['dash', '🤝 Discuss with Director', 'Discuss with Director'], rtn: ['report', '🏦 New RTN Cheques', 'New RTN Cheques'], emails: ['emails', '✉ Emails to Send', 'Emails to Send']};
 let view = 'plan';
 function count() {
   const n = $('n-director'), r = $('n-rtn'); if (n) n.textContent = live().filter(x => x.status !== 'Done').length;
   if (r) { const k = R.data ? R.data.rows.filter(x => !x.sent_at).length : 0; r.textContent = k; r.style.display = k ? '' : 'none'; }
+  const e = $('n-emails'); if (e) { const k = unsent(today()).length; e.textContent = k; e.style.display = k ? '' : 'none'; }
 }
 function show(v, quiet) {
   view = V[v] ? v : 'plan'; for (const k in V) { $('tab-' + k).classList.toggle('dd-hide', k !== view); $('t-' + k).classList.toggle('on', k === view); }
   $('ttl').textContent = V[view][2]; document.title = V[view][2] + ' ' + (view === 'rtn' && R.data ? R.data.date : P.date); $('dsel').style.display = view === 'plan' ? '' : 'none';
-  if (view === 'director') renderD(); if (view === 'rtn') renderR();
+  if (view === 'director') renderD(); if (view === 'rtn') renderR(); if (view === 'emails') renderM();
   if (!quiet) { try { history.replaceState(null, '', '#' + view); } catch (e) {} try { if (window.parent !== window && parent.IMS_MYPLAN) parent.IMS_MYPLAN(V[view][0]); } catch (e) {} }
 }
 window.showView = v => { for (const k in V) if (V[k][0] === v) show(k, true); };
-async function pull() { if (hasDirty()) await flush(); if (hasDirty()) return; try { await Promise.all([pullPlan(), pullTopics()]); } catch (e) {} }
+async function pull() { if (hasDirty()) await flush(); if (hasDirty()) return; try { await Promise.all([pullPlan(), pullTopics(), pullEmails()]); } catch (e) {} }
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (hasDirty()) flush(); } else pull(); });
 setInterval(() => { if (!document.hidden) pull(); }, 90000);
 async function start() {
@@ -546,13 +719,15 @@ async function start() {
     if (!await rpc('my_is_owner')) throw new Error('This page is private.');
     P.days = await api('/rest/v1/my_plan_days?select=plan_date,day_label&order=plan_date.desc&limit=120');
   } catch (e) { $('tabs').remove(); $('load').textContent = e.message; return; }
-  merge(Object.values(dirty.topics));
+  merge(Object.values(dirty.topics)); mergeM(Object.values(dirty.emails));
   const ds = $('dsel'); P.days.forEach(x => { const o = mk('option', '', dmy(x.plan_date)); o.value = x.plan_date; ds.appendChild(o); });
   ds.addEventListener('change', async () => { await flush(); loadPlan(ds.value).catch(e => { $('tab-plan').textContent = e.message; }); });
   show(location.hash.slice(1), true);
   loadPlan(P.days.length ? P.days[0].plan_date : '').catch(e => { $('tab-plan').textContent = e.message; });
   pullTopics().then(() => { if (view === 'director') renderD(); }).catch(() => {});
-  loadR().then(() => { if (view === 'rtn') renderR(); }).catch(e => { R.err = e.message; if (view === 'rtn') renderR(); });
+  loadR().then(() => { if (view === 'rtn') renderR(); if (view === 'emails' && M.showBook) renderM(); }).catch(e => { R.err = e.message; if (view === 'rtn') renderR(); });
+  pullEmails().catch(e => { M.err = e.message; }).then(() => { M.ready = true; if (view === 'emails') renderM(); });
+  rpc('my_address_book').then(b => { M.book = b; if (view === 'emails' && M.showBook) renderM(); }).catch(e => { M.bookErr = e.message; });
   if (hasDirty()) flush();
 }
 start();

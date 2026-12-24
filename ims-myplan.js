@@ -1,8 +1,8 @@
-// Iceman IMS v8.9 (2026-12-16, Oshan) - My Daily Plan: Daily Plan, Discuss with Director, New RTN Cheques (myplan.html).
+// Iceman IMS v8.9 (2026-12-16, Oshan) - My Daily Plan: Daily Plan, Discuss with Director, New RTN Cheques, Emails to Send (v12.0) (myplan.html).
 // The menu shows for one login only (MY_PLAN_USER). The real lock is in the database (Supabase/70, my_is_owner): any other
 // login, admin included, gets no rows even when it opens myplan.html by its address.
 (function () {
-  const VIEW = {items: 'plan', dash: 'director', report: 'rtn'};
+  const VIEW = {items: 'plan', dash: 'director', report: 'rtn', emails: 'emails'};
   function page_(v) {
     const f = document.getElementById('mpframe');
     if (f && f.contentWindow && f.contentWindow.showView) { f.contentWindow.showView(v); return; }   // the other tab of the same page: no reload
@@ -13,5 +13,5 @@
   window.IMS_REFRESH = () => refresh();
   const card = m => '<div class="card mcard" data-mod="myplan" data-go="items"><b>' + esc(m.name) + '</b> <span class="badge b-live">Private</span><div class="hint">' + esc(m.sub) + '</div></div>';
   window.MODULE_PAGES = window.MODULE_PAGES || {};
-  MODULE_PAGES.myplan = {items: () => page_('items'), dash: () => page_('dash'), report: () => page_('report'), card};
+  MODULE_PAGES.myplan = {items: () => page_('items'), dash: () => page_('dash'), report: () => page_('report'), emails: () => page_('emails'), card};
 })();
