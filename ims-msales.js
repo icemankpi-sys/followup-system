@@ -2,7 +2,7 @@
 // Monthly target per operation -> what this week must bring -> sales day by day -> balance of the week.
 // A day comes from the ERP from the second morning on; yesterday comes from the WhatsApp group (typed here), because the ERP posting is one day late.
 // Week target = (month target - sold before this Monday) / working days left in the month x working days of this week, or the plain share of the month (switch).
-// Working days = Monday to Saturday without 25 December. Rs = net sales without tax. No company figure is kept in this file.
+// Working days are set per month by an admin (ms_months, v12.9): every day / Monday to Saturday / Monday to Saturday without 25 December. Rs = net sales without tax. No company figure is kept in this file.
 (function () {
   const css = document.createElement('style');
   css.textContent = `
@@ -19,7 +19,8 @@ table.mst td.wa{background:#fff1c2}table.mst .sm{display:block;font-size:11px;fo
   const p2 = n => String(n).padStart(2, '0'), ymd = d => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()), pd = s => { const a = s.split('-').map(Number); return new Date(a[0], a[1] - 1, a[2]); };
   const add = (k, n) => { const d = pd(k); d.setDate(d.getDate() + n); return ymd(d); }, mon = k => add(k, -((pd(k).getDay() + 6) % 7)), dm = k => k.slice(8) + '-' + k.slice(5, 7) + '-' + k.slice(0, 4), today = () => ymd(new Date());
   const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], mName = k => pd(k).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'}), m1 = k => k.slice(0, 7) + '-01', nextM = k => { const d = pd(m1(k)); d.setMonth(d.getMonth() + 1); return ymd(d); };
-  const wd = k => pd(k).getDay() !== 0 && k.slice(5) !== '12-25', span = (a, b) => { const o = []; for (let k = a; k <= b; k = add(k, 1)) o.push(k); return o; }, r2 = v => Math.round(v * 100) / 100;
+  const RULES = {all: 'Every day', sat: 'Monday to Saturday', sat25: 'Mon to Sat, not 25 Dec'}, RTXT = {all: 'every day of the month, Sundays and holidays too', sat: 'Monday to Saturday', sat25: 'Monday to Saturday without 25 December'};
+  const rule = () => S.D && S.D.rule || 'sat25', wd = k => rule() === 'all' || pd(k).getDay() !== 0 && (rule() === 'sat' || k.slice(5) !== '12-25'), span = (a, b) => { const o = []; for (let k = a; k <= b; k = add(k, 1)) o.push(k); return o; }, r2 = v => Math.round(v * 100) / 100;
   const S = {day: '', month: '', mode: 'left', D: null, seq: 0, pane: '', rdDay: ''};
   const n0 = v => v == null ? '-' : v < 0 ? '(' + money0(-v) + ')' : money0(v), sum = a => { const b = a.filter(v => v != null); return b.length ? r2(b.reduce((s, v) => s + v, 0)) : null; };
 
@@ -73,7 +74,7 @@ table.mst td.wa{background:#fff1c2}table.mst .sm{display:block;font-size:11px;fo
         + '<tr class="tot"><td>' + g.name + ' TOTAL <span class="sm" style="display:inline">' + g.unit + '</span></td><td class="n">' + n0(g.t.T) + '</td><td class="n key">' + n0(g.t.W) + '</td>' + g.t.c.map(v => '<td class="n">' + (v == null ? '-' : n0(v)) + '</td>').join('') + tail(g.t, '') + '</tr>').join('')
       + '</tbody></table></div><div class="adoc-n"><b>Notes</b><ol>'
       + '<li><span class="ms-leg"></span>Yellow = not the final ERP figure: yesterday\'s sale from the WhatsApp group (or the ERP so far). It is replaced by the ERP figure the next morning.</li>'
-      + '<li>' + (S.mode === 'left' ? 'Weekly Target = (month target less what was sold before ' + dm(X.ws) + ') / ' + X.wLeft + ' working days left in the month x ' + X.wWeek + ' working days of this week.' : 'Weekly Target = month target / ' + X.wAll + ' working days of the month x ' + X.wWeek + ' working days of this week.') + ' Working days = Monday to Saturday without 25 December. Balance = Weekly Target less Cumulative Sales.</li>'
+      + '<li>' + (S.mode === 'left' ? 'Weekly Target = (month target less what was sold before ' + dm(X.ws) + ') / ' + X.wLeft + ' working days left in the month x ' + X.wWeek + ' working days of this week.' : 'Weekly Target = month target / ' + X.wAll + ' working days of the month x ' + X.wWeek + ' working days of this week.') + ' Working days = ' + RTXT[rule()] + '. Balance = Weekly Target less Cumulative Sales.</li>'
       + '<li>Ice cream in litres, ice tube in KG, Ambewela and CBL in Rs net without tax; returns taken off. Ice Tube Colombo and Galle have one target. The ERP litres leave out multi packs and POPS, whose size is not in the item name.</li>'
       + (X.miss.length ? '<li><b>Not received for ' + dm(X.yd) + ': ' + X.miss.join(', ') + '.</b></li>' : '') + '</ol></div></div>';
   }
@@ -88,12 +89,13 @@ table.mst td.wa{background:#fff1c2}table.mst .sm{display:block;font-size:11px;fo
     const D = S.D, X = calc(), ed = D.lines.some(l => l.edit); window.MS_X = X;
     $('page').innerHTML = '<div id="msTop" class="noprint"><h2 class="pt">Monthly Sales <span class="hint">Target of the month, what this week must bring, and the balance</span></h2><div class="ms-bar"><button class="btn" id="msP">&lsaquo; Week</button><input type="date" id="msD" value="' + S.day + '" aria-label="Date in the week"><button class="btn" id="msN">Week &rsaquo;</button><button class="btn" id="msT">This week</button>'
       + '<select id="msM" aria-label="Target month">' + [...new Set([m1(mon(S.day)), m1(add(mon(S.day), 6))])].map(m => '<option value="' + m + '"' + (m === S.month ? ' selected' : '') + '>' + mName(m) + '</option>').join('') + '</select>'
-      + '<span class="ms-seg" title="How the weekly target is worked out"><button data-w="left" class="' + (S.mode === 'left' ? 'on' : '') + '">What is left of the month</button><button data-w="even" class="' + (S.mode === 'even' ? 'on' : '') + '">Equal share</button></span><span class="sp"></span>'
+      + '<span class="ms-seg" title="How the weekly target is worked out"><button data-w="left" class="' + (S.mode === 'left' ? 'on' : '') + '">What is left of the month</button><button data-w="even" class="' + (S.mode === 'even' ? 'on' : '') + '">Equal share</button></span>' + (D.admin ? '<select id="msRl" title="Working days of the month" aria-label="Working days">' + Object.keys(RULES).map(r => '<option value="' + r + '"' + (r === rule() ? ' selected' : '') + '>Working days: ' + RULES[r] + '</option>').join('') + '</select>' : '') + '<span class="sp"></span>'
       + (ed ? '<button class="btn' + (X.miss.length ? ' p' : '') + '" id="msRdB">WhatsApp sale' + (X.miss.length ? ' (' + X.miss.length + ' missing)' : '') + '</button>' : '') + (D.admin ? '<button class="btn" id="msTgB">Targets</button>' : '') + '<button class="btn" id="msPr">Print / PDF</button><button class="btn" id="msX">&#11015; Excel</button></div></div><div id="msPane">' + pane() + '</div>' + doc(X);
     const go2 = k => { if (!/^\d{4}-\d\d-\d\d$/.test(k)) return; S.day = k > today() ? today() : k; S.month = m1(S.day); load(); };
     $('msP').onclick = () => go2(add(S.day, -7)); $('msN').onclick = () => go2(add(S.day, 7)); $('msN').disabled = mon(S.day) >= mon(today()); $('msT').onclick = () => go2(add(today(), -1)); $('msD').onchange = e => go2(e.target.value);
     $('msM').onchange = e => { S.month = e.target.value; load(); };
     document.querySelectorAll('#page .ms-seg button').forEach(b => b.onclick = () => { S.mode = b.dataset.w; paint(); });
+    if ($('msRl')) $('msRl').onchange = async e => { try { await api('/rest/v1/rpc/ms_put_rule', {method: 'POST', body: {p_month: D.month, p_rule: e.target.value}}); D.rule = e.target.value; paint(); } catch (x) { alert('Not saved: ' + x.message); paint(); } };
     const open = p => { S.pane = S.pane === p ? '' : p; S.rdDay = S.rdDay || add(today(), -1); paint(); };
     if ($('msRdB')) $('msRdB').onclick = () => open('rd'); if ($('msTgB')) $('msTgB').onclick = () => open('tg');
     $('msPr').onclick = () => { const t = document.title; document.title = 'Monthly Sales ' + X.last; window.print(); setTimeout(() => document.title = t, 500); }; $('msX').onclick = () => xlsx(X);
@@ -125,7 +127,7 @@ table.mst td.wa{background:#fff1c2}table.mst .sm{display:block;font-size:11px;fo
           ...(one ? [T('', 23), T('', 23), T('', 26), T('', 23), T('', 28)] : [V(f.cT, 23), F('SUM(E' + n + ':K' + e + ')', f.wk, 23), f.W == null ? T('', 26) : F('D' + n + '-M' + n, f.bal, 26), F(r2(f.before) + '+M' + n, f.mtd, 23), f.T ? {f: 'O' + n + '/C' + n, v: f.mtd / f.T, s: 28} : T('', 28)])]); });
       const z = g.length, n = z + 1, t = G.t, S1 = (c, v) => F('SUM(' + c + a + ':' + c + z + ')', v, 25);
       g.push([T(G.name + ' TOTAL', 17), T(G.unit, 17), S1('C', t.T), S1('D', t.W), ...t.c.map((v, i) => S1(L[4 + i], v)), S1('L', t.cT), S1('M', t.wk), F('D' + n + '-M' + n, t.bal, 27), S1('O', t.mtd), t.T ? {f: 'O' + n + '/C' + n, v: t.mtd / t.T, s: 29} : T('', 29)]); });
-    g.push([], [T((S.mode === 'left' ? 'Weekly Target = (month target less what was sold before ' + dm(X.ws) + ') / ' + X.wLeft + ' working days left x ' + X.wWeek + ' working days of this week.' : 'Weekly Target = month target / ' + X.wAll + ' working days x ' + X.wWeek + ' working days of this week.') + ' Balance: red = still to sell, green + = over the target.', 2)]);
+    g.push([], [T((S.mode === 'left' ? 'Weekly Target = (month target less what was sold before ' + dm(X.ws) + ') / ' + X.wLeft + ' working days left x ' + X.wWeek + ' working days of this week.' : 'Weekly Target = month target / ' + X.wAll + ' working days x ' + X.wWeek + ' working days of this week.') + ' Working days = ' + RTXT[rule()] + '. Balance: red = still to sell, green + = over the target.', 2)]);
     if (X.miss.length) g.push([T('Not received for ' + dm(X.yd) + ': ' + X.miss.join(', ') + '.', 2)]);
     return ccXlsx('Monthly Sales ' + X.last + '.xlsx', 'Monthly Sales', g, mg, [27, 8, 14, 14, ...Array(7).fill(12.5), 15, 14, 14, 15, 11], 4, ext);
   }
