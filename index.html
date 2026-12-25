@@ -245,7 +245,7 @@ body.present .tls{font-size:13.5px}body.present .tld{font-size:13px}body.present
 <script src="ims-live.js?v=5"></script>
 <script src="ims-team.js?v=8"></script>
 <script src="ims-c40.js?v=2"></script>
-<script src="ims-myplan.js?v=2"></script><script src="ims-mail.js?v=3"></script><script src="ims-locerp.js?v=13"></script><script src="ims-cblcash.js?v=1"></script><script src="ims-msales.js?v=3"></script>
+<script src="ims-myplan.js?v=2"></script><script src="ims-mail.js?v=3"></script><script src="ims-locerp.js?v=13"></script><script src="ims-cblcash.js?v=1"></script><script src="ims-msales.js?v=4"></script>
 <script src="ims-app.js?v=3"></script>
 <script>
 const URL_ = 'https://wsskyomrvhcfpsdukwaw.supabase.co';
@@ -256,7 +256,7 @@ function fixBal(r) { if (r && r.balance_now != null && r.list_amount === undefin
 const MODS = [
   // v7.0 (2026-12-02): Outstanding = live C40 dashboards (ims-c40.js); the old customer follow-up section is removed, data archived
   {id:'receivable', name:'Outstanding', sub:'Live C40 dashboards · All Operation Total', ic:'OS', ready:true, grp:'Follow-up'},
-  {id:'msales', name:'Monthly Sales', sub:'Month target, week target, daily sales, balance', ic:'MS', ready:true, grp:'Sales Team'},   // v12.8: ims-msales.js, Supabase/99; access = Rep Team of the operation
+  {id:'msales', name:'Monthly Sales', sub:'Month target, daily sales, balance, per day', ic:'MS', ready:true, grp:'Sales Team'},   // v12.8: ims-msales.js, Supabase/99; access = Rep Team of the operation
   {id:'rep', name:'Sales Reps', sub:'Rep outstanding and to-do', ic:'SR', ready:true, grp:'Sales Team'},
   {id:'team', name:'Rep Team', sub:'Reps, outlet beat plan, Rep Day map, coverage', ic:'RT', ready:true, grp:'Sales Team'},
   {id:'outlets', name:'Outlets', sub:'Outlet profiles, location, history', ic:'OL', ready:true, grp:'Sales Team'},
