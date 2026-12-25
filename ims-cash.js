@@ -15,9 +15,9 @@
 .up{color:var(--ok);font-weight:700}.down{color:var(--danger);font-weight:700}
 tr.tot td{font-weight:700;background:var(--surface2)}tr.grp td{background:var(--primary-soft);color:var(--primary);font-weight:700}tr.sub td{background:#fff1c2;color:#5a3d00;font-weight:700;border-top:1px solid #e6c766;border-bottom:2px solid #e6c766}
 /* v7.24 (Oshan, 2026-12-10): coloured totals + every second account row highlighted */
-tr.z td{background:#eef3ff}table.ccGrid tr.tot td{background:#1d1f63;color:#fff}table.ccGrid tr.tot td .up,table.ccGrid tr.tot td .down{color:#fff}
+tr.csh td,table.adoc-t tr.csh td{background:#e3f4e8;color:#0b4d2c;font-weight:700}tr.z td{background:#eef3ff}table.ccGrid tr.tot td{background:#1d1f63;color:#fff}table.ccGrid tr.tot td .up,table.ccGrid tr.tot td .down{color:#fff}
 table.adoc-t tr.z td{background:#eef3ff}table.adoc-t tr.sub td{background:#fff1c2;color:#5a3d00;font-weight:700}
-table.adoc-t tr.sub td,table.adoc-t tr.z td,table.adoc-t tr.tot td,table.ccGrid tr td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+table.adoc-t tr.sub td,table.adoc-t tr.csh td,table.adoc-t tr.z td,table.adoc-t tr.tot td,table.ccGrid tr td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 /* v5.9 (2026-11-17): Account reports as professional documents: document number, period, scope, summary table, numbered sections, notes, signatures */
 .adoc{background:#fff;color:#14181f;border:1px solid #c9cfdb;border-radius:6px;padding:22px 26px 18px;margin:8px 0 14px;max-width:1180px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .adoc-h{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;flex-wrap:wrap;border-bottom:3px double #1d1f63;padding-bottom:10px;margin-bottom:6px}
@@ -44,7 +44,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   table.adoc-t th{background:#e9e9e9!important;color:#000!important;border:1px solid #555!important}
   table.adoc-t td{border:1px solid #777!important;color:#000!important}
   table.adoc-t tr.grp td{background:#f2f2f2!important;color:#000!important}table.adoc-t tr.tot td{background:#1d1f63!important;color:#fff!important;border-top:2px solid #000!important}
-  table.adoc-t tr.sub td{background:#fff1c2!important;color:#000!important}table.adoc-t tr.z td{background:#eef3ff!important}
+  table.adoc-t tr.sub td{background:#fff1c2!important;color:#000!important}table.adoc-t tr.csh td{background:#e3f4e8!important;color:#000!important}table.adoc-t tr.z td{background:#eef3ff!important}
   h3.adoc-s{color:#000;border-bottom-color:#777;break-after:avoid}.adoc-co,.adoc-n,.adoc-sign,.adoc-sign small,.adoc-f,table.adoc-meta td{color:#000!important}
   .adoc-h{border-bottom-color:#000}.adoc-sign{break-inside:avoid}
 }`;
@@ -161,6 +161,9 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     // v7.29: weekly target per operation (Supabase/63): owmap[group|week] = target, owper[week] = its target month
     C.owmap = {}; C.owper = {}; C.hasOw = false;
     try { (await fetchAll('/rest/v1/cc_op_week_targets?select=op_group,week_start,period,target&week_start=gte.' + from + '&order=week_start')).forEach(x => { C.owper[x.week_start] = x.period; if (x.target != null) C.owmap[x.op_group + '|' + x.week_start] = Number(x.target); }); C.hasOw = true; } catch (e) {}
+    // v13.4 (Oshan, 2026-12-25): Cash on Hand per operation and day (Supabase/102). A balance, never added to the collection; missing table = rows hidden
+    C.cash = {}; C.hasCash = false;
+    try { (await fetchAll('/rest/v1/cc_cash_hand?select=operation,day,amount,by_name&day=gte.' + from + '&order=operation,day')).forEach(x => C.cash[x.operation + '|' + x.day] = x); C.hasCash = true; } catch (e) {}
     C.lanes = ln;
     C.tmap = {}; t.forEach(x => { if (x.target != null) C.tmap[x.lane_id + '|' + x.week_start] = Number(x.target); });
     C.dmap = {}; d.forEach(x => C.dmap[x.lane_id + '|' + x.day] = x);
@@ -182,6 +185,9 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   const byOp = ls => { const m = new Map(); ls.forEach(l => { if (!m.has(l.operation)) m.set(l.operation, []); m.get(l.operation).push(l); }); return [...m.entries()]; };
   const lanesF = () => C.lanes.filter(l => l.active && (!op || l.operation === op) && (!C.mgr || (l.officer || l.manager || '') === C.mgr) && (!C.lane || String(l.id) === C.lane));
   const amt = (l, day) => { const r = C.dmap[l.id + '|' + day]; return r && r.amount != null ? Number(r.amount) : null; };
+  const cashV = (o, day) => { const r = (C.cash || {})[o + '|' + day]; return r && r.amount != null ? Number(r.amount) : null; };
+  const cashLast = (o, days) => days.reduce((v, d) => { const x = cashV(o, ymd(d)); return x == null ? v : x; }, null);   // the week's figure = the last balance entered, not a sum
+  const cashSum = vs => vs.some(v => v != null) ? sumA(vs) : null;
   const wkSum = (ls, ws) => { let s = 0; ls.forEach(l => { for (let i = 0; i < 7; i++) s += amt(l, ymd(addD(ws, i))) || 0; }); return s; };
   const wkTgtAcc = (ls, ws) => sumA(ls.map(l => C.tmap[l.id + '|' + ymd(ws)] || 0));
   // v7.29: a week with operation weekly targets (cc_op_week_targets) uses them: an operation whose active accounts are all in ls counts
@@ -274,9 +280,13 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
         + '<td class="n"><b id="ccT' + l.id + '"></b></td><td class="ccAct"><button class="btn q" data-cdet="' + l.id + '" title="Customers and notes for the week">&#128221;</button></td></tr>';
     });
       h += '<tr class="sub"><td colspan="2">' + esc(o) + ' total</td>' + days.map((d, i) => '<td class="n" id="ccS' + gi + 'D' + i + '"></td>').join('') + '<td class="n" id="ccS' + gi + 'T"></td><td class="ccAct"></td></tr>';
+      if (C.hasCash) { const e = canC(o, 'edit'), f = canC(o, 'full');
+        h += '<tr class="csh"><td colspan="2">' + esc(o) + ' Cash on Hand</td>' + days.map(d => { const k = ymd(d), r = C.cash[o + '|' + k], v = cashV(o, k), old = (new Date() - d) / 864e5 > 7.99, lock = k > today || (old && !f);
+          return '<td class="n">' + (e && !lock ? '<input class="cin cch" type="number" step="0.01" min="0" aria-label="' + esc(o) + ' Cash on Hand ' + k + '" data-o="' + esc(o) + '" data-d="' + k + '" value="' + (v == null ? '' : v) + '"' + (r && r.by_name ? ' title="by ' + esc(r.by_name) + '"' : '') + '>' : v == null ? '<span class="hint">' + (k > today ? '' : '-') + '</span>' : money0(v)) + '</td>'; }).join('')
+          + '<td class="n" id="ccH' + gi + '"></td><td class="ccAct"></td></tr>'; }
     });
-    h += '<tr class="tot"><td colspan="2">Total</td>' + days.map((d, i) => '<td class="n" id="ccD' + i + '"></td>').join('') + '<td class="n" id="ccTT"></td><td class="ccAct"></td></tr></tbody></table></div></div>'
-      + '<div class="hint noprint">Type the amount and press Tab: it saves at once. Blank = not entered. Future days are locked; entries older than 7 days need Full access. &#128221; adds the customers collected from. '
+    h += '<tr class="tot"><td colspan="2">Total</td>' + days.map((d, i) => '<td class="n" id="ccD' + i + '"></td>').join('') + '<td class="n" id="ccTT"></td><td class="ccAct"></td></tr>' + (C.hasCash && ls.length ? '<tr class="csh"><td colspan="2">Total Cash on Hand</td>' + days.map((d, i) => '<td class="n" id="ccHD' + i + '"></td>').join('') + '<td class="n" id="ccHT"></td><td class="ccAct"></td></tr>' : '') + '</tbody></table></div></div>'
+      + '<div class="hint noprint">Type the amount and press Tab: it saves at once. Blank = not entered. Future days are locked; entries older than 7 days need Full access. &#128221; adds the customers collected from. ' + (C.hasCash ? 'Cash on Hand = the cash still in hand on that day, one figure per operation; it is not added to the collection, and its Total column is the last balance entered in the week. ' : '')
       + 'Targets: Account &rsaquo; Monthly target by operation. Reports and Excel: Account &rsaquo; Account Report.</div><div class="err" id="ccMsg"></div>';
     $('page').innerHTML = h;
     C.pr = {ws, ls};
@@ -286,7 +296,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     $('ccNow').onclick = () => { C.wk = monday(new Date()); cEntry(); };
     if ($('ccLanes')) $('ccLanes').onclick = lanesPanel;
     bindCF(cEntry);
-    document.querySelectorAll('#page .cin').forEach(i => i.onchange = () => saveCell(i, ls, days));
+    document.querySelectorAll('#page .cin').forEach(i => i.onchange = () => (i.dataset.o ? saveCash : saveCell)(i, ls, days));
     document.querySelectorAll('#page [data-cdet]').forEach(b => b.onclick = () => detPanel(Number(b.dataset.cdet), ws));
   }
   // v7.31: Account > Monthly target by operation (the v7.28-v7.30 panel, now its own page)
@@ -464,14 +474,16 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
     const tg = wkTgt(ls, ws), col = wkSum(ls, ws), pay = hp ? wkPay(ls, ws) : 0, ent = ls.filter(l => days.some(d => amt(l, ymd(d)) != null)).length;
     const cell = d => v => v == null ? '<td class="n">' + (ymd(d) > today ? '' : '-') + '</td>' : tdA(v);
     const pc = (a, b) => '<td class="n">' + (b ? pct(a, b) + '%' : '') + '</td>';
+    const cashR = (t, f, last) => C.hasCash ? '<tr class="csh"><td colspan="3">' + esc(t) + '</td>' + days.map(d => cell(d)(f(ymd(d)))).join('') + (last == null ? '<td class="n">-</td>' : tdA(last)) + '<td></td><td></td><td></td>' + (hp ? '<td></td><td></td>' : '') + '</tr>' : '';
     let zi = 0;
     let rows = byOp(ls).map(([o, gl]) => gl.map(l => {
       const tot = sumA(days.map(d => amt(l, ymd(d)) || 0)), t = C.tmap[l.id + '|' + ymd(ws)], p = hp ? wkPay([l], ws) : 0;
       return '<tr' + (zi++ % 2 ? ' class="z"' : '') + '><td><b>' + esc(l.name) + '</b>' + (l.acc_no ? '<span style="font-size:8pt;color:#4b5563"> &middot; A/C ' + esc(l.acc_no) + '</span>' : '') + '</td><td>' + esc(l.operation) + '</td><td>' + esc(l.officer || '') + '</td>'
         + days.map(d => cell(d)(amt(l, ymd(d)))).join('') + tdA(tot) + (t == null ? '<td class="n">-</td>' : tdA(t)) + (t ? tdA(tot - t) : '<td></td>') + pc(tot, t) + (hp ? tdA(p) + tdA(tot - p) : '') + '</tr>';
     }).join('') + (() => { const gT = wkSum(gl, ws), gG = wkTgt(gl, ws), gP = hp ? wkPay(gl, ws) : 0;
-      return '<tr class="sub"><td colspan="3">' + esc(o) + ' total</td>' + days.map(d => tdA(sumA(gl.map(l => amt(l, ymd(d)) || 0)))).join('') + tdA(gT) + (gG ? tdA(gG) : '<td class="n">-</td>') + (gG ? tdA(gT - gG) : '<td></td>') + pc(gT, gG) + (hp ? tdA(gP) + tdA(gT - gP) : '') + '</tr>'; })()).join('');
+      return '<tr class="sub"><td colspan="3">' + esc(o) + ' total</td>' + days.map(d => tdA(sumA(gl.map(l => amt(l, ymd(d)) || 0)))).join('') + tdA(gT) + (gG ? tdA(gG) : '<td class="n">-</td>') + (gG ? tdA(gT - gG) : '<td></td>') + pc(gT, gG) + (hp ? tdA(gP) + tdA(gT - gP) : '') + '</tr>' + cashR(o + ' Cash on Hand', d => cashV(o, d), cashLast(o, days)); })()).join('');
     rows += '<tr class="tot"><td colspan="3">Total</td>' + days.map(d => tdA(sumA(ls.map(l => amt(l, ymd(d)) || 0)))).join('') + tdA(col) + tdA(tg) + (tg ? tdA(col - tg) : '<td></td>') + pc(col, tg) + (hp ? tdA(pay) + tdA(col - pay) : '') + '</tr>';
+    const cos = byOp(ls).map(x => x[0]); rows += cashR('Total Cash on Hand', d => cashSum(cos.map(o => cashV(o, d))), cashSum(cos.map(o => cashLast(o, days))));
     const sum = [['Week target', am(tg)], ['Collected', am(col)], ['Excess / (Short)', am(col - tg)], ['Achievement', tg ? pct(col, tg) + '%' : 'no target']].concat(hp ? [['Payments (out)', am(pay)], ['Net (collected - payments)', am(col - pay)]] : []);
     const scope = scopeTxt() + (C.mgr ? ' &middot; Accountant ' + esc(C.mgr) : '');
     return docOpen({title: 'Daily Collection Week Report &middot; ' + lab, sub: 'Collection banked to each collection account, Monday to Sunday &middot; ' + scope, dept: 'Accounts', official: true,
@@ -479,7 +491,7 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
       + docSec(1, 'Summary for the week') + docSum(sum)
       + docSec(2, 'By collection account') + '<table class="adoc-t"><thead><tr><th>Collection account</th><th>Op</th><th>Accountant</th>' + days.map((d, i) => '<th class="n">' + DOW[i] + ' ' + d.getDate() + '</th>').join('')
       + '<th class="n">Total</th><th class="n">Target</th><th class="n">Excess / (Short)</th><th class="n">%</th>' + (hp ? '<th class="n">Payments</th><th class="n">Net</th>' : '') + '</tr></thead><tbody>' + rows + '</tbody></table>'
-      + docNotes(['"-" = no amount entered for that day; a blank day is still to come.', 'Excess / (Short) = collected this week minus the week target.' + (hp ? ' Payments = Genuine Suppliers + Fund Transfers out (Finance daily entry); Net = collected minus payments.' : '')])
+      + docNotes(['"-" = no amount entered for that day; a blank day is still to come.', 'Excess / (Short) = collected this week minus the week target.' + (hp ? ' Payments = Genuine Suppliers + Fund Transfers out (Finance daily entry); Net = collected minus payments.' : '')].concat(C.hasCash ? ['Cash on Hand = the cash still in hand on that day, one figure per operation. It is not part of the collection; its Total column is the last balance entered in the week.'] : []))
       + docEnd();
   }
   // v7.25 (2026-12-11): "⬇ Excel" on Daily Collection = a real .xlsx built in the page (no library): the week's saved figures,
@@ -1222,6 +1234,9 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
   function calcRows(ls, days) {
     const $ = id => document.getElementById(id) || {};   // v7.31: the entry table no longer has the target / excess / % cells
     const ws = days[0];
+    if (C.hasCash) { const os = byOp(ls).map(x => x[0]), n0 = v => v == null ? '-' : money0(v);
+      os.forEach((o, gi) => $('ccH' + gi).textContent = n0(cashLast(o, days)));
+      days.forEach((d, i) => { const v = cashSum(os.map(o => cashV(o, ymd(d)))); $('ccHD' + i).textContent = v == null && ymd(d) > ymd(new Date()) ? '' : n0(v); }); $('ccHT').textContent = n0(cashSum(os.map(o => cashLast(o, days)))); }
     ls.forEach(l => {
       const tot = sumA(days.map(d => amt(l, ymd(d)) || 0)), t = C.tmap[l.id + '|' + ymd(ws)];
       $('ccT' + l.id).textContent = money0(tot);
@@ -1243,6 +1258,15 @@ table.adoc-sum th{text-align:center;font-size:11.5px}table.adoc-sum td{text-alig
       $('ccTPay').textContent = money0(P); $('ccTN').innerHTML = '<span class="' + (T - P >= 0 ? 'up' : 'down') + '">' + money0(T - P) + '</span>';
       $('ccPayT').textContent = money0(P); $('ccNetT').textContent = money0(T - P); $('ccNetTile').className = 'tile ' + (T - P >= 0 ? 'g' : 'r');
     }
+  }
+  async function saveCash(i, ls, days) {
+    const v = i.value === '' ? null : Number(i.value), o = i.dataset.o, d = i.dataset.d, k = o + '|' + d;
+    if (i.validity.badInput || (v != null && (isNaN(v) || v < 0))) { i.classList.add('bad'); return; }
+    try {
+      await api('/rest/v1/cc_cash_hand?on_conflict=operation,day', {method: 'POST', body: {operation: o, day: d, amount: v}, headers: {Prefer: 'resolution=merge-duplicates,return=minimal'}});
+      C.cash[k] = Object.assign(C.cash[k] || {operation: o, day: d}, {amount: v});
+      i.classList.remove('bad'); i.classList.add('ok'); setTimeout(() => i.classList.remove('ok'), 1200); $('ccMsg').textContent = ''; calcRows(ls, days);
+    } catch (e) { i.classList.add('bad'); $('ccMsg').textContent = e.message; }
   }
   async function saveCell(i, ls, days) {
     const v = i.value === '' ? null : Number(i.value), k = i.dataset.l + '|' + i.dataset.d;
