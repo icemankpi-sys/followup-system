@@ -1,5 +1,5 @@
 // Iceman IMS v12.8 (2026-12-25, Oshan): Sales Team > Monthly Sales (Supabase/99, module 'msales', access = Rep Team of the operation).
-// Monthly target per operation -> sales day by day (no weekly target any more, v13.1) -> cumulative target, cumulative sales and balance of the MONTH, and the sale needed per day (v13.0, Oshan).
+// Monthly target per operation -> sales day by day (no weekly target any more, v13.1; last year's sale of the same month from ms_last_year, v13.2) -> cumulative target, cumulative sales and balance of the MONTH, and the sale needed per day (v13.0, Oshan).
 // A day comes from the ERP from the second morning on; yesterday comes from the WhatsApp group (typed here), because the ERP posting is one day late.
 // Working days are set per month by an admin (ms_months, v12.9): every day / Monday to Saturday / Monday to Saturday without 25 December. Rs = net sales without tax. No company figure is kept in this file.
 (function () {
@@ -51,11 +51,12 @@ table.mst td.wa{background:#fff1c2}table.mst .sm{display:block;font-size:11px;fo
     const yd = add(today(), -1);
     G.forEach(g => {
       g.R = g.rows.map(l => { const mates = g.rows.filter(x => x.tkey === l.tkey), first = mates[0] === l, t = D.targets[l.tkey]; if (inM.includes(yd) && wd(yd) && cell(l, yd).v == null) miss.push(l.name);
-        return {l, c: all.map(k => inM.includes(k) ? cell(l, k) : {out: 1, v: null}), first, span: mates.length, f: first ? fig(t == null ? null : Number(t), mates) : null}; });
-      const F = g.R.filter(r => r.f).map(r => r.f), s = n => sum(F.map(f => f[n])); g.t = {c: all.map((k, i) => sum(g.R.map(r => r.c[i].v))), T: s('T'), wk: s('wk'), mtd: s('mtd') || 0}; month(g.t);
+        return {l, c: all.map(k => inM.includes(k) ? cell(l, k) : {out: 1, v: null}), first, span: mates.length, f: first ? Object.assign(fig(t == null ? null : Number(t), mates), {ly: (D.ly || {})[l.tkey] == null ? null : Number(D.ly[l.tkey])}) : null}; });
+      const F = g.R.filter(r => r.f).map(r => r.f), s = n => sum(F.map(f => f[n])); g.t = {c: all.map((k, i) => sum(g.R.map(r => r.c[i].v))), T: s('T'), ly: s('ly'), wk: s('wk'), mtd: s('mtd') || 0}; month(g.t);
     });
     return {G, all, inM, ws, last, wAll, mGone, mRest, miss, yd, a, z};
   }
+  const lyM = k => (Number(k.slice(0, 4)) - 1) + k.slice(4);
   const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 + '%' : '';
   const balTd = (f, rs) => { if (f.bal == null) return '<td class="n key"' + rs + '>-</td>'; const b = Math.round(f.bal); return '<td class="n key"' + rs + '>' + (b > 0 ? '<span class="dn">' + money0(b) + '</span>' : '<span class="up">' + (b < 0 ? '+' + money0(-b) : '0') + '</span><span class="sm">month target done</span>') + '</td>'; };
   function cTd(c) {
@@ -66,14 +67,14 @@ table.mst td.wa{background:#fff1c2}table.mst .sm{display:block;font-size:11px;fo
   function doc(X) {
     const tail = (f, rs) => '<td class="n"' + rs + '>' + (f.cT == null ? '-' : n0(f.cT)) + '</td><td class="n"' + rs + '>' + n0(f.mtd) + '<span class="sm">' + (f.T ? pct(f.mtd, f.T) : '') + '</span></td>' + balTd(f, rs) + '<td class="n key"' + rs + '>' + (f.day == null ? '-' : n0(f.day)) + '</td>';
     return '<div class="adoc ms" data-official><div class="adoc-h"><div><div class="adoc-co">Iceman · Sales Team</div><h2 class="pt">Monthly Sales: target, sales and balance of the month</h2><div class="hint">' + mName(X.a) + ' · week ' + dm(X.inM[0]) + ' to ' + dm(X.inM[X.inM.length - 1]) + ' · sales up to ' + dm(X.last) + '</div></div></div>'
-      + '<div class="ms-sc"><table class="mst"><thead><tr><th>Operation</th><th>Monthly Target</th>' + X.all.map(k => '<th>' + k.slice(8) + '.' + k.slice(5, 7) + '.' + k.slice(2, 4) + '<small>' + DOW[pd(k).getDay()] + '</small></th>').join('') + '<th>Cumulative Target<small>01.' + X.a.slice(5, 7) + ' to ' + X.last.slice(8) + '.' + X.last.slice(5, 7) + '</small></th><th>Cumulative Sales<small>of the month</small></th><th>Balance<small>of the month</small></th><th>Per Day<small>' + X.mRest + ' days left</small></th></tr></thead><tbody>'
+      + '<div class="ms-sc"><table class="mst"><thead><tr><th>Operation</th><th>Monthly Target</th><th>Last Year Sale<small>' + mName(lyM(X.a)) + '</small></th>' + X.all.map(k => '<th>' + k.slice(8) + '.' + k.slice(5, 7) + '.' + k.slice(2, 4) + '<small>' + DOW[pd(k).getDay()] + '</small></th>').join('') + '<th>Cumulative Target<small>01.' + X.a.slice(5, 7) + ' to ' + X.last.slice(8) + '.' + X.last.slice(5, 7) + '</small></th><th>Cumulative Sales<small>of the month</small></th><th>Balance<small>of the month</small></th><th>Per Day<small>' + X.mRest + ' days left</small></th></tr></thead><tbody>'
       + X.G.map(g => g.R.map(r => { const rs = r.span > 1 ? ' rowspan="' + r.span + '" style="vertical-align:middle"' : '', f = r.f;
-        return '<tr><td class="' + r.l.co.toLowerCase() + '">' + esc(r.l.name) + '</td>' + (f ? '<td class="n"' + rs + '>' + (f.T == null ? '-' : n0(f.T)) + '</td>' : '') + r.c.map(cTd).join('') + (f ? tail(f, rs) : '') + '</tr>'; }).join('')
-        + '<tr class="tot"><td>' + g.name + ' TOTAL <span class="sm" style="display:inline">' + g.unit + '</span></td><td class="n">' + n0(g.t.T) + '</td>' + g.t.c.map(v => '<td class="n">' + (v == null ? '-' : n0(v)) + '</td>').join('') + tail(g.t, '') + '</tr>').join('')
+        return '<tr><td class="' + r.l.co.toLowerCase() + '">' + esc(r.l.name) + '</td>' + (f ? '<td class="n"' + rs + '>' + (f.T == null ? '-' : n0(f.T)) + '</td><td class="n"' + rs + '>' + n0(f.ly) + '</td>' : '') + r.c.map(cTd).join('') + (f ? tail(f, rs) : '') + '</tr>'; }).join('')
+        + '<tr class="tot"><td>' + g.name + ' TOTAL <span class="sm" style="display:inline">' + g.unit + '</span></td><td class="n">' + n0(g.t.T) + '</td><td class="n">' + n0(g.t.ly) + '</td>' + g.t.c.map(v => '<td class="n">' + (v == null ? '-' : n0(v)) + '</td>').join('') + tail(g.t, '') + '</tr>').join('')
       + '</tbody></table></div><div class="adoc-n"><b>Notes</b><ol>'
       + '<li><span class="ms-leg"></span>Yellow = not the final ERP figure: yesterday\'s sale from the WhatsApp group (or the ERP so far). It is replaced by the ERP figure the next morning.</li>'
       + '<li>Working days = ' + RTXT[rule()] + '. Cumulative Target = month target / ' + X.wAll + ' working days x ' + X.mGone + ' days passed. Cumulative Sales = sold from the 1st to ' + dm(X.last) + ', with the % of the month target. Balance = Monthly Target less Cumulative Sales. Per Day = Balance / ' + X.mRest + ' working days left.</li>'
-      + '<li>Ice cream in litres, ice tube in KG, Ambewela and CBL in Rs net without tax; returns taken off. Ice Tube Colombo and Galle have one target. The ERP litres leave out multi packs and POPS, whose size is not in the item name.</li>'
+      + '<li>Ice cream in litres, ice tube in KG, Ambewela and CBL in Rs net without tax; returns taken off. Ice Tube Colombo and Galle have one target. Last Year Sale = the whole month, from the monthly sales summary; Ice Tube Colombo has the CCS (Ceylon Cold Stores) sale in it, as the ERP has. The ERP litres leave out multi packs and POPS, whose size is not in the item name.</li>'
       + (X.miss.length ? '<li><b>Not received for ' + dm(X.yd) + ': ' + X.miss.join(', ') + '.</b></li>' : '') + '</ol></div></div>';
   }
   function pane() {
@@ -115,18 +116,18 @@ table.mst td.wa{background:#fff1c2}table.mst .sm{display:block;font-size:11px;fo
   function xlsx(X) {
     const ext = {fmts: [[170, '#,##0;[Red](#,##0);"-"'], [171, '#,##0;(#,##0);"-"'], [172, '[Red]#,##0;[Color10]"+"#,##0;"-"'], [173, '0.0%']], fills: ['<fill><patternFill patternType="solid"><fgColor rgb="FFFFF1C2"/><bgColor indexed="64"/></patternFill></fill>'],
       xs: [[170, 0, 0, 1, 'right'], [170, 0, 6, 1, 'right'], [171, 1, 5, 1, 'right'], [172, 1, 3, 1, 'right'], [172, 1, 5, 1, 'right'], [173, 0, 0, 1, 'right'], [173, 1, 5, 1, 'right'], [170, 1, 3, 1, 'right']]};   // 23 number, 24 yellow, 25 total, 26 balance, 27 total balance, 28 %, 29 total %, 30 weekly target
-    const T = (t, s) => ({t, s}), V = (v, s) => v == null ? {t: '', s} : {v: r2(v), s}, F = (f, v, s) => ({f, v: r2(v || 0), s}), L = 'ABCDEFGHIJKLMNOP', mg = [], perDay = (f, n, s) => f.day == null ? T('', s) : F(X.mRest ? 'MAX(0,M' + n + ')/' + X.mRest : '0', f.day, s);
+    const T = (t, s) => ({t, s}), V = (v, s) => v == null ? {t: '', s} : {v: r2(v), s}, F = (f, v, s) => ({f, v: r2(v || 0), s}), L = 'ABCDEFGHIJKLMNOP', mg = [], perDay = (f, n, s) => f.day == null ? T('', s) : F(X.mRest ? 'MAX(0,N' + n + ')/' + X.mRest : '0', f.day, s);
     const g = [[T('Monthly Sales: target, sales and balance of the month', 1)], [T(mName(X.a) + ', week ' + dm(X.inM[0]) + ' to ' + dm(X.inM[X.inM.length - 1]) + ', sales up to ' + dm(X.last) + '. Yellow = WhatsApp group or ERP so far, not final.', 2)], [],
-      [T('Operation', 3), T('Unit', 3), T('Monthly Target', 3), ...X.all.map(k => T(k.slice(8) + '.' + k.slice(5, 7) + '.' + k.slice(2, 4), 3)), T('Cumulative Target 01.' + X.a.slice(5, 7) + ' to ' + X.last.slice(8) + '.' + X.last.slice(5, 7), 3), T('Cumulative Sales', 3), T('Balance of the month', 3), T('Per Day (' + X.mRest + ' days left)', 3), T('% of month target', 3)]];
+      [T('Operation', 3), T('Unit', 3), T('Monthly Target', 3), T('Last Year Sale ' + mName(lyM(X.a)), 3), ...X.all.map(k => T(k.slice(8) + '.' + k.slice(5, 7) + '.' + k.slice(2, 4), 3)), T('Cumulative Target 01.' + X.a.slice(5, 7) + ' to ' + X.last.slice(8) + '.' + X.last.slice(5, 7), 3), T('Cumulative Sales', 3), T('Balance of the month', 3), T('Per Day (' + X.mRest + ' days left)', 3), T('% of month target', 3)]];
     X.G.forEach(G => { const a = g.length + 1;
-      G.R.forEach(r => { const n = g.length + 1, e = n + r.span - 1, f = r.f, one = !f; if (f && r.span > 1) 'CKLMNO'.split('').forEach(c => mg.push(c + n + ':' + c + e));
-        g.push([T(r.l.name, 4), T(r.l.unit, 4), one ? T('', 23) : V(f.T, 23), ...r.c.map(c => V(c.v, c.v != null && c.src !== 'erp' ? 24 : 23)),
-          ...(one ? [T('', 23), T('', 23), T('', 26), T('', 23), T('', 28)] : [f.T == null ? T('', 23) : F('C' + n + '*' + X.mGone + '/' + X.wAll, f.cT, 23), F(r2(f.before) + '+SUM(D' + n + ':J' + e + ')', f.mtd, 23), f.T == null ? T('', 26) : F('C' + n + '-L' + n, f.bal, 26), perDay(f, n, 23), f.T ? {f: 'L' + n + '/C' + n, v: f.mtd / f.T, s: 28} : T('', 28)])]); });
+      G.R.forEach(r => { const n = g.length + 1, e = n + r.span - 1, f = r.f, one = !f; if (f && r.span > 1) 'CDLMNOP'.split('').forEach(c => mg.push(c + n + ':' + c + e));
+        g.push([T(r.l.name, 4), T(r.l.unit, 4), one ? T('', 23) : V(f.T, 23), one ? T('', 23) : V(f.ly, 23), ...r.c.map(c => V(c.v, c.v != null && c.src !== 'erp' ? 24 : 23)),
+          ...(one ? [T('', 23), T('', 23), T('', 26), T('', 23), T('', 28)] : [f.T == null ? T('', 23) : F('C' + n + '*' + X.mGone + '/' + X.wAll, f.cT, 23), F(r2(f.before) + '+SUM(E' + n + ':K' + e + ')', f.mtd, 23), f.T == null ? T('', 26) : F('C' + n + '-M' + n, f.bal, 26), perDay(f, n, 23), f.T ? {f: 'M' + n + '/C' + n, v: f.mtd / f.T, s: 28} : T('', 28)])]); });
       const z = g.length, n = z + 1, t = G.t, S1 = (c, v) => F('SUM(' + c + a + ':' + c + z + ')', v, 25);
-      g.push([T(G.name + ' TOTAL', 17), T(G.unit, 17), S1('C', t.T), ...t.c.map((v, i) => S1(L[3 + i], v)), S1('K', t.cT), S1('L', t.mtd), t.T == null ? T('', 27) : F('C' + n + '-L' + n, t.bal, 27), perDay(t, n, 25), t.T ? {f: 'L' + n + '/C' + n, v: t.mtd / t.T, s: 29} : T('', 29)]); });
+      g.push([T(G.name + ' TOTAL', 17), T(G.unit, 17), S1('C', t.T), S1('D', t.ly), ...t.c.map((v, i) => S1(L[4 + i], v)), S1('L', t.cT), S1('M', t.mtd), t.T == null ? T('', 27) : F('C' + n + '-M' + n, t.bal, 27), perDay(t, n, 25), t.T ? {f: 'M' + n + '/C' + n, v: t.mtd / t.T, s: 29} : T('', 29)]); });
     g.push([], [T('Working days = ' + RTXT[rule()] + '. Cumulative Target = month target / ' + X.wAll + ' working days x ' + X.mGone + ' days passed. Balance = Monthly Target less Cumulative Sales (red = still to sell, green + = over the target). Per Day = Balance / ' + X.mRest + ' working days left.', 2)]);
     if (X.miss.length) g.push([T('Not received for ' + dm(X.yd) + ': ' + X.miss.join(', ') + '.', 2)]);
-    return ccXlsx('Monthly Sales ' + X.last + '.xlsx', 'Monthly Sales', g, mg, [27, 8, 14, ...Array(7).fill(12.5), 15, 14, 14, 15, 11], 4, ext);
+    return ccXlsx('Monthly Sales ' + X.last + '.xlsx', 'Monthly Sales', g, mg, [27, 8, 14, 15, ...Array(7).fill(12.5), 15, 14, 14, 15, 11], 4, ext);
   }
   window.MS_TEST = {S, calc, xlsx, load};
   const card = m => '<div class="card mcard" data-mod="msales" data-go="items"><b>Sales Team &middot; ' + esc(m.name) + '</b> <span class="badge b-live">Live</span><div class="hint">' + esc(m.sub) + '</div></div>';
