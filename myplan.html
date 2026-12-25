@@ -187,6 +187,12 @@ body{padding:10px 12px}
 .em-op>b{padding-top:4px} .em-chips{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin:2px 0}
 .em button.em-chip{border-radius:99px;font-size:8.8pt;padding:3px 10px;background:var(--blues);border-color:#c7d6fb} .em button.em-chip.out{background:var(--p2s);border-color:#f3d9ad}
 @media screen and (max-width:760px){.em .rt-f{grid-template-columns:1fr auto}.em .rt-f>b{grid-column:1/3}.em-op{grid-template-columns:1fr}}
+.em-item{margin:6px 0} .em-item .rt-card{margin:0;border-top-left-radius:0;border-top-right-radius:0;border-top:0}
+.em button.em-head{display:flex;align-items:center;gap:9px;width:100%;text-align:left;padding:10px 12px;border-left:6px solid var(--p2);border-radius:10px;font-size:10.5pt;color:var(--navy)}
+.em button.em-head:hover{background:var(--blues)} .em button.em-head.P1{border-left-color:var(--p1)} .em button.em-head.P3,.em button.em-head.sent{border-left-color:var(--p3)}
+.em-item.open>button.em-head{background:var(--blues);border-bottom-left-radius:0;border-bottom-right-radius:0}
+.em-head .em-ar{flex:none;width:12px;color:var(--muted);transition:transform .15s} .em-item.open .em-ar{transform:rotate(90deg)}
+.em-head .em-ht{flex:1;min-width:0;font-weight:700;overflow-wrap:anywhere}
 @media print{.em-row,.em-lang,.em-book{display:none!important}}
 </style>
 </head>
@@ -547,7 +553,7 @@ function renderR() {
 }
 
 // ---------- tab 4: Emails to Send (v12.0). The page only prepares and copies; the email is sent by hand from Outlook ----------
-const M = {list: [], date: '', lang: {}, ready: false, err: '', book: null, bookErr: '', showBook: false, q: '', fold: {}};
+const M = {list: [], date: '', lang: {}, ready: false, err: '', book: null, bookErr: '', showBook: false, q: '', fold: {}, open: {}};   // open: the emails that are unfolded (v12.7: only the headlines are shown)
 const mbox = $('tab-emails'), HOME = '@icemanlk.com';
 const ts = s => Date.parse(s || '') || 0, dayOf = s => ts(s) ? ymd(new Date(ts(s))) : '';
 const mails = s => String(s || '').match(/[^\s<>;,"()]+@[^\s<>;,"()]+\.[^\s<>;,"()]+/g) || [];
@@ -571,7 +577,7 @@ function mergeM(src) {
 async function pullEmails() { const r = await api('/rest/v1/my_emails?select=data'); M.err = ''; if (mergeM(r.map(x => x.data)) && view === 'emails' && !mbox.contains(document.activeElement)) renderM(); count(); }
 function keepM(x) { dirty.emails[x.id] = x; count(); queue(); }
 function touchM(x) { x.updatedAt = new Date(Math.max(Date.now(), ts(x.updatedAt) + 1)).toISOString(); keepM(x); }
-function markM(x, on) { x.sentMarkAt = new Date(Math.max(Date.now(), ts(x.sentMarkAt) + 1)).toISOString(); x.sentAt = on ? x.sentMarkAt : ''; keepM(x); renderM(); }
+function markM(x, on) { x.sentMarkAt = new Date(Math.max(Date.now(), ts(x.sentMarkAt) + 1)).toISOString(); x.sentAt = on ? x.sentMarkAt : ''; if (on) delete M.open[x.id]; keepM(x); renderM(); }
 
 // body: HTML when it starts with "<", else plain text with **bold**, "- " / "1. " lists and | a | b | tables
 function bodyHtml(s) {
@@ -658,19 +664,34 @@ function mcard(x) {
   b.appendChild(btn('', sent ? '↩ Sent mark එක අයින් කරන්න' : '✓ යැව්වා කියලා mark කරන්න', () => markM(x, !sent)));
   b.appendChild(msg); c.appendChild(b); paint(); return c;
 }
-function addMail() { const x = {id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date: M.date && M.date > today() ? M.date : today(), title: '', reply: false, thread: '', subject: '', to: '', cc: '', bodySi: '', bodyEn: '', priority: 'P2', deadline: '', note: '', createdAt: now(), sentAt: '', sentMarkAt: ''}; if (M.date && M.date < today()) M.date = ''; M.list.push(x); touchM(x); renderM(); const f = mbox.querySelector('[data-id="' + x.id + '"] .em-title'); if (f) { f.scrollIntoView({block: 'center'}); f.focus(); } }
-function fold(key, title, list) { if (!list.length) return; const d = mk('details'), s = mk('summary', '', title + ' (' + list.length + ')'); d.open = !!M.fold[key]; d.appendChild(s); const fill = () => { if (d.open && d.childNodes.length === 1) list.forEach(x => d.appendChild(mcard(x))); }; d.addEventListener('toggle', () => { M.fold[key] = d.open; fill(); }); fill(); mbox.appendChild(d); }
+// v12.7 (Oshan, 2026-12-25): one line per email; a click on the headline unfolds the email, another click folds it again
+const headOf = x => x.title || subjectOf(x) || '(නමක් නැති email එකක්)';
+function mrow(x) {
+  const sent = !!x.sentAt, day = M.date || today(), pr = /^P[123]$/.test(x.priority) ? x.priority : 'P2', it = mk('div', 'em-item'); it.dataset.row = x.id;
+  const ht = mk('span', 'em-ht', headOf(x)), h = btn('em-head ' + pr + (sent ? ' sent' : ''), '', () => { if (M.open[x.id]) delete M.open[x.id]; else M.open[x.id] = 1; paint(); tools(); });
+  h.append(mk('span', 'em-ar', '▶'), mk('span', 'pill ' + pr.toLowerCase(), pr), ht);
+  if (sent) h.appendChild(mk('span', 'pill done', '✓ ' + dmy(dayOf(x.sentAt)))); else {
+    if (x.deadline && x.deadline < today()) h.appendChild(mk('span', 'pill over', 'Deadline පහු වෙලා'));
+    if (x.date && x.date < day) h.appendChild(mk('span', 'pill over', '↪ ' + dmy(x.date)));
+    if (!x.reply && !mails(x.to).length) h.appendChild(mk('span', 'pill over', 'To නැහැ'));
+  }
+  const paint = () => { const o = !!M.open[x.id]; it.classList.toggle('open', o); h.setAttribute('aria-expanded', o); const c = it.children[1]; if (c) c.remove(); if (o) { const n = mcard(x); n.addEventListener('input', () => { ht.textContent = headOf(x); }); it.appendChild(n); } };
+  it.appendChild(h); paint(); return it;
+}
+function tools() { const b = $('em-shut'); if (b) b.style.display = Object.keys(M.open).length ? '' : 'none'; }
+function addMail() { const x = {id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date: M.date && M.date > today() ? M.date : today(), title: '', reply: false, thread: '', subject: '', to: '', cc: '', bodySi: '', bodyEn: '', priority: 'P2', deadline: '', note: '', createdAt: now(), sentAt: '', sentMarkAt: ''}; if (M.date && M.date < today()) M.date = ''; M.list.push(x); M.open[x.id] = 1; touchM(x); renderM(); const f = mbox.querySelector('[data-id="' + x.id + '"] .em-title'); if (f) { f.scrollIntoView({block: 'center'}); f.focus(); } }
+function fold(key, title, list) { if (!list.length) return; const d = mk('details'), s = mk('summary', '', title + ' (' + list.length + ')'); d.open = !!M.fold[key]; d.appendChild(s); const fill = () => { if (d.open && d.childNodes.length === 1) list.forEach(x => d.appendChild(mrow(x))); }; d.addEventListener('toggle', () => { M.fold[key] = d.open; fill(); }); fill(); mbox.appendChild(d); }
 function renderM() {
   mbox.textContent = ''; const day = M.date || today(), top = mk('div', 'rt-top tk-ui');
   top.appendChild(btn('main', '+ Email එකක්', addMail)); top.append('දිනය: '); top.appendChild(dayIn(day, 'දිනය', v => { M.date = v === today() ? '' : v; renderM(); }));
   if (day !== today()) top.appendChild(btn('', 'අද', () => { M.date = ''; renderM(); }));
-  top.appendChild(btn(M.showBook ? 'on' : '', '📇 Address book', () => { M.showBook = !M.showBook; renderM(); })); top.appendChild(mk('span', 'mp-save', 'ලියන ගමන් save වෙනවා')); mbox.appendChild(top);
+  top.appendChild(btn(M.showBook ? 'on' : '', '📇 Address book', () => { M.showBook = !M.showBook; renderM(); })); const sh = btn('', 'ඔක්කොම වහන්න', () => { M.open = {}; renderM(); }); sh.id = 'em-shut'; top.appendChild(sh); top.appendChild(mk('span', 'mp-save', 'ලියන ගමන් save වෙනවා')); mbox.appendChild(top); tools();
   if (M.showBook) mbox.appendChild(book());
   if (M.err) mbox.appendChild(mk('div', 'rt-warn em-bad', 'Emails load වුණේ නැහැ: ' + M.err)); else if (!M.ready && !M.list.length) { mbox.appendChild(mk('div', 'mp-empty', 'Loading...')); return; }
   const by = (a, b) => (a.priority || 'P2').localeCompare(b.priority || 'P2') || (a.deadline || '9999').localeCompare(b.deadline || '9999') || (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || '');
   const u = unsent(day).sort(by), all = liveM(), s = all.filter(x => x.sentAt && (dayOf(x.sentAt) === day || x.date === day)).sort((a, b) => ts(b.sentAt) - ts(a.sentAt)), fut = all.filter(x => !x.sentAt && x.date > day).sort((a, b) => a.date.localeCompare(b.date) || by(a, b));
   const sm = mk('div', 'rt-sum'); [[u.length, 'යවන්න තියෙන emails'], [u.filter(x => x.date < day).length, 'කලින් දවස් වලින් ඉතුරු ඒවා'], [u.filter(x => outside(x.to + ';' + x.cc).length).length, 'පිට company වලට යන ඒවා'], [s.length, 'මේ දවසේ යැව්ව ඒවා']].forEach(q => { const d = mk('div'); d.appendChild(mk('b', '', q[0])); d.appendChild(mk('span', '', q[1])); sm.appendChild(d); }); mbox.appendChild(sm);
-  u.forEach(x => mbox.appendChild(mcard(x))); if (!u.length) mbox.appendChild(mk('div', 'mp-empty', dmy(day) + ' දිනට යවන්න තියෙන emails නැහැ.'));
+  u.forEach(x => mbox.appendChild(mrow(x))); if (!u.length) mbox.appendChild(mk('div', 'mp-empty', dmy(day) + ' දිනට යවන්න තියෙන emails නැහැ.'));
   fold('later', 'ඉදිරි දවස් වල emails', fut); fold('sent', '✓ යැව්ව emails', s);
 }
 // address book: only what is in the database (RTN contacts, mail_cdo, mail_cdo_cc, Email Addresses page)
