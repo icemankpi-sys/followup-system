@@ -1,0 +1,135 @@
+// Iceman IMS v12.8 (2026-12-25, Oshan): Sales Team > Monthly Sales (Supabase/99, module 'msales', access = Rep Team of the operation).
+// Monthly target per operation -> what this week must bring -> sales day by day -> balance of the week.
+// A day comes from the ERP from the second morning on; yesterday comes from the WhatsApp group (typed here), because the ERP posting is one day late.
+// Week target = (month target - sold before this Monday) / working days left in the month x working days of this week, or the plain share of the month (switch).
+// Working days = Monday to Saturday without 25 December. Rs = net sales without tax. No company figure is kept in this file.
+(function () {
+  const css = document.createElement('style');
+  css.textContent = `
+.ms-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 12px}.ms-bar .sp{flex:1}.ms-bar input,.ms-bar select{padding:6px 8px}
+.ms-seg{display:inline-flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden}.ms-seg button{border:0;background:var(--surface);color:var(--ink2);padding:7px 12px;cursor:pointer}.ms-seg button.on{background:var(--primary);color:var(--primary-ink);font-weight:600}
+.adoc.ms{max-width:none;padding:16px 18px}body.ofMs .ms-sc{overflow:visible!important}@media print{.ms-sc{overflow:visible!important}table.mst th,table.mst td{-webkit-print-color-adjust:exact;print-color-adjust:exact}}.ms-sc{overflow-x:auto}
+table.mst{border-collapse:collapse;width:100%;min-width:1180px;color:#0d1b2a}table.mst th{background:#0b3c6f;color:#fff;border:1px solid #c9d3de;padding:7px 6px;text-align:center;font-size:13px}table.mst th small{display:block;font-weight:400;opacity:.85}
+table.mst td{border:1px solid #c9d3de;padding:7px 8px;font-size:13px;background:#fff}table.mst .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}table.mst td:first-child{font-weight:600;white-space:nowrap}
+table.mst td.ccs{border-left:4px solid #1565c0}table.mst td.dis{border-left:4px solid #2e7d32}table.mst tr.tot td{background:#dfe8f5;font-weight:700;border-bottom:2px solid #0d1b2a}
+table.mst td.wa{background:#fff1c2}table.mst .sm{display:block;font-size:11px;font-weight:400;color:#5a6b7d}table.mst .dn{color:#b3261e}table.mst .up{color:#1b6e36}table.mst td.key{background:#eef3ff;font-weight:700}table.mst tr.tot td.key{background:#cfdcf0}
+.ms-leg{display:inline-block;width:12px;height:12px;background:#fff1c2;border:1px solid #c9d3de;vertical-align:-2px;margin-right:4px}
+.ms-in{width:170px;text-align:right;padding:6px 8px}.ms-in.ok{border-color:var(--ok);background:var(--ok-soft)}.ms-in.bad{border-color:var(--danger);background:var(--danger-soft)}`;
+  document.head.appendChild(css);
+  const p2 = n => String(n).padStart(2, '0'), ymd = d => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()), pd = s => { const a = s.split('-').map(Number); return new Date(a[0], a[1] - 1, a[2]); };
+  const add = (k, n) => { const d = pd(k); d.setDate(d.getDate() + n); return ymd(d); }, mon = k => add(k, -((pd(k).getDay() + 6) % 7)), dm = k => k.slice(8) + '-' + k.slice(5, 7) + '-' + k.slice(0, 4), today = () => ymd(new Date());
+  const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], mName = k => pd(k).toLocaleDateString('en-GB', {month: 'long', year: 'numeric'}), m1 = k => k.slice(0, 7) + '-01', nextM = k => { const d = pd(m1(k)); d.setMonth(d.getMonth() + 1); return ymd(d); };
+  const wd = k => pd(k).getDay() !== 0 && k.slice(5) !== '12-25', span = (a, b) => { const o = []; for (let k = a; k <= b; k = add(k, 1)) o.push(k); return o; }, r2 = v => Math.round(v * 100) / 100;
+  const S = {day: '', month: '', mode: 'left', D: null, seq: 0, pane: '', rdDay: ''};
+  const n0 = v => v == null ? '-' : v < 0 ? '(' + money0(-v) + ')' : money0(v), sum = a => { const b = a.filter(v => v != null); return b.length ? r2(b.reduce((s, v) => s + v, 0)) : null; };
+
+  async function load() {
+    const my = ++S.seq; S.day = S.day || add(today(), -1); S.month = S.month || m1(S.day); if (!$('msTop')) $('page').innerHTML = '<div class="hint">Loading...</div>';
+    try {
+      const d = await api('/rest/v1/rpc/ms_month', {method: 'POST', body: {p_month: S.month}}); if (my !== S.seq || mod !== 'msales') return;
+      d.S = {}; d.sys.forEach(([k, day, v]) => d.S[k + day] = Number(v)); d.R = {}; d.rd.forEach(x => d.R[x.key + x.day] = x); S.D = d; paint();
+    } catch (e) { if (my === S.seq) $('page').innerHTML = '<div class="card err">Could not load Monthly Sales: ' + esc(e.message) + '</div>'; }
+  }
+  // one day of one operation: {v, src: 'erp' | 'wa' | 'part', wa}. ERP when the last ERP export was made two days or more after that day, else the WhatsApp figure
+  function cell(l, k) {
+    if (k >= today()) return {v: null};
+    const e = S.D.S[l.key + k], w = S.D.R[l.key + k], a = S.D.asof[l.co] || '', ready = a >= add(k, 2);
+    if (ready && e != null) return {v: e, src: 'erp', wa: w ? Number(w.val) : null};
+    if (w) return {v: Number(w.val), src: 'wa', by: w.by, note: w.note, late: ready};
+    return !ready && e > 0 ? {v: e, src: 'part'} : {v: null};
+  }
+  function calc() {
+    const D = S.D, a = D.month, z = add(nextM(a), -1), w0 = mon(S.day), all = span(w0, add(w0, 6)), inM = all.filter(k => k >= a && k <= z), ws = inM[0], days = span(a, z);
+    const last = [add(today(), -1), inM[inM.length - 1]].sort()[0], wAll = days.filter(wd).length, wLeft = days.filter(k => k >= ws && wd(k)).length, wWeek = inM.filter(wd).length, wGone = inM.filter(k => k <= last && wd(k)).length;
+    const prev = days.filter(k => k < ws), miss = [];
+    const fig = (T, ls) => {   // ls = the operations that share this target
+      const before = sum(ls.flatMap(l => prev.map(k => cell(l, k).v))) || 0, wk = sum(ls.flatMap(l => inM.map(k => cell(l, k).v)));
+      const W = T == null ? null : S.mode === 'left' ? (wLeft ? Math.max(0, T - before) * wWeek / wLeft : 0) : wAll ? T * wWeek / wAll : 0;
+      return {T, W, before, wk, cT: W == null ? null : wWeek ? W * wGone / wWeek : 0, bal: W == null ? null : W - (wk || 0), mtd: before + (wk || 0)};
+    };
+    const G = []; D.lines.forEach(l => { let g = G.find(x => x.name === l.grp); if (!g) G.push(g = {name: l.grp, unit: l.unit, rows: []}); g.rows.push(l); });
+    const yd = add(today(), -1);
+    G.forEach(g => {
+      g.R = g.rows.map(l => { const mates = g.rows.filter(x => x.tkey === l.tkey), first = mates[0] === l, t = D.targets[l.tkey]; if (inM.includes(yd) && wd(yd) && cell(l, yd).v == null) miss.push(l.name);
+        return {l, c: all.map(k => inM.includes(k) ? cell(l, k) : {out: 1, v: null}), first, span: mates.length, f: first ? fig(t == null ? null : Number(t), mates) : null}; });
+      const F = g.R.filter(r => r.f).map(r => r.f), s = n => sum(F.map(f => f[n])); g.t = {c: all.map((k, i) => sum(g.R.map(r => r.c[i].v))), T: s('T'), W: s('W'), wk: s('wk'), cT: s('cT'), mtd: s('mtd')}; g.t.bal = g.t.W == null ? null : g.t.W - (g.t.wk || 0);
+    });
+    return {G, all, inM, ws, last, wAll, wLeft, wWeek, wGone, miss, yd, a, z};
+  }
+  const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 + '%' : '';
+  const balTd = (f, rs, x) => { if (f.bal == null) return '<td class="n key"' + rs + '>-</td>'; const b = Math.round(f.bal); return '<td class="n key"' + rs + '>' + (b > 0 ? '<span class="dn">' + money0(b) + '</span><span class="sm">' + (x.rest ? money0(b / x.rest) + ' a day' : 'short') + '</span>' : '<span class="up">' + (b < 0 ? '+' + money0(-b) : '0') + '</span><span class="sm">week target done</span>') + '</td>'; };
+  function cTd(c) {
+    if (c.v == null) return '<td class="n">' + (c.out ? '' : '-') + '</td>';
+    const gap = c.src === 'erp' && c.wa ? (c.v - c.wa) / c.wa : 0, big = Math.abs(gap) > .1;
+    return '<td class="n' + (c.src === 'erp' ? '' : ' wa') + '" title="' + (c.src === 'erp' ? 'ERP' + (c.wa != null ? '. WhatsApp said ' + n0(c.wa) : '') : c.src === 'part' ? 'ERP, posting may not be finished' : 'WhatsApp group' + (c.note ? ': ' + esc(c.note) : '')) + '">' + n0(c.v) + (c.src === 'part' ? '<span class="sm">ERP so far</span>' : c.late ? '<span class="sm">not in ERP</span>' : big ? '<span class="sm">WhatsApp ' + n0(c.wa) + '</span>' : '') + '</td>';
+  }
+  function doc(X) {
+    X.rest = X.inM.filter(k => k > X.last && wd(k)).length;
+    const tail = (f, rs) => '<td class="n"' + rs + '>' + (f.cT == null ? '-' : n0(f.cT)) + '</td><td class="n"' + rs + '>' + (f.wk == null ? '-' : n0(f.wk)) + (f.W ? '<span class="sm">' + pct(f.wk || 0, f.W) + '</span>' : '') + '</td>' + balTd(f, rs, X) + '<td class="n"' + rs + '>' + n0(f.mtd) + '<span class="sm">' + (f.T ? pct(f.mtd, f.T) : '') + '</span></td>';
+    return '<div class="adoc ms" data-official><div class="adoc-h"><div><div class="adoc-co">Iceman · Sales Team</div><h2 class="pt">Monthly Sales: target and balance of the week</h2><div class="hint">' + mName(X.a) + ' · week ' + dm(X.inM[0]) + ' to ' + dm(X.inM[X.inM.length - 1]) + ' · sales up to ' + dm(X.last) + '</div></div></div>'
+      + '<div class="ms-sc"><table class="mst"><thead><tr><th>Operation</th><th>Monthly Target</th><th>Weekly Target</th>' + X.all.map(k => '<th>' + k.slice(8) + '.' + k.slice(5, 7) + '.' + k.slice(2, 4) + '<small>' + DOW[pd(k).getDay()] + '</small></th>').join('') + '<th>Cumulative Target<small>to ' + X.last.slice(8) + '.' + X.last.slice(5, 7) + '</small></th><th>Cumulative Sales<small>this week</small></th><th>Balance<small>of the week</small></th><th>Month to date<small>of month target</small></th></tr></thead><tbody>'
+      + X.G.map(g => g.R.map(r => { const rs = r.span > 1 ? ' rowspan="' + r.span + '" style="vertical-align:middle"' : '', f = r.f;
+        return '<tr><td class="' + r.l.co.toLowerCase() + '">' + esc(r.l.name) + '</td>' + (f ? '<td class="n"' + rs + '>' + (f.T == null ? '-' : n0(f.T)) + '</td><td class="n key"' + rs + '>' + (f.W == null ? '-' : n0(f.W)) + '</td>' : '') + r.c.map(cTd).join('') + (f ? tail(f, rs) : '') + '</tr>'; }).join('')
+        + '<tr class="tot"><td>' + g.name + ' TOTAL <span class="sm" style="display:inline">' + g.unit + '</span></td><td class="n">' + n0(g.t.T) + '</td><td class="n key">' + n0(g.t.W) + '</td>' + g.t.c.map(v => '<td class="n">' + (v == null ? '-' : n0(v)) + '</td>').join('') + tail(g.t, '') + '</tr>').join('')
+      + '</tbody></table></div><div class="adoc-n"><b>Notes</b><ol>'
+      + '<li><span class="ms-leg"></span>Yellow = not the final ERP figure: yesterday\'s sale from the WhatsApp group (or the ERP so far). It is replaced by the ERP figure the next morning.</li>'
+      + '<li>' + (S.mode === 'left' ? 'Weekly Target = (month target less what was sold before ' + dm(X.ws) + ') / ' + X.wLeft + ' working days left in the month x ' + X.wWeek + ' working days of this week.' : 'Weekly Target = month target / ' + X.wAll + ' working days of the month x ' + X.wWeek + ' working days of this week.') + ' Working days = Monday to Saturday without 25 December. Balance = Weekly Target less Cumulative Sales.</li>'
+      + '<li>Ice cream in litres, ice tube in KG, Ambewela and CBL in Rs net without tax; returns taken off. Ice Tube Colombo and Galle have one target. The ERP litres leave out multi packs and POPS, whose size is not in the item name.</li>'
+      + (X.miss.length ? '<li><b>Not received for ' + dm(X.yd) + ': ' + X.miss.join(', ') + '.</b></li>' : '') + '</ol></div></div>';
+  }
+  function pane() {
+    const D = S.D, ed = D.lines.filter(l => l.edit), tg = D.lines.filter(l => l.tkey === l.key);
+    if (S.pane === 'rd') { const k = S.rdDay; return '<div class="card noprint"><h3>Sale from the WhatsApp group</h3><div class="ms-bar"><label>Sale of <input type="date" id="msRd" value="' + k + '" max="' + today() + '"></label><span class="hint">Type the figure and press Tab: it saves at once. Empty = not received.</span></div><div class="wrap"><table><thead><tr><th>Operation</th><th>Unit</th><th class="n">Sale</th><th>Entered</th></tr></thead><tbody>'
+      + ed.map(l => { const w = D.R[l.key + k]; return '<tr><td>' + esc(l.name) + '</td><td>' + l.unit + '</td><td class="n"><input class="ms-in" type="number" min="0" step="0.01" data-rd="' + l.key + '" aria-label="' + esc(l.name) + '" value="' + (w ? w.val : '') + '"></td><td class="hint">' + (w ? esc((w.by || '') + (w.note ? ': ' + w.note : '')) : '') + '</td></tr>'; }).join('') + '</tbody></table></div><div id="msMsg" role="status" style="min-height:20px"></div></div>'; }
+    if (S.pane === 'tg') return '<div class="card noprint"><h3>Monthly targets, ' + mName(D.month) + '</h3><div class="wrap"><table><thead><tr><th>Operation</th><th>Unit</th><th class="n">Target</th></tr></thead><tbody>' + tg.map(l => '<tr><td>' + esc(l.name) + (l.key === 'ITC' ? ' + GALLE' : '') + '</td><td>' + l.unit + '</td><td class="n"><input class="ms-in" type="number" min="0" step="1" data-tg="' + l.key + '" aria-label="Target ' + esc(l.name) + '" value="' + (D.targets[l.key] == null ? '' : D.targets[l.key]) + '"></td></tr>').join('') + '</tbody></table></div><div id="msMsg" role="status" style="min-height:20px"></div></div>';
+    return '';
+  }
+  function paint() {
+    const D = S.D, X = calc(), ed = D.lines.some(l => l.edit); window.MS_X = X;
+    $('page').innerHTML = '<div id="msTop" class="noprint"><h2 class="pt">Monthly Sales <span class="hint">Target of the month, what this week must bring, and the balance</span></h2><div class="ms-bar"><button class="btn" id="msP">&lsaquo; Week</button><input type="date" id="msD" value="' + S.day + '" aria-label="Date in the week"><button class="btn" id="msN">Week &rsaquo;</button><button class="btn" id="msT">This week</button>'
+      + '<select id="msM" aria-label="Target month">' + [...new Set([m1(mon(S.day)), m1(add(mon(S.day), 6))])].map(m => '<option value="' + m + '"' + (m === S.month ? ' selected' : '') + '>' + mName(m) + '</option>').join('') + '</select>'
+      + '<span class="ms-seg" title="How the weekly target is worked out"><button data-w="left" class="' + (S.mode === 'left' ? 'on' : '') + '">What is left of the month</button><button data-w="even" class="' + (S.mode === 'even' ? 'on' : '') + '">Equal share</button></span><span class="sp"></span>'
+      + (ed ? '<button class="btn' + (X.miss.length ? ' p' : '') + '" id="msRdB">WhatsApp sale' + (X.miss.length ? ' (' + X.miss.length + ' missing)' : '') + '</button>' : '') + (D.admin ? '<button class="btn" id="msTgB">Targets</button>' : '') + '<button class="btn" id="msPr">Print / PDF</button><button class="btn" id="msX">&#11015; Excel</button></div></div><div id="msPane">' + pane() + '</div>' + doc(X);
+    const go2 = k => { if (!/^\d{4}-\d\d-\d\d$/.test(k)) return; S.day = k > today() ? today() : k; S.month = m1(S.day); load(); };
+    $('msP').onclick = () => go2(add(S.day, -7)); $('msN').onclick = () => go2(add(S.day, 7)); $('msN').disabled = mon(S.day) >= mon(today()); $('msT').onclick = () => go2(add(today(), -1)); $('msD').onchange = e => go2(e.target.value);
+    $('msM').onchange = e => { S.month = e.target.value; load(); };
+    document.querySelectorAll('#page .ms-seg button').forEach(b => b.onclick = () => { S.mode = b.dataset.w; paint(); });
+    const open = p => { S.pane = S.pane === p ? '' : p; S.rdDay = S.rdDay || add(today(), -1); paint(); };
+    if ($('msRdB')) $('msRdB').onclick = () => open('rd'); if ($('msTgB')) $('msTgB').onclick = () => open('tg');
+    $('msPr').onclick = () => { const t = document.title; document.title = 'Monthly Sales ' + X.last; window.print(); setTimeout(() => document.title = t, 500); }; $('msX').onclick = () => xlsx(X);
+    bindPane();
+  }
+  function bindPane() {
+    if ($('msRd')) $('msRd').onchange = e => { S.rdDay = e.target.value || S.rdDay; S.month = m1(S.rdDay); if (mon(S.rdDay) !== mon(S.day)) S.day = S.rdDay; load(); };
+    document.querySelectorAll('#msPane .ms-in').forEach(i => { i.onwheel = () => i.blur(); i.onchange = () => save(i); });
+  }
+  async function save(i) {
+    const say = (t, bad) => { const m = $('msMsg'); if (m) { m.textContent = t; m.style.color = bad ? 'var(--danger)' : 'var(--ok)'; } }, raw = i.value.trim(), v = raw === '' ? null : Number(raw), rd = i.dataset.rd, D = S.D, k = S.rdDay; i.classList.remove('ok', 'bad');
+    if (i.validity.badInput || v != null && !(v >= 0)) { i.classList.add('bad'); return say('Not saved: type a number of 0 or more.', true); }
+    try {
+      if (rd) { await api('/rest/v1/rpc/ms_put_rd', {method: 'POST', body: {p_day: k, p_key: rd, p_val: v}}); if (v == null) delete D.R[rd + k]; else D.R[rd + k] = {key: rd, day: k, val: v, by: me.full_name || me.username}; }
+      else { await api('/rest/v1/rpc/ms_put_target', {method: 'POST', body: {p_month: D.month, p_key: i.dataset.tg, p_target: v}}); if (v == null) delete D.targets[i.dataset.tg]; else D.targets[i.dataset.tg] = v; }
+      i.classList.add('ok'); say('Saved.'); const el = document.querySelector('#page .adoc.ms'); if (el && D === S.D) { const X = calc(); window.MS_X = X; el.outerHTML = doc(X); $('msX').onclick = () => xlsx(X); }   // the form stays as it is, so the next box keeps the cursor
+    } catch (e) { i.classList.add('bad'); say('Not saved: ' + e.message, true); }
+  }
+  // ---------- Excel: as on the screen, totals and balance as formulas ----------
+  function xlsx(X) {
+    const ext = {fmts: [[170, '#,##0;[Red](#,##0);"-"'], [171, '#,##0;(#,##0);"-"'], [172, '[Red]#,##0;[Color10]"+"#,##0;"-"'], [173, '0.0%']], fills: ['<fill><patternFill patternType="solid"><fgColor rgb="FFFFF1C2"/><bgColor indexed="64"/></patternFill></fill>'],
+      xs: [[170, 0, 0, 1, 'right'], [170, 0, 6, 1, 'right'], [171, 1, 5, 1, 'right'], [172, 1, 3, 1, 'right'], [172, 1, 5, 1, 'right'], [173, 0, 0, 1, 'right'], [173, 1, 5, 1, 'right'], [170, 1, 3, 1, 'right']]};   // 23 number, 24 yellow, 25 total, 26 balance, 27 total balance, 28 %, 29 total %, 30 weekly target
+    const T = (t, s) => ({t, s}), V = (v, s) => v == null ? {t: '', s} : {v: r2(v), s}, F = (f, v, s) => ({f, v: r2(v || 0), s}), L = 'ABCDEFGHIJKLMNOP', mg = [];
+    const g = [[T('Monthly Sales: target and balance of the week', 1)], [T(mName(X.a) + ', week ' + dm(X.inM[0]) + ' to ' + dm(X.inM[X.inM.length - 1]) + ', sales up to ' + dm(X.last) + '. Yellow = WhatsApp group or ERP so far, not final.', 2)], [],
+      [T('Operation', 3), T('Unit', 3), T('Monthly Target', 3), T('Weekly Target', 3), ...X.all.map(k => T(k.slice(8) + '.' + k.slice(5, 7) + '.' + k.slice(2, 4), 3)), T('Cumulative Target to ' + X.last.slice(8) + '.' + X.last.slice(5, 7), 3), T('Cumulative Sales', 3), T('Balance of the week', 3), T('Month to date', 3), T('% of month target', 3)]];
+    X.G.forEach(G => { const a = g.length + 1;
+      G.R.forEach(r => { const n = g.length + 1, e = n + r.span - 1, f = r.f, one = !f; if (f && r.span > 1) 'CDLMNOP'.split('').forEach(c => mg.push(c + n + ':' + c + e));
+        g.push([T(r.l.name, 4), T(r.l.unit, 4), one ? T('', 23) : V(f.T, 23), one ? T('', 30) : V(f.W, 30), ...r.c.map(c => V(c.v, c.v != null && c.src !== 'erp' ? 24 : 23)),
+          ...(one ? [T('', 23), T('', 23), T('', 26), T('', 23), T('', 28)] : [V(f.cT, 23), F('SUM(E' + n + ':K' + e + ')', f.wk, 23), f.W == null ? T('', 26) : F('D' + n + '-M' + n, f.bal, 26), F(r2(f.before) + '+M' + n, f.mtd, 23), f.T ? {f: 'O' + n + '/C' + n, v: f.mtd / f.T, s: 28} : T('', 28)])]); });
+      const z = g.length, n = z + 1, t = G.t, S1 = (c, v) => F('SUM(' + c + a + ':' + c + z + ')', v, 25);
+      g.push([T(G.name + ' TOTAL', 17), T(G.unit, 17), S1('C', t.T), S1('D', t.W), ...t.c.map((v, i) => S1(L[4 + i], v)), S1('L', t.cT), S1('M', t.wk), F('D' + n + '-M' + n, t.bal, 27), S1('O', t.mtd), t.T ? {f: 'O' + n + '/C' + n, v: t.mtd / t.T, s: 29} : T('', 29)]); });
+    g.push([], [T((S.mode === 'left' ? 'Weekly Target = (month target less what was sold before ' + dm(X.ws) + ') / ' + X.wLeft + ' working days left x ' + X.wWeek + ' working days of this week.' : 'Weekly Target = month target / ' + X.wAll + ' working days x ' + X.wWeek + ' working days of this week.') + ' Balance: red = still to sell, green + = over the target.', 2)]);
+    if (X.miss.length) g.push([T('Not received for ' + dm(X.yd) + ': ' + X.miss.join(', ') + '.', 2)]);
+    return ccXlsx('Monthly Sales ' + X.last + '.xlsx', 'Monthly Sales', g, mg, [27, 8, 14, 14, ...Array(7).fill(12.5), 15, 14, 14, 15, 11], 4, ext);
+  }
+  window.MS_TEST = {S, calc, xlsx, load};
+  const card = m => '<div class="card mcard" data-mod="msales" data-go="items"><b>Sales Team &middot; ' + esc(m.name) + '</b> <span class="badge b-live">Live</span><div class="hint">' + esc(m.sub) + '</div></div>';
+  window.MODULE_PAGES = window.MODULE_PAGES || {}; window.MODULE_PAGES.msales = {items: load, dash: load, report: load, card};
+})();

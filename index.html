@@ -245,7 +245,7 @@ body.present .tls{font-size:13.5px}body.present .tld{font-size:13px}body.present
 <script src="ims-live.js?v=5"></script>
 <script src="ims-team.js?v=8"></script>
 <script src="ims-c40.js?v=2"></script>
-<script src="ims-myplan.js?v=2"></script><script src="ims-mail.js?v=3"></script><script src="ims-locerp.js?v=13"></script><script src="ims-cblcash.js?v=1"></script>
+<script src="ims-myplan.js?v=2"></script><script src="ims-mail.js?v=3"></script><script src="ims-locerp.js?v=13"></script><script src="ims-cblcash.js?v=1"></script><script src="ims-msales.js?v=1"></script>
 <script src="ims-app.js?v=3"></script>
 <script>
 const URL_ = 'https://wsskyomrvhcfpsdukwaw.supabase.co';
@@ -255,13 +255,14 @@ const STATUS = {open:'Open',promised:'Promised',dispute:'Dispute',action_pending
 function fixBal(r) { if (r && r.balance_now != null && r.list_amount === undefined) { r.list_amount = Number(r.amount); r.amount = Number(r.balance_now); } return r; }   // a function (not const) so ims-foc.js finds it on window
 const MODS = [
   // v7.0 (2026-12-02): Outstanding = live C40 dashboards (ims-c40.js); the old customer follow-up section is removed, data archived
-  {id:'receivable', name:'Outstanding', sub:'Live C40 dashboards Â· All Operation Total', ic:'OS', ready:true, grp:'Follow-up'},
+  {id:'receivable', name:'Outstanding', sub:'Live C40 dashboards · All Operation Total', ic:'OS', ready:true, grp:'Follow-up'},
+  {id:'msales', name:'Monthly Sales', sub:'Month target, week target, daily sales, balance', ic:'MS', ready:true, grp:'Sales Team'},   // v12.8: ims-msales.js, Supabase/99; access = Rep Team of the operation
   {id:'rep', name:'Sales Reps', sub:'Rep outstanding and to-do', ic:'SR', ready:true, grp:'Sales Team'},
   {id:'team', name:'Rep Team', sub:'Reps, outlet beat plan, Rep Day map, coverage', ic:'RT', ready:true, grp:'Sales Team'},
   {id:'outlets', name:'Outlets', sub:'Outlet profiles, location, history', ic:'OL', ready:true, grp:'Sales Team'},
   {id:'visits', name:'Visit History', sub:'Rep routes and check-ins, any date', ic:'VH', ready:true, grp:'Sales Team'},
   {id:'runs', name:'Running Chart', sub:'Start / close meter by photo', ic:'RC', ready:true, grp:'Sales Team'},
-  {id:'foc', name:'FOC', sub:'FOC not passed Â· MT-Colombo', ic:'FC', ready:true, grp:'Follow-up'},
+  {id:'foc', name:'FOC', sub:'FOC not passed · MT-Colombo', ic:'FC', ready:true, grp:'Follow-up'},
   {id:'short_expiry', name:'Short Expiry', sub:'Expired or expiring in 90 days', ic:'SE', ready:true, grp:'Follow-up'},
   {id:'grn', name:'GRN Outstanding', sub:'GRN pending and errors', ic:'GR', ready:false, grp:'Follow-up'},
   {id:'kpi', name:'KPI', sub:'KPI documents', ic:'KP', ready:false, grp:'KPI'},
@@ -269,7 +270,7 @@ const MODS = [
   {id:'collection', name:'Daily Collection', sub:'Daily collection vs weekly target', ic:'DC', ready:true, grp:'Account', views:[['items','Daily Collection','Accountants enter the week','DC'],['dash','Monthly target by operation','Weekly targets, month progress','MT'],['report','Account Report','Target vs collection, week by account','AR']]},   // v7.31: three sub items under Account
   {id:'cblcash', name:'CBL Operation', sub:'Cheque, cash and PD cheque in hand', ic:'CO', ready:true, grp:'Account', views:[['items','CBL Operation','Cheque, cash, PD cheque: daily entry','CO'],['report','CBL Operation Report','Daily and weekly, PDF / Excel','CR']]},   // v11.2: ims-cblcash.js, Supabase/85
   // v5.8: main category 'Stocks'; Daily ICE Stock = stock points enter Main Stores / Outside, Impulse / Bulk every day (ims-stock.js, Supabase/42)
-  {id:'stock', name:'Daily ICE Stock', sub:'Main Stores / Outside Â· Impulse / Bulk', ic:'IS', ready:true, grp:'Stocks'},
+  {id:'stock', name:'Daily ICE Stock', sub:'Main Stores / Outside · Impulse / Bulk', ic:'IS', ready:true, grp:'Stocks'},
   {id:'locerp', name:'LOC ERP', sub:'C40 stock value by location: ICE and CBL operations', ic:'LE', ready:true, grp:'Stocks', views:[['items','LOC ERP: ICE Operations','C40 stock value by location','LE'],['dash','LOC ERP: CBL Operations','CBL Colombo, Kandy, Galle','CB']]},   // v10.0: Admin and Stock Full access (ims-locerp.js, Supabase/76)
   // v7.35: Purchase Orders = CBL demand plans (Colombo / Kandy / Galle) and the POs raised against them (ims-po.js, Supabase/64)
   {id:'po', name:'Purchase Orders', sub:'CBL PO approval: stock, buffer, demand plan', ic:'PO', ready:true, grp:'Purchase Orders', views:[['items','PO Approval','Check chart, decisions, email','PA'],['dash','Purchase Orders','Upload and list of POs','PO'],['report','Plans, Stock & Sales','Demand plan, C40 stock and sales','PS']]}   /* v8.2: its own main category (Oshan), not under Stocks */,
@@ -362,7 +363,7 @@ const REP_SUB = ['team', 'outlets', 'visits', 'runs'];
 // Rep Team access (module 'team', 2026-11-10) also opens these four, for managers who look after reps without Sales Reps access
 const repTeamOps = () => ops.filter(o => rank(lvl(o.code, 'rep')) > 0 || rank(lvl(o.code, 'team')) > 0);
 const MY_PLAN_USER = 'icemankpi';   // v8.9: My Daily Plan shows for this login only, not for other admins
-const visibleMods = () => MODS.filter(m => m.id === 'myplan' ? me.username === MY_PLAN_USER : me.role === 'admin' || m.id === 'locerp' && ops.some(o => lvl(o.code, 'stock') === 'full') || m.id !== 'mail' && m.id !== 'locerp' &&  (REP_SUB.includes(m.id) ? repTeamOps().length > 0 : opsFor(m.id).length > 0));
+const visibleMods = () => MODS.filter(m => m.id === 'myplan' ? me.username === MY_PLAN_USER : me.role === 'admin' || m.id === 'msales' && ops.some(o => !/^(MTH|MTKH|MNG)$/.test(o.code) && rank(lvl(o.code, 'team')) > 0) || m.id === 'locerp' && ops.some(o => lvl(o.code, 'stock') === 'full') || m.id !== 'msales' && m.id !== 'mail' && m.id !== 'locerp' &&  (REP_SUB.includes(m.id) ? repTeamOps().length > 0 : opsFor(m.id).length > 0));
 const modOf = id => MODS.find(m => m.id === id);
 const myRows = () => rows.filter(r => !op || r.operation === op);
 
@@ -382,7 +383,7 @@ async function start() {
   } catch (e) { $('lerr').textContent = 'Could not load: ' + e.message; sess = null; localStorage.removeItem('fu_session'); return; }
   if (!visibleMods().length) { $('lerr').textContent = 'Your account has no access yet. Ask the Admin.'; sess = null; localStorage.removeItem('fu_session'); return; }
   $('login').hidden = true; $('app').hidden = false; $('ice').style.display = 'none';
-  $('who').textContent = (me.full_name || me.username) + ' Â· ' + (myTitle() || 'User');
+  $('who').textContent = (me.full_name || me.username) + ' · ' + (myTitle() || 'User');
   mod = visibleMods()[0].id;
   // show that data is loading, and show the reason with a retry when a read fails (before: a failed read left an empty screen)
   $('page').innerHTML = '<div class="hint">Loading your data...</div>';
@@ -395,7 +396,7 @@ async function start() {
   route();
   // a rep login with nothing linked to it: say why, so a wrong rep name or operation is found on the first sign-in (2026-11-12)
   if (me.role !== 'admin' && opsFor('rep').length && !opsFor('receivable').length && !rows.length)
-    $('page').insertAdjacentHTML('afterbegin', '<div class="card err">No outstanding is linked to this login. Rep name: "' + esc(me.rep_name || 'not set') + '" Â· operation: ' + esc(opsFor('rep').map(o => o.code).join(', ')) + '. If you have outstanding or outlets, tell your Operation Head: the rep name or the operation of this login is wrong.</div>');
+    $('page').insertAdjacentHTML('afterbegin', '<div class="card err">No outstanding is linked to this login. Rep name: "' + esc(me.rep_name || 'not set') + '" · operation: ' + esc(opsFor('rep').map(o => o.code).join(', ')) + '. If you have outstanding or outlets, tell your Operation Head: the rep name or the operation of this login is wrong.</div>');
   if (window.visitAutoStart) visitAutoStart();
 }
 // the database gives at most 1000 rows per request (Supabase limit): read page by page, 4 pages at a time (2026-11-10, Horeca list = 1811 lines)
@@ -455,8 +456,8 @@ function paintMods(keepOpen) {
     const items = ms.map(m => {
       const n = m.id === 'receivable' ? act.filter(r => !op || r.operation === op).length : 0; tot += n;
       // a module with `views` shows one sub item per view (same module and permission, different page)
-      if (m.views) return m.views.map(v => '<button title="' + esc(g + ' Â· ' + v[1]) + '" class="mod ' + (m.id === cur && page === v[0] ? 'on' : '') + '" data-mod="' + m.id + '" data-view="' + v[0] + '"><span class="ic">' + v[3] + '</span><span class="tx">' + esc(v[1]) + '<small>' + esc(v[2]) + '</small></span></button>').join('');
-      return '<button title="' + esc(g + ' Â· ' + m.name) + '" class="mod ' + (m.id === cur ? 'on' : '') + (m.ready ? '' : ' soon') + '" data-mod="' + m.id + '"><span class="ic">' + m.ic + '</span><span class="tx">' + esc(m.name) + '<small>' + esc(m.sub) + '</small></span>' + (n ? '<span class="cnt">' + n + '</span>' : '') + '</button>';
+      if (m.views) return m.views.map(v => '<button title="' + esc(g + ' · ' + v[1]) + '" class="mod ' + (m.id === cur && page === v[0] ? 'on' : '') + '" data-mod="' + m.id + '" data-view="' + v[0] + '"><span class="ic">' + v[3] + '</span><span class="tx">' + esc(v[1]) + '<small>' + esc(v[2]) + '</small></span></button>').join('');
+      return '<button title="' + esc(g + ' · ' + m.name) + '" class="mod ' + (m.id === cur ? 'on' : '') + (m.ready ? '' : ' soon') + '" data-mod="' + m.id + '"><span class="ic">' + m.ic + '</span><span class="tx">' + esc(m.name) + '<small>' + esc(m.sub) + '</small></span>' + (n ? '<span class="cnt">' + n + '</span>' : '') + '</button>';
     }).join('');
     const shut = !!grpShut[g];
     return '<div class="mg' + (shut ? ' shut' : '') + '"><button type="button" class="mgh" data-grp="' + esc(g) + '" aria-expanded="' + (shut ? 'false' : 'true') + '" title="' + esc(g) + (shut ? ': show' : ': hide') + '"><span class="mgn">' + esc(g) + '</span>'
@@ -471,9 +472,9 @@ function go(p, m) {
   if ((page === 'perm' || page === 'ctrl') && me.role !== 'admin') page = 'home';
   $('panel').classList.remove('open'); if (page === 'record') $('panel').innerHTML = '';
   document.querySelector('aside').classList.toggle('col', sbCol); $('sbToggle').innerHTML = sbCol ? '&rsaquo;' : '&lsaquo;'; $('sbToggle').title = sbCol ? 'Expand menu' : 'Collapse menu';
-  $('tabs').innerHTML = (mod === 'myplan' && ['items', 'dash', 'report', 'emails'].includes(page) ? PAGES.slice(0, 4).concat([['emails', 'Emails to Send']], PAGES.slice(4)) : PAGES).filter(x => ((x[0] !== 'perm' && x[0] !== 'ctrl') || me.role === 'admin') && !((mod === 'receivable' || mod === 'mail') && page !== 'home' && page !== 'perm' && (x[0] === 'dash' || x[0] === 'report')) && !(mod === 'locerp' && page !== 'home' && page !== 'perm' && x[0] === 'report') && !(mod === 'cblcash' && page !== 'home' && page !== 'perm' && x[0] === 'dash')).map(x => '<button data-page="' + x[0] + '" class="' + (x[0] === (page === 'record' || page === 'outlet' ? 'items' : page) ? 'on' : '') + '">' + ((mod === 'receivable' && page !== 'home' && page !== 'perm' && x[0] === 'items' && 'Dashboards') || (mod === 'mail' && x[0] === 'items' && page === 'items' && 'Email Addresses') || (mod === 'locerp' && ['items', 'dash'].includes(page) && {items: 'All ICE Operation Report', dash: 'CBL Operations'}[x[0]]) ||(mod === 'team' && ['items', 'dash', 'report'].includes(page) && {items: 'Team', dash: 'Rep Day', report: 'Coverage'}[x[0]]) || (mod === 'calendar' && ['items', 'dash', 'report'].includes(page) && {items: 'Month', dash: 'Week', report: 'Day'}[x[0]]) || (mod === 'stock' && ['items', 'dash', 'report'].includes(page) && {items: 'Daily entry', dash: 'Last 14 days', report: 'Week report'}[x[0]]) || (mod === 'myplan' && ['items', 'dash', 'report', 'emails'].includes(page) && {items: 'Daily Plan', dash: 'Discuss with Director', report: 'New RTN Cheques'}[x[0]]) || (mod === 'po' && ['items', 'dash', 'report'].includes(page) && {items: 'PO Approval', dash: 'Purchase Orders', report: 'Plans, Stock & Sales'}[x[0]]) || (mod === 'cblcash' && ['items', 'report'].includes(page) && {items: 'Daily entry', report: 'Report'}[x[0]]) || (mod === 'collection' && ['items', 'dash', 'report'].includes(page) && {items: 'Daily Collection', dash: 'Monthly target', report: 'Account Report'}[x[0]]) || x[1]) +(x[0] === 'home' && window.MY_MENTIONS && MY_MENTIONS.length ? ' <span class="nbadge" title="My to-do">' + MY_MENTIONS.length + '</span>' : '') + '</button>').join('');
+  $('tabs').innerHTML = (mod === 'myplan' && ['items', 'dash', 'report', 'emails'].includes(page) ? PAGES.slice(0, 4).concat([['emails', 'Emails to Send']], PAGES.slice(4)) : PAGES).filter(x => ((x[0] !== 'perm' && x[0] !== 'ctrl') || me.role === 'admin') && !((mod === 'receivable' || mod === 'mail' || mod === 'msales') && page !== 'home' && page !== 'perm' && (x[0] === 'dash' || x[0] === 'report')) && !(mod === 'locerp' && page !== 'home' && page !== 'perm' && x[0] === 'report') && !(mod === 'cblcash' && page !== 'home' && page !== 'perm' && x[0] === 'dash')).map(x => '<button data-page="' + x[0] + '" class="' + (x[0] === (page === 'record' || page === 'outlet' ? 'items' : page) ? 'on' : '') + '">' + ((mod === 'receivable' && page !== 'home' && page !== 'perm' && x[0] === 'items' && 'Dashboards') || (mod === 'mail' && x[0] === 'items' && page === 'items' && 'Email Addresses') || (mod === 'msales' && x[0] === 'items' && page === 'items' && 'Monthly Sales') || (mod === 'locerp' && ['items', 'dash'].includes(page) && {items: 'All ICE Operation Report', dash: 'CBL Operations'}[x[0]]) ||(mod === 'team' && ['items', 'dash', 'report'].includes(page) && {items: 'Team', dash: 'Rep Day', report: 'Coverage'}[x[0]]) || (mod === 'calendar' && ['items', 'dash', 'report'].includes(page) && {items: 'Month', dash: 'Week', report: 'Day'}[x[0]]) || (mod === 'stock' && ['items', 'dash', 'report'].includes(page) && {items: 'Daily entry', dash: 'Last 14 days', report: 'Week report'}[x[0]]) || (mod === 'myplan' && ['items', 'dash', 'report', 'emails'].includes(page) && {items: 'Daily Plan', dash: 'Discuss with Director', report: 'New RTN Cheques'}[x[0]]) || (mod === 'po' && ['items', 'dash', 'report'].includes(page) && {items: 'PO Approval', dash: 'Purchase Orders', report: 'Plans, Stock & Sales'}[x[0]]) || (mod === 'cblcash' && ['items', 'report'].includes(page) && {items: 'Daily entry', report: 'Report'}[x[0]]) || (mod === 'collection' && ['items', 'dash', 'report'].includes(page) && {items: 'Daily Collection', dash: 'Monthly target', report: 'Account Report'}[x[0]]) || x[1]) +(x[0] === 'home' && window.MY_MENTIONS && MY_MENTIONS.length ? ' <span class="nbadge" title="My to-do">' + MY_MENTIONS.length + '</span>' : '') + '</button>').join('');
   paintMods(true);
-  const needOp = ['items', 'dash', 'report'].includes(page) && modOf(mod).ready && mod !== 'receivable' && mod !== 'po' && mod !== 'myplan' && mod !== 'mail' && mod !== 'locerp' && mod !== 'cblcash';   // v7.0: Outstanding dashboards show all operations
+  const needOp = ['items', 'dash', 'report'].includes(page) && modOf(mod).ready && mod !== 'receivable' && mod !== 'po' && mod !== 'myplan' && mod !== 'mail' && mod !== 'locerp' && mod !== 'cblcash' && mod !== 'msales';   // v7.0: Outstanding dashboards show all operations
   const my = mod === 'rep' ? opsFor('rep') : REP_SUB.includes(mod) ? repTeamOps() : opsFor(mod);
   if (needOp && my.length === 1) op = my[0].code; else if (!needOp || my.length > 1) { if (!my.some(o => o.code === op)) op = ''; }
   $('bar').innerHTML = needOp && my.length > 1 ? '<select id="opSel"><option value="">All my operations</option>' + my.map(o => '<option value="' + o.code + '"' + (o.code === op ? ' selected' : '') + '>' + esc(o.code + ' - ' + o.name) + '</option>').join('') + '</select>' : '';
@@ -489,7 +490,7 @@ function pgHome() {
     if (m.ready) return (window.MODULE_PAGES && MODULE_PAGES[m.id] && MODULE_PAGES[m.id].card) ? MODULE_PAGES[m.id].card(m) : '';
     if (!m.ready) return '<div class="card mcard" data-mod="' + m.id + '" data-go="items"><b>' + esc(m.name) + '</b> <span class="badge b-soon">Coming soon</span><div class="hint">' + esc(m.sub) + '</div></div>';
     return '<div class="card mcard" data-mod="' + m.id + '" data-go="items"><b>' + esc(m.name) + '</b> <span class="badge b-live">Live</span><div class="hint">' + esc(m.sub) + '</div>'
-      + '<div style="font-size:20px;font-weight:700;margin-top:6px">' + money0(sum(act)) + '</div><div class="hint">' + act.length + ' active items Â· ' + act.filter(r => r.action_overdue).length + ' overdue Â· ' + act.filter(r => r.incomplete).length + ' incomplete</div></div>';
+      + '<div style="font-size:20px;font-weight:700;margin-top:6px">' + money0(sum(act)) + '</div><div class="hint">' + act.length + ' active items · ' + act.filter(r => r.action_overdue).length + ' overdue · ' + act.filter(r => r.incomplete).length + ' incomplete</div></div>';
   }).join('');
   const att = act.filter(r => r.promise_broken || r.action_overdue || (r.days_to_120 > 0 && r.days_to_120 <= 14))
     .sort((a, b) => (b.promise_broken - a.promise_broken) || (b.action_overdue - a.action_overdue) || (b.amount - a.amount)).slice(0, 8);
@@ -550,12 +551,12 @@ function renderItems() {
     ['a', act.filter(r => r.incomplete).length, 'Incomplete: need reason, next step, date'], ['r', act.filter(r => r.action_overdue).length, 'Action overdue'], ['r', act.filter(r => r.promise_broken).length, 'Promise broken'],
     ['g', myRows().filter(r => !isActive(r)).length, 'Settled / closed']].map(t => '<div class="tile ' + t[0] + '"><b>' + t[1] + '</b><span>' + t[2] + '</span></div>').join('');
   const f = filtered(), on = op ? ops.find(o => o.code === op) : null;
-  $('count').innerHTML = '<b>' + esc(on ? 'Showing ' + on.code + ' - ' + on.name + ' only' : 'Showing all my operations') + '</b> Â· ' + f.length + ' items in the list, balance ' + money(sum(f)) + ' &nbsp; ' + ageKey();
+  $('count').innerHTML = '<b>' + esc(on ? 'Showing ' + on.code + ' - ' + on.name + ' only' : 'Showing all my operations') + '</b> · ' + f.length + ' items in the list, balance ' + money(sum(f)) + ' &nbsp; ' + ageKey();
   $('tb').innerHTML = f.map((r, i) => '<tr class="row' + ageCls(r) + '" data-open="' + r.id + '"><td class="n sno">' + (i + 1) + '</td><td class="rno">' + esc(r.rec_code || '') + '</td><td>' + esc(r.party) + '</td><td>' + esc(r.outlet) + (!op && r.operation ? ' <span class="tag t-b">' + esc(r.operation) + '</span>' : '') + '</td><td>' + esc(r.ref_key) + '</td><td>' + esc(r.owner_name) + '</td><td class="n">' + (r.aging_days == null ? '' : r.aging_days) + '</td><td class="n">' + (r.days_to_120 == null ? '' : r.days_to_120) + '</td><td class="n"><b>' + money(r.amount) + '</b></td>'
     + '<td>' + esc(r.reason) + '</td><td>' + esc(r.next_step) + '</td><td>' + esc(r.next_date) + '</td><td><span class="st">' + STATUS[r.status] + '</span></td><td>' + (r.action_overdue ? '<span class="tag t-r">overdue</span>' : '') + (r.promise_broken ? '<span class="tag t-r">promise broken</span>' : '') + (r.incomplete && isActive(r) ? '<span class="tag t-a">incomplete</span>' : '') + '</td><td><button class="btn q" data-quick="' + r.id + '" title="Quick edit">&#9998;</button></td></tr>').join('');
   // total of the rows shown (follows every filter)
   const fo = f.filter(isO120), fu = f.filter(r => !isO120(r));
-  $('tf').innerHTML = f.length ? '<tr class="tot"><td colspan="6"><b>Total of ' + f.length + ' items shown</b><br><span class="hint">Over 120: ' + money(sum(fo)) + ' (' + fo.length + ') Â· Up to 120: ' + money(sum(fu)) + ' (' + fu.length + ')</span></td><td></td><td></td><td class="n"><b>' + money(sum(f)) + '</b></td><td colspan="6"></td></tr>' : '<tr><td colspan="15" class="hint">No items match the filters.</td></tr>';
+  $('tf').innerHTML = f.length ? '<tr class="tot"><td colspan="6"><b>Total of ' + f.length + ' items shown</b><br><span class="hint">Over 120: ' + money(sum(fo)) + ' (' + fo.length + ') · Up to 120: ' + money(sum(fu)) + ' (' + fu.length + ')</span></td><td></td><td></td><td class="n"><b>' + money(sum(f)) + '</b></td><td colspan="6"></td></tr>' : '<tr><td colspan="15" class="hint">No items match the filters.</td></tr>';
 }
 
 // ---------- Dashboard ----------
@@ -571,7 +572,7 @@ function pgDash() {
   const bk = order.map(b => [b, sum(act.filter(r => r.bucket === b))]).filter(e => e[1] > 0).map(e => [e[0], e[1], ['121-240', 'Over 240'].includes(e[0]) ? 'var(--danger)' : 'var(--accent)']);
   const roll = [['In 7 days', 0, 7], ['8 to 14 days', 8, 14], ['15 to 30 days', 15, 30], ['After 30 days', 31, 999]].map(x => [x[0], sum(act.filter(r => r.aging_days <= 120 && r.days_to_120 >= x[1] && r.days_to_120 <= x[2])), 'var(--accent)']);
   const health = [['Planned (reason, step, date)', act.filter(r => !r.incomplete).length, 'var(--ok)'], ['Incomplete', act.filter(r => r.incomplete).length, 'var(--accent)'], ['Action overdue', act.filter(r => r.action_overdue).length, 'var(--danger)'], ['Promise broken', act.filter(r => r.promise_broken).length, 'var(--danger)']];
-  $('page').innerHTML = '<h2 class="pt">' + esc(m.name) + ' dashboard</h2><div class="hint">' + (op ? 'Operation ' + esc(op) : 'All my operations') + ' Â· active items only</div><div class="grid2" style="margin-top:10px">'
+  $('page').innerHTML = '<h2 class="pt">' + esc(m.name) + ' dashboard</h2><div class="hint">' + (op ? 'Operation ' + esc(op) : 'All my operations') + ' · active items only</div><div class="grid2" style="margin-top:10px">'
     + '<div class="card"><h3>Balance by age bucket</h3>' + bars(bk, money0) + '</div>'
     + '<div class="card"><h3>Will cross 120 days (up to 120 now)</h3>' + bars(roll, money0) + '<div class="hint">Balance still collectable before it turns into Over 120.</div></div>'
     + '<div class="card"><h3>By customer chain</h3>' + bars(group(act, r => r.party, amt), money0) + '</div>'
@@ -590,7 +591,7 @@ function pgReport() {
   const tbl = (title, g) => '<div class="card"><h3>' + title + '</h3><table><thead><tr><th></th><th class="n">Items</th><th class="n">Balance</th><th class="n">Share</th></tr></thead><tbody>' + g.map(e => '<tr><td>' + esc(e[0]) + '</td><td class="n">' + e[2] + '</td><td class="n">' + money(e[1]) + '</td><td class="n">' + (100 * e[1] / (sum(act) || 1)).toFixed(1) + '%</td></tr>').join('') + '</tbody></table></div>';
   const top = act.slice().sort((a, b) => b.amount - a.amount).slice(0, 10), prob = act.filter(r => r.promise_broken || r.action_overdue);
   $('page').innerHTML = '<div class="noprint row2"><button class="btn p" id="rPrint">Print / Save as PDF</button><button class="btn" id="rCsv">Download Excel (CSV)</button></div>'
-    + '<h2 class="pt">' + esc(m.name) + ' report</h2><div class="hint">' + (op ? 'Operation ' + esc(op) : 'All my operations') + ' Â· as at ' + new Date().toISOString().slice(0, 10) + ' Â· active items only Â· Iceman IMS</div>'
+    + '<h2 class="pt">' + esc(m.name) + ' report</h2><div class="hint">' + (op ? 'Operation ' + esc(op) : 'All my operations') + ' · as at ' + new Date().toISOString().slice(0, 10) + ' · active items only · Iceman IMS</div>'
     + '<div class="grid"><div class="tile"><b>' + money(sum(act)) + '</b><span>Total active (' + act.length + ' items)</span></div><div class="tile r"><b>' + money(sum(o120)) + '</b><span>Over 120 days (' + o120.length + ')</span></div><div class="tile a"><b>' + money(sum(b91)) + '</b><span>Up to 120 days (' + b91.length + ')</span></div><div class="tile a"><b>' + act.filter(r => r.incomplete).length + '</b><span>Incomplete follow-ups</span></div></div>'
     + '<div class="grid2">' + tbl('By customer chain', g2(r => r.party)) + tbl('By reason', g2(r => r.reason || '(no reason yet)')) + tbl('By age bucket', g2(r => r.bucket)) + tbl('By sales rep', g2(r => r.owner_name)) + '</div>'
     + '<div class="card" style="margin-top:12px"><h3>Ten largest items</h3><div class="wrap" style="box-shadow:none"><table><thead><tr><th>Outlet</th><th>Memo</th><th class="n">Days</th><th class="n">Balance</th><th>Reason</th><th>Next step</th><th>Next date</th></tr></thead><tbody>'
@@ -632,7 +633,7 @@ function settleHtml(r) {
 function settleDiff() {
   const b = $('xSet'), a = $('xSetAmt'), o = $('xSetDiff'); if (!b || !a || !o) return;
   const bal = r2(b.dataset.bal), amt = r2(a.value), d = r2(bal - amt);
-  o.innerHTML = 'Balance ' + money(bal) + (a.value === '' ? '' : d === 0 ? ' Â· settled in full' : d > 0 ? ' Â· <span class="bad">' + money(d) + ' less than the balance (part settled)</span>' : ' Â· <span class="bad">' + money(-d) + ' more than the balance</span>');
+  o.innerHTML = 'Balance ' + money(bal) + (a.value === '' ? '' : d === 0 ? ' · settled in full' : d > 0 ? ' · <span class="bad">' + money(d) + ' less than the balance (part settled)</span>' : ' · <span class="bad">' + money(-d) + ' more than the balance</span>');
 }
 // returns the settle fields for the PATCH, or throws a message the drawer shows
 function settleRead(status) {
@@ -655,7 +656,7 @@ function settleRows(r, row) {
 function partHtml(r) {
   const left = r2(r.amount), list = r2(r.list_amount != null ? r.list_amount : r.amount), paid = r2(r.paid_open), again = r.status === 'part_settled';
   return '<div id="xPart" class="setbox" data-bal="' + left + '" data-again="' + (again ? 1 : 0) + '"' + (again ? '' : ' hidden') + '><div class="sbh">Half settled: add a payment' + (again ? ' (leave the amount blank to change other fields only)' : '') + '</div>'
-    + '<div class="hint">List balance ' + money(list) + ' Â· paid so far ' + money(paid) + ' Â· balance left <b>' + money(left) + '</b></div>'
+    + '<div class="hint">List balance ' + money(list) + ' · paid so far ' + money(paid) + ' · balance left <b>' + money(left) + '</b></div>'
     + '<label>Payment date *</label><input id="xPayOn" type="date" max="' + lkDay() + '" value="' + lkDay() + '">'
     + '<label>Amount paid (Rs) *</label><input id="xPayAmt" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="e.g. 5000"><div class="hint" id="xPayDiff"></div>'
     + '<label>Payment remark *</label><textarea id="xPayRem" rows="2" maxlength="1000" placeholder="e.g. Cash receipt R-1234 / cheque 123456 (BOC) / bank deposit"></textarea>'
@@ -692,7 +693,7 @@ async function loadPayList(r) {
 }
 function partRows(r, row) {
   if (r.status !== 'part_settled' && !Number(r.pay_count)) return '';
-  return row('List balance', money(r.list_amount != null ? r.list_amount : r.amount)) + row('Paid (half settled)', money(r.paid_open) + ' Â· ' + (r.pay_count || 0) + ' payment(s)') + row('Balance left', money(r.amount));
+  return row('List balance', money(r.list_amount != null ? r.list_amount : r.amount)) + row('Paid (half settled)', money(r.paid_open) + ' · ' + (r.pay_count || 0) + ' payment(s)') + row('Balance left', money(r.amount));
 }
 async function payRemove(id, after) {
   const why = prompt('Why remove this payment? (kept in the timeline)'); if (!why || !why.trim()) return;
@@ -738,7 +739,7 @@ function tlHtml(ev, f, last) {
     const at = new Date(x.note ? x.e.at : x.at), d = fmtD(at), sep = d !== day ? '<div class="tld">' + esc(d) + '</div>' : ''; day = d;
     if (x.note) { const e = x.e, t = e.by_title || '', c = tcls(t);
       return sep + '<div class="tln' + (e.by_user && e.by_user === uid ? ' me' : '') + (tlFlash === e.id ? ' flash' : '') + '"><span class="av ' + c + '">' + esc(ini(e.by_name)) + '</span><div class="bub"><div class="bh"><b>' + esc(e.by_name || 'Unknown') + '</b>' + (t ? '<span class="tt ' + c + '">' + esc(t) + '</span>' : '') + '<span class="bn">#' + x.n + '</span><time title="' + esc(fmtDT(at)) + '">' + esc(fmtT(at)) + '</time></div><div class="btx">' + (window.hlMentions ? hlMentions(esc(e.note)) : esc(e.note)) + '</div></div></div>'; }
-    return sep + '<div class="tls"><i></i><div><b>' + esc(x.by || 'System') + '</b>' + (x.title ? ' (' + esc(x.title) + ')' : '') + ' Â· ' + esc(fmtT(at)) + x.items.map(e => '<span class="chg">' + (e.field ? esc(FLD[e.field] || e.field) + ': ' + esc(fv(e.field, e.old_value)) + ' &rarr; <b>' + esc(fv(e.field, e.new_value)) + '</b>' : esc(e.note || e.kind)) + '</span>').join('') + '</div></div>';
+    return sep + '<div class="tls"><i></i><div><b>' + esc(x.by || 'System') + '</b>' + (x.title ? ' (' + esc(x.title) + ')' : '') + ' · ' + esc(fmtT(at)) + x.items.map(e => '<span class="chg">' + (e.field ? esc(FLD[e.field] || e.field) + ': ' + esc(fv(e.field, e.old_value)) + ' &rarr; <b>' + esc(fv(e.field, e.new_value)) + '</b>' : esc(e.note || e.kind)) + '</span>').join('') + '</div></div>';
   }).join('');
 }
 function paintTl() {
@@ -757,11 +758,11 @@ async function loadHist() {
 }
 function toast(m) { let t = $('toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); } t.textContent = m; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2200); }
 const closeDrawer = () => $('panel').classList.remove('open');
-const stampLine = () => '<div class="stamp">Logged as <b>' + esc(me.full_name || me.username) + '</b>' + (myTitle() ? ' Â· ' + esc(myTitle()) : '') + ' Â· ' + esc(fmtDT(new Date())) + '. Remarks cannot be edited later.</div>';
+const stampLine = () => '<div class="stamp">Logged as <b>' + esc(me.full_name || me.username) + '</b>' + (myTitle() ? ' · ' + esc(myTitle()) : '') + ' · ' + esc(fmtDT(new Date())) + '. Remarks cannot be edited later.</div>';
 // side drawer: 'note' = add a remark, 'edit' = update the follow-up (with an optional remark)
 function drawer(modeIn, fromList) {
   const r = cur; if (!r) return; const c = canOf(r), mode = modeIn === 'edit' && c.edit ? 'edit' : 'note';
-  let h = '<div class="dh"><div><h3>' + (mode === 'edit' ? 'Update follow-up' : 'Add remark') + '</h3><div class="hint">' + (r.rec_code ? '<b>' + esc(r.rec_code) + '</b> Â· ' : '') + esc(r.outlet) + ' Â· ' + (r.details && r.details.level === 'customer' ? 'Over 30' : esc(r.ref_key)) + ' Â· <b>' + money(r.amount) + '</b> Â· ' + r.aging_days + ' days' + (r.owner_name ? ' Â· rep ' + esc(r.owner_name) : '') + (r.rep_phone || r.outlet_phone ? '<br>' + (r.rep_phone ? 'Rep ' + telA(r.rep_phone) : '') + (r.rep_phone && r.outlet_phone ? ' Â· ' : '') + (r.outlet_phone ? 'Outlet ' + telA(r.outlet_phone) : '') : '') + '</div></div><button class="btn" data-pact="close">Close</button></div><div class="frm">';
+  let h = '<div class="dh"><div><h3>' + (mode === 'edit' ? 'Update follow-up' : 'Add remark') + '</h3><div class="hint">' + (r.rec_code ? '<b>' + esc(r.rec_code) + '</b> · ' : '') + esc(r.outlet) + ' · ' + (r.details && r.details.level === 'customer' ? 'Over 30' : esc(r.ref_key)) + ' · <b>' + money(r.amount) + '</b> · ' + r.aging_days + ' days' + (r.owner_name ? ' · rep ' + esc(r.owner_name) : '') + (r.rep_phone || r.outlet_phone ? '<br>' + (r.rep_phone ? 'Rep ' + telA(r.rep_phone) : '') + (r.rep_phone && r.outlet_phone ? ' · ' : '') + (r.outlet_phone ? 'Outlet ' + telA(r.outlet_phone) : '') : '') + '</div></div><button class="btn" data-pact="close">Close</button></div><div class="frm">';
   if (mode === 'edit') h += formHtml(r, true, c.full) + '<label>Remark for the timeline (optional)</label><textarea id="dNote" rows="3" maxlength="2000" placeholder="Why it changed, e.g. Customer promised to pay on 15 Nov in a phone call"></textarea>';
   else h += '<label>Remark</label><textarea id="dNote" rows="6" maxlength="2000" placeholder="e.g. Visited the shop. The owner will pay in 3 instalments, first one on 10 Nov. Type @ to mention a member (it goes on their To-do)."></textarea>';
   h += stampLine() + '<div class="row2"><button class="btn p" data-pact="' + (mode === 'edit' ? 'save' : 'post') + '">' + (mode === 'edit' ? 'Save' : 'Post remark') + '</button><button class="btn" data-pact="close">Cancel</button>'
@@ -787,7 +788,7 @@ function contactHtml(r) {
 }
 function contactDrawer() {
   const r = cur; if (!r) return;
-  $('panel').innerHTML = '<div class="dh"><div><h3>Contacts</h3><div class="hint">' + esc(r.outlet) + ' Â· operation ' + esc(r.operation) + '</div></div><button class="btn" data-pact="close">Close</button></div><div class="frm">'
+  $('panel').innerHTML = '<div class="dh"><div><h3>Contacts</h3><div class="hint">' + esc(r.outlet) + ' · operation ' + esc(r.operation) + '</div></div><button class="btn" data-pact="close">Close</button></div><div class="frm">'
     + '<label>Rep phone no' + (r.owner_name ? ' (' + esc(r.owner_name) + ')' : '') + '</label><input id="cRep" inputmode="tel" maxlength="40" value="' + esc(r.rep_phone) + '"' + (r.owner_name ? '' : ' disabled placeholder="No sales rep on this record"') + ' placeholder="e.g. 077 123 4567">'
     + '<label>Outlet address</label><textarea id="cAddr" rows="3" maxlength="500" placeholder="No, street, town">' + esc(r.outlet_address) + '</textarea>'
     + '<label>Outlet contact no</label><input id="cPhone" inputmode="tel" maxlength="40" value="' + esc(r.outlet_phone) + '" placeholder="e.g. 011 234 5678">'
@@ -823,7 +824,7 @@ function renderRecord() {
   const r = cur, c = canOf(r), list = filtered(), i = list.findIndex(x => x.id === r.id), prev = list[i - 1], next = list[i + 1];
   const flags = (r.action_overdue ? '<span class="tag t-r">action overdue</span>' : '') + (r.promise_broken ? '<span class="tag t-r">promise broken</span>' : '') + (r.incomplete && isActive(r) ? '<span class="tag t-a">incomplete</span>' : '') || '<span class="hint">none</span>';
   $('page').innerHTML = '<div class="crumb noprint"><a data-back="1">Follow-up</a> &rsaquo; ' + esc(modOf(mod).name) + ' &rsaquo; <b>' + esc(r.outlet) + '</b></div>'
-    + '<div class="rhero"><div><h2 class="pt">' + (r.rec_code ? '<span class="rtag">' + esc(r.rec_code) + '</span> ' : '') + esc(r.outlet) + '</h2><div class="hint">' + esc(r.party) + ' Â· invoice ' + esc(r.ref_key) + ' Â· sales rep ' + esc(r.owner_name) + ' Â· operation ' + esc(r.operation) + '</div></div>'
+    + '<div class="rhero"><div><h2 class="pt">' + (r.rec_code ? '<span class="rtag">' + esc(r.rec_code) + '</span> ' : '') + esc(r.outlet) + '</h2><div class="hint">' + esc(r.party) + ' · invoice ' + esc(r.ref_key) + ' · sales rep ' + esc(r.owner_name) + ' · operation ' + esc(r.operation) + '</div></div>'
     + '<div class="row2 noprint"><button class="btn" data-back="1">&larr; Back to list</button><button class="btn" data-rec="' + (prev ? prev.id : '') + '"' + (prev ? '' : ' disabled') + '>&lsaquo; Previous</button><button class="btn" data-rec="' + (next ? next.id : '') + '"' + (next ? '' : ' disabled') + '>Next &rsaquo;</button></div></div>'
     + '<div class="grid"><div class="tile"><b>' + money(r.amount) + '</b><span>Balance</span></div><div class="tile"><b>' + esc(r.base_date || 'not given') + '</b><span>Invoice date</span></div><div class="tile ' + (isO120(r) ? 'r' : 'a') + '"><b>' + (r.aging_days != null ? r.aging_days + ' days' : (isO120(r) ? 'Over 120' : '91-120')) + '</b><span>' + (r.aging_days != null ? 'Age (' + esc(r.bucket) + ')' : 'Age from the list (no invoice date)') + '</span></div>'
     + (r.aging_days == null ? '<div class="tile ' + (isO120(r) ? 'r' : 'a') + '"><b>' + (isO120(r) ? 'Over 120' : 'Not yet 120') + '</b><span>From the list (no invoice date)</span></div>'
@@ -883,7 +884,7 @@ const lvTag = l => '<span class="lv lv-' + l + '">' + l + '</span>';
 function renderUsers(msg) {
   const opsOpt = '<option value="*">All operations</option>' + ops.map(o => '<option value="' + o.code + '">' + esc(o.code + ' - ' + o.name) + '</option>').join('');
   const modOpt = PMODS.map(m => '<option value="' + m[0] + '">' + esc(m[1]) + '</option>').join('');
-  let h = '<h2 class="pt">Permission</h2><div class="card"><div class="hint">Levels: <b>view</b> = read only Â· <b>edit</b> = update follow-up fields and add notes Â· <b>full</b> = edit + upload weekly lists + write off + change data. Admin does everything. Access is per follow-up type and per operation.</div><div class="err" id="uMsg">' + esc(msg) + '</div></div>';
+  let h = '<h2 class="pt">Permission</h2><div class="card"><div class="hint">Levels: <b>view</b> = read only · <b>edit</b> = update follow-up fields and add notes · <b>full</b> = edit + upload weekly lists + write off + change data. Admin does everything. Access is per follow-up type and per operation.</div><div class="err" id="uMsg">' + esc(msg) + '</div></div>';
   h += '<div class="card" style="margin-top:12px"><h3>New user</h3><div class="row2"><input id="nName" placeholder="Full name"><input id="nUser" placeholder="Username or email"><input id="nPass" type="password" placeholder="Password (8+ characters)" autocomplete="new-password"><select id="nRole"><option value="user">User</option><option value="admin">Admin</option></select><button class="btn p" data-uact="create">Create user</button></div></div>';
   h += '<div class="card" style="margin-top:12px"><h3>Users</h3><div class="wrap" style="box-shadow:none"><table><thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Access</th><th></th></tr></thead><tbody>' + uData.users.map(u => {
     const ac = uData.access.filter(a => a.user_id === u.id);
