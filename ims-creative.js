@@ -39,7 +39,7 @@
     paint(); if (S.imgs.some(i => i.status === 'working')) poll();
   }
   const baseLayout = p => { let head = String(p.headline || ''); const w = String(p.accent_word || '').trim(); if (w && head.includes(w)) head = head.replace(w, '*' + w + '*');
-    return {on: true, kick: p.kicker || '', head, sub: p.sub || '', cta: p.cta || '', pos: {left: 'l', center: 'c', right: 'r'}[p.text_side] || 'l', hs: 100, shade: p.theme && p.theme !== 'free' ? 60 : 30, font: 'Gemunu Libre', bar: true, accent: hex((p.colours[3] || {}).hex)}; };
+    return {on: true, kick: p.kicker || '', head, sub: p.sub || '', cta: p.cta || '', pos: p.theme && p.theme !== 'free' ? 'l' : {left: 'l', center: 'c', right: 'r'}[p.text_side] || 'l', hs: 100, shade: p.theme && p.theme !== 'free' ? 60 : 30, font: 'Gemunu Libre', bar: true, accent: hex((p.colours[3] || {}).hex)}; };
 
   function paint() {
     if (!on()) return; const j = S.job, p = j && j.plan, L = S.L, b = !!S.busy, dis = b ? ' disabled' : '';
