@@ -1,6 +1,7 @@
 // Iceman IMS v13.9 (2026-12-26, Oshan): Marketing > Creative Studio (module 'creative', admin only; Supabase/104, Edge Function creative-studio).
 // 1 idea -> 2 size -> 3 Claude as Visual Director (colours, scene, prompt) -> 4 GPT Image makes the photo -> 5 Sinhala text + logo are laid over it here.
 // v14.0 (2026-12-26, Oshan): brand colours from the logo (navy #2A1A6D, green #009440), the same frame on every post, Sinhala display fonts (Google Fonts, open licence).
+// v14.1 (2026-12-26, Oshan): On/Off parts: Tube Ice logo in place of the Iceman logo, Daddy Cool above it, contact footer at the very bottom in place of the white bar.
 // No key and no idea text is kept in this file. A picture costs money, so each one starts only with its own click.
 (function () {
   const SIZES = {'4:5': ['Feed post', 1080, 1350], '1:1': ['Square', 1080, 1080], '9:16': ['Story / Reel', 1080, 1920], '16:9': ['Wide / Cover', 1920, 1080]};
@@ -11,6 +12,8 @@
   const SUBK = {'Yaldevi': 1.1, 'Noto Sans Sinhala': .94, 'Abhaya Libre': 1.2, 'Nirmala UI': 1};
   let S = {idea: '', theme: 'navy', size: '4:5', q: 'medium', job: null, imgs: [], cur: null, L: null, busy: '', err: ''}, ST = null, HIST = [], URLS = {}, pic = null, seq = 0, saveT = 0;
   const logo = new Image(); logo.onload = () => draw(); logo.src = 'iceman-logo.png';
+  const art = src => { const i = new Image(); i.onload = () => draw(); i.src = src; return i; }, tubeLogo = art('tube-ice-logo.svg'), daddy = art('daddy-cool.svg');
+  const FOOT = ['ICEMAN COLD CHAIN SERVICES (PVT) LTD   |   ICEMAN DISTRIBUTORS (PVT) LTD', 'No. 60/2, Aniyakanda Estate, Aniyakanda, Nagoda, Kandana.', 'Tel : +94 11 2059224   |   E-mail : distributors@icemanlk.com   |   www.icemanlk.com'];
   const fn = body => api('/functions/v1/creative-studio', {method: 'POST', body});
   const on = () => mod === 'creative' && ['items', 'dash', 'report'].includes(page);
   const usd = v => v == null ? '' : 'US$ ' + Number(v).toFixed(3);
@@ -39,7 +42,7 @@
     paint(); if (S.imgs.some(i => i.status === 'working')) poll();
   }
   const baseLayout = p => { let head = String(p.headline || ''); const w = String(p.accent_word || '').trim(); if (w && head.includes(w)) head = head.replace(w, '*' + w + '*');
-    return {on: true, kick: p.kicker || '', head, sub: p.sub || '', cta: p.cta || '', pos: p.theme && p.theme !== 'free' ? 'l' : {left: 'l', center: 'c', right: 'r'}[p.text_side] || 'l', hs: 100, shade: p.theme && p.theme !== 'free' ? 60 : 30, font: 'Gemunu Libre', bar: true, accent: hex((p.colours[3] || {}).hex)}; };
+    return {on: true, kick: p.kicker || '', head, sub: p.sub || '', cta: p.cta || '', pos: p.theme && p.theme !== 'free' ? 'l' : {left: 'l', center: 'c', right: 'r'}[p.text_side] || 'l', hs: 100, shade: p.theme && p.theme !== 'free' ? 60 : 30, font: 'Gemunu Libre', bar: true, tube: true, man: true, ms: 100, foot: true, accent: hex((p.colours[3] || {}).hex)}; };
 
   function paint() {
     if (!on()) return; const j = S.job, p = j && j.plan, L = S.L, b = !!S.busy, dis = b ? ' disabled' : '';
@@ -59,14 +62,14 @@
       + '<div class="card">' + step(4, 'Photo', j ? SIZES[j.size][0] + ' ' + SIZES[j.size][1] + ' x ' + SIZES[j.size][2] : '') + '<div role="status" class="hint" id="csMsg">' + (S.busy === 'image' ? 'විනාඩි 1 සිට 3 දක්වා යන්න පුළුවන්. Page එක වැහුවත් photo එක පහළ list එකට එනවා.' : S.cur ? '' : 'Photo එක මෙතන පෙන්නනවා.') + '</div>'
       + (S.cur ? '<canvas id="csCv" role="img" aria-label="Picture"></canvas>' : '') + (S.imgs.length > 1 ? '<div class="csT">' + S.imgs.map((i, n) => '<button class="btn q' + (S.cur && S.cur.id === i.id ? ' p' : '') + '" data-cs="pick" data-v="' + i.id + '"' + (i.status === 'done' ? '' : ' disabled') + '>' + (n + 1) + (i.status === 'done' ? '' : i.status === 'error' || stale(i) ? ' ✖' : ' …') + '</button>').join('') + '</div>' : '')
       + (S.cur ? '<div class="row2"><button class="btn p" data-cs="png">⬇ PNG</button><button class="btn" data-cs="clean">⬇ Photo only</button><span class="hint">' + usd(S.cur.cost) + '</span></div>' : '') + '</div>'
-      + (S.cur && L ? '<div class="card">' + step(5, 'Text and logo') + '<label><input type="checkbox" id="lOn"' + (L.on ? ' checked' : '') + '> Text සහ logo පෙන්නන්න</label><label><input type="checkbox" id="lB"' + (L.bar !== false ? ' checked' : '') + '> Iceman brand bar (පහළ සුදු තීරුව)</label><label for="lF">Font</label><select id="lF">' + Object.keys(FONTS).map(f => '<option value="' + f + '"' + (f === fnt(L) ? ' selected' : '') + '>' + f + ' · ' + FONTS[f][3] + '</option>').join('') + '</select><label for="lK">Small line</label><input type="text" id="lK" maxlength="60" value="' + esc(L.kick) + '"><label for="lH">Headline (*වචනය* = පාට කරන වචනය)</label><textarea id="lH" rows="2" maxlength="160">' + esc(L.head) + '</textarea><label for="lS">Supporting line</label><textarea id="lS" rows="2" maxlength="200">' + esc(L.sub) + '</textarea><label for="lC">Button</label><input type="text" id="lC" maxlength="40" value="' + esc(L.cta) + '">'
-        + '<div class="row2"><label>Position <select id="lP">' + [['l', 'Left'], ['c', 'Center'], ['r', 'Right']].map(x => '<option value="' + x[0] + '"' + (x[0] === L.pos ? ' selected' : '') + '>' + x[1] + '</option>').join('') + '</select></label><label>Accent <input type="color" id="lA" value="' + hex(L.accent) + '"></label><label>Headline size <input type="range" id="lZ" min="55" max="140" value="' + L.hs + '"></label><label>Shade <input type="range" id="lD" min="0" max="80" value="' + L.shade + '"></label></div>'
+      + (S.cur && L ? '<div class="card">' + step(5, 'Text and logo') + '<label><input type="checkbox" id="lOn"' + (L.on ? ' checked' : '') + '> Text සහ logo පෙන්නන්න</label><label><input type="checkbox" id="lT"' + (L.tube !== false ? ' checked' : '') + '> Tube Ice logo (Off = Iceman logo)</label><label><input type="checkbox" id="lM"' + (L.man !== false ? ' checked' : '') + '> Daddy Cool (logo එකට උඩින්)</label><label><input type="checkbox" id="lW"' + (L.foot !== false ? ' checked' : '') + '> Contact footer (යටින්ම, සුදු තීරුව වෙනුවට)</label><label><input type="checkbox" id="lB"' + (L.bar !== false ? ' checked' : '') + (L.foot !== false ? ' disabled' : '') + '> සුදු තීරුව (Contact footer එක Off නම් විතරයි)</label><label for="lF">Font</label><select id="lF">' + Object.keys(FONTS).map(f => '<option value="' + f + '"' + (f === fnt(L) ? ' selected' : '') + '>' + f + ' · ' + FONTS[f][3] + '</option>').join('') + '</select><label for="lK">Small line</label><input type="text" id="lK" maxlength="60" value="' + esc(L.kick) + '"><label for="lH">Headline (*වචනය* = පාට කරන වචනය)</label><textarea id="lH" rows="2" maxlength="160">' + esc(L.head) + '</textarea><label for="lS">Supporting line</label><textarea id="lS" rows="2" maxlength="200">' + esc(L.sub) + '</textarea><label for="lC">Button</label><input type="text" id="lC" maxlength="40" value="' + esc(L.cta) + '">'
+        + '<div class="row2"><label>Position <select id="lP">' + [['l', 'Left'], ['c', 'Center'], ['r', 'Right']].map(x => '<option value="' + x[0] + '"' + (x[0] === L.pos ? ' selected' : '') + '>' + x[1] + '</option>').join('') + '</select></label><label>Accent <input type="color" id="lA" value="' + hex(L.accent) + '"></label><label>Headline size <input type="range" id="lZ" min="55" max="140" value="' + L.hs + '"></label><label>Daddy Cool size <input type="range" id="lG" min="60" max="160" value="' + (L.ms || 100) + '"></label><label>Shade <input type="range" id="lD" min="0" max="80" value="' + L.shade + '"></label></div>'
         + '<div class="hint"><b>Post කරන්න කලින්:</b> ice එකේ මැද හිල, අත් සහ මුහුණු, සිංහල අකුරු බලන්න. Photo එක AI එකකින් හැදුව එකක්, ඇත්ත plant එක හෝ customer කෙනෙක් කියලා පෙන්නන්න එපා. Director අනුමැතිය ගන්න.</div></div>' : '')
       + '</div></div><div class="card"><h3>Last pictures</h3>' + (HIST.length ? '<div id="csHi">' + HIST.map(h => { const d = (h.cs_images || []).filter(i => i.status === 'done').sort((a, b) => a.created_at < b.created_at ? 1 : -1)[0]; return '<button data-cs="open" data-v="' + h.id + '"><div class="th"' + (d ? ' data-th="' + d.path + '"' : '') + '>' + (d ? '' : 'Plan only') + '</div><small><b>' + esc((h.plan || {}).title || '') + '</b><br>' + new Date(h.created_at).toLocaleDateString('en-GB') + ' · ' + h.size + '</small></button>'; }).join('') + '</div>' : '<div class="hint">තාම pictures නෑ.</div>') + '</div>';
     const x = $('page'); x.querySelector('#csBox').onclick = click; const hi = $('csHi'); if (hi) hi.onclick = click;
     $('csIdea').oninput = e => { S.idea = e.target.value; }; if ($('csPr')) $('csPr').oninput = e => { S.prompt = e.target.value; }; if ($('csQ')) $('csQ').onchange = e => { S.q = e.target.value; };
-    const map = {lK: 'kick', lH: 'head', lS: 'sub', lC: 'cta', lP: 'pos', lA: 'accent', lZ: 'hs', lD: 'shade', lOn: 'on', lB: 'bar', lF: 'font'};
-    Object.keys(map).forEach(i => { const e = $(i); if (e) e.oninput = () => { S.L[map[i]] = i === 'lOn' || i === 'lB' ? e.checked : i === 'lZ' || i === 'lD' ? +e.value : e.value; draw(); saveL(); }; });
+    const map = {lK: 'kick', lH: 'head', lS: 'sub', lC: 'cta', lP: 'pos', lA: 'accent', lZ: 'hs', lD: 'shade', lOn: 'on', lB: 'bar', lT: 'tube', lM: 'man', lW: 'foot', lG: 'ms', lF: 'font'};
+    Object.keys(map).forEach(i => { const e = $(i); if (e) e.oninput = () => { S.L[map[i]] = e.type === 'checkbox' ? e.checked : e.type === 'range' ? +e.value : e.value; if (i === 'lW' && $('lB')) $('lB').disabled = e.checked; draw(); saveL(); }; });
     x.querySelectorAll('[data-th]').forEach(e => blobUrl(e.dataset.th).then(u => { e.style.backgroundImage = 'url(' + u + ')'; }).catch(() => { e.textContent = 'Not found'; }));
     draw();
   }
@@ -86,13 +89,32 @@
     const wt = FK[1], want = Math.max(2, L.head.trim().split('\n').length); let s = U * .076 * FK[0] * L.hs / 100, R = wrap(L.head, s, wt, hf); while (R.length > want && s > U * .05) { s *= .95; R = wrap(L.head, s, wt, hf); }
     const lh1 = 1.24 / Math.pow(FK[0], .55); R.forEach(t => { y += s * lh1; line(t, '#fff'); }); y += s * .3; acc = false;
     const q = U * .032 * sk; wrap(L.sub.replace(/\*/g, ''), q, 400).forEach(t => { y += q * 1.42; line(t, 'rgba(255,255,255,.95)'); }); x.shadowBlur = 0; x.shadowColor = 'transparent';
-    // the same foot on every post: white bar with the green and navy lines of the logo (a story keeps the floating button, the phone covers its foot)
-    if (L.bar !== false && H <= W * 1.5) { const b = U * .118, t0 = H - b, gl = U * .009; x.fillStyle = '#fff'; x.fillRect(0, t0, W, b); x.fillStyle = '#009440'; x.fillRect(0, t0, W, gl); x.fillStyle = '#2a1a6d'; x.fillRect(0, t0 + gl, W, gl * .45);
-      const mid = t0 + gl + (b - gl) / 2; if (logo.naturalWidth) { const lh = b * .56, lw = lh * logo.naturalWidth / logo.naturalHeight; x.drawImage(logo, W - M - lw, mid - lh / 2, lw, lh); }
-      if (L.cta.trim()) { x.font = '700 ' + U * .034 * sk + 'px ' + ff; const tw = x.measureText(L.cta).width, h = b * .56; x.beginPath(); x.roundRect(M, mid - h / 2, tw + U * .066, h, h / 2); x.fillStyle = '#009440'; x.fill(); x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(L.cta, M + U * .033, mid + h * .04); } return; }
-    const bh = U * .074, by = H - (H > W * 1.5 ? H * .1 : M * .85) - bh;
-    if (L.cta.trim()) { x.font = '700 ' + U * .03 + 'px ' + ff; const tw = x.measureText(L.cta).width; x.beginPath(); x.roundRect(M, by, tw + U * .062, bh, bh / 2); x.fillStyle = '#009440'; x.fill(); x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.fillText(L.cta, M + U * .031, by + bh * .53); }
-    if (logo.naturalWidth) { const lh = bh * .72, lw = lh * logo.naturalWidth / logo.naturalHeight, pw = lw + U * .036; x.beginPath(); x.roundRect(W - M - pw, by, pw, bh, U * .014); x.fillStyle = '#fff'; x.fill(); x.drawImage(logo, W - M - pw + U * .018, by + bh * .14, lw, lh); }
+    // the foot: blue contact footer (or the white bar, or nothing); above it the logo on the right with Daddy Cool over it, the button on the left
+    const story = H > W * 1.5, tube = L.tube !== false && tubeLogo.naturalWidth, lg = tube ? tubeLogo : logo, foot = L.foot !== false, bar = !foot && L.bar !== false && !story, gap = U * .022;
+    const pill = (mid, h, s) => { if (!L.cta.trim()) return; x.font = '700 ' + s + 'px ' + ff; const tw = x.measureText(L.cta).width; x.beginPath(); x.roundRect(M, mid - h / 2, tw + s * 2, h, h / 2); x.fillStyle = '#009440'; x.fill(); x.fillStyle = '#fff'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillText(L.cta, M + s, mid + h * .04); };
+    let base = H - (story ? H * .1 : M * .85), right = W - M * .8;
+    if (foot) base = footer(x, W, H, U, story) - gap;
+    if (bar) { const b = U * (tube ? .15 : .118), t0 = H - b, gl = U * .009; x.fillStyle = '#fff'; x.fillRect(0, t0, W, b); x.fillStyle = '#009440'; x.fillRect(0, t0, W, gl); x.fillStyle = '#2a1a6d'; x.fillRect(0, t0 + gl, W, gl * .45);
+      const mid = t0 + gl + (b - gl) / 2, lh = b * (tube ? .82 : .56), lw = lg.naturalWidth ? lh * lg.naturalWidth / lg.naturalHeight : 0; if (lw) x.drawImage(lg, right - lw, mid - lh / 2, lw, lh); pill(mid, U * .066, U * .034 * sk); base = t0 - gap; man(right - lw / 2, base); return; }
+    const lw = U * (tube ? .285 : .27), lh = lg.naturalWidth ? lw * lg.naturalHeight / lg.naturalWidth : 0; if (lh) sticker(x, lg, right - lw, base - lh, lw, lh, U * .009);
+    pill(base - U * .04, U * .074, U * .034 * sk); man(right - lw / 2, base - lh - U * .012);
+    function man(cx, bottom) { if (L.man === false || !daddy.naturalWidth) return; const w = U * .2 * (L.ms || 100) / 100, h = w * daddy.naturalHeight / daddy.naturalWidth; sticker(x, daddy, Math.min(cx - w / 2, W - M * .5 - w), bottom - h, w, h, U * .0075); }
+  }
+  // artwork with a white edge around it, as on the printed bag, so it can be read on any photo
+  function sticker(x, img, X, Y, w, h, r) {
+    const p = Math.ceil(r) + 1, c = document.createElement('canvas'); c.width = Math.ceil(w) + p * 2; c.height = Math.ceil(h) + p * 2; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+    for (let i = 0; i < 32; i++) { const a = i * Math.PI / 16; g.drawImage(img, p + Math.cos(a) * r, p + Math.sin(a) * r, w, h); }
+    if (img === tubeLogo) g.fillRect(p + w * .035, p + h * .07, w * .93, h * .86);   // no photo between the letters
+    g.globalCompositeOperation = 'source-in'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.globalCompositeOperation = 'source-over'; g.drawImage(img, p, p, w, h);
+    x.save(); x.shadowColor = 'rgba(0,8,30,.35)'; x.shadowBlur = r * 1.6; x.drawImage(c, X - p, Y - p); x.restore();
+  }
+  // company contact footer: blue with the green curve; returns its top edge. In a story the blue runs on under the phone's own buttons.
+  function footer(x, W, H, U, story) {
+    const s = Math.min(U * .0295, W * .0232), h = s * 5.1 + (story ? H * .055 : 0), top = H - h, cv = s * .55; x.save();
+    const g = x.createRadialGradient(W / 2, H, 0, W / 2, H, W * .6); g.addColorStop(0, '#2f63b0'); g.addColorStop(1, '#24407f'); x.beginPath(); x.moveTo(0, H); x.lineTo(0, top + cv); x.quadraticCurveTo(W / 2, top - cv, W, top + cv); x.lineTo(W, H); x.closePath(); x.fillStyle = g; x.fill();
+    x.beginPath(); x.moveTo(0, top + cv); x.quadraticCurveTo(W / 2, top - cv, W, top + cv); x.lineWidth = s * .26; x.strokeStyle = '#009440'; x.stroke();
+    x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'alphabetic'; const line = (t, z, y) => { x.font = '700 ' + z + 'px Arial,"Liberation Sans",sans-serif'; x.fillText(t, W / 2, y, W * .95); };
+    line(FOOT[0], s, top + s * 1.75); line(FOOT[1], s * .8, top + s * 3); line(FOOT[2], s * .8, top + s * 4.15); x.restore(); return top - cv * .2;
   }
   function draw() { const c = typeof page !== 'undefined' && $('csCv'); if (c && pic && S.job) { paintOn(c, S.L); if (S.L) { const n = draw.n = (draw.n || 0) + 1; fontsReady(S.L).then(() => { const d = $('csCv'); if (n === draw.n && d && pic && S.job && S.L) paintOn(d, S.L); }); } } }
 
