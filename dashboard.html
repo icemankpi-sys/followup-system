@@ -214,6 +214,12 @@ tr.sub td{background:var(--tot);font-weight:700;font-style:italic}
 body.present{overflow:hidden}
 body.present #msg{display:none}
 /* Present mode: the top bar is hidden above the screen and slides down when the mouse comes to the top edge */
+/* v13.6: a date (or week / month) that is not the newest is always named in red above the report */
+#oldBar{margin:8px 16px 0;padding:8px 14px;border-radius:8px;background:#c62828;color:#fff;font-size:15px;font-weight:700;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#oldBar[hidden]{display:none} #oldBar.am{background:#fff3cd;color:#5d4300}
+#oldBar button{font:inherit;font-size:14px;padding:4px 12px;border:0;border-radius:6px;background:#fff;color:#c62828;cursor:pointer}
+body.present #oldBar{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);margin:0;z-index:20;box-shadow:0 4px 16px rgba(0,0,0,.35);white-space:nowrap}
+@media print{#oldBar{display:none!important}}
 body.present .bar{position:fixed;left:0;right:0;top:0;transform:translateY(-100%);transition:transform .2s ease;box-shadow:0 4px 16px rgba(0,0,0,.25)}
 body.present.bar-show .bar{transform:none}
 /* left Reports bar: slides in from the left (button / mouse at the left edge in Present mode) */
@@ -296,7 +302,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <label><input type="checkbox" id="oHeat" checked onchange="render()">Shade ageing</label>
   <span class="sp"></span>
   <button onclick="toggleTheme()">Light / Dark</button>
-  <button onclick="load()">Refresh</button>
+  <button onclick="refreshNow()" title="Look for a new C40 upload and load the figures again">Refresh</button>
   <button onclick="window.print()">Print / PDF</button>
   <button class="xlb" id="dsXl" onclick="designXlsx()" title="The report as on the screen (tiles, table, colours). Inside Operation details: every customer with its open invoices, Comment 1, Comment 2 …">⬇ Excel (with design)</button>
   <button class="xlb" id="cvXl" onclick="currentXlsx()" title="Exactly the view on the screen (filters, opened customers, colours, charts) as an Excel report you can edit: totals are formulas, charts are Excel charts">⬇ Current View</button>
@@ -305,6 +311,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <button class="pri" onclick="present(true)">▶ Present</button>
 </div>
 <div id="msg"></div>
+<div id="oldBar" role="status" hidden></div>
 <div id="stage"><div id="board"></div></div>
 <div id="csum" hidden></div>
 <div id="ttip" hidden></div>
@@ -394,18 +401,70 @@ async function start() {
     if (!ACC.all && !ACC.ops.length) { $('msg').textContent = 'You have no Outstanding access yet. Ask the Admin.'; return; }
     $('accTag').hidden = ACC.all; $('accTag').textContent = 'Only: ' + ACC.ops.map(o => o.name + (o.edit ? '' : ' (view)')).join(', ');
     // every day with a B2001 class summary, or else a B2011 export (class figures rebuilt from it): view c40_class_days
-    const u = await api('/rest/v1/c40_class_days?select=report_date&order=report_date.desc');
-    dates = [...new Set(u.map(x => x.report_date))];
+    const L = await dayList(); dates = L.dates; DSIG = L.sig; DDAY = tvToday();
   } catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
   if (!dates.length) { $('msg').textContent = 'No C40 data uploaded yet (run Push-C40ToIMS.ps1).'; return; }
+  // v13.6 (Oshan 2026-12-26): the page always opens on the newest date; a week picked before is no longer remembered
+  const q = new URLSearchParams(location.search).get('date');
+  pickDate(q && dates.includes(q) ? q : dates[0]);
+  await load();
+  setInterval(() => checkNew(), 5 * 60 * 1000);
+}
+// ---------- never an old date by accident (v13.6) ----------
+// The page looks for a new upload every 5 minutes, when the user comes back to it, and on Refresh. New data: it moves to the
+// newest date by itself, except when the user chose an older date today. On a new day it always moves to the newest date.
+let DSIG = new Map(), DDAY = '', DBUSY = false, DLAST = 0, NEWWAIT = false, LT = 0;   // LT: number of the last load, so a slow answer for another date is dropped
+async function dayList() {   // the dates, and a mark per date that changes when a file of that date is uploaded again
+  const lo = day0(tvToday()); lo.setDate(lo.getDate() - 14);
+  const [u, f] = await Promise.all([api('/rest/v1/c40_class_days?select=report_date,company,src,exported_at&order=report_date.desc,company'),
+    api(`/rest/v1/c40_uploads?report_date=gte.${iso(lo)}&select=report_date,uploaded_at&order=report_date.desc,uploaded_at.desc`)]);
+  const sig = new Map(), add = (d, s) => sig.set(d, (sig.get(d) || '') + '|' + s);
+  u.forEach(x => add(x.report_date, x.company + x.src + x.exported_at)); f.forEach(x => add(x.report_date, x.uploaded_at));
+  return {dates: [...new Set(u.map(x => x.report_date))], sig};
+}
+function pickDate(d, all) {   // week list and date list again, on this date
   const ws = [...new Set(dates.map(weekOf))];   // newest week first
   $('wsel').innerHTML = '<option value="">All dates</option>' + ws.map(w => `<option value="${w}">${weekLabel(w)}</option>`).join('');
-  const q = new URLSearchParams(location.search).get('date');
-  const sv = store('c40d_week');
-  $('wsel').value = q && dates.includes(q) ? weekOf(q) : (sv !== null && (sv === '' || ws.includes(sv)) ? sv : ws[0]);
-  fillDates(q && dates.includes(q) ? q : null);
-  await load();
+  $('wsel').value = all ? '' : weekOf(d); fillDates(d);
 }
+function dropDay(d) { [TC, RC, DRC, DRR, O6C, RPC].forEach(M => [...M.keys()].forEach(k => { if (String(k).includes(d)) M.delete(k); })); loadDrReps.k = ''; }
+async function checkNew(force) {   // true = the figures were loaded again
+  if (DBUSY || !dates.length || !sess || (!force && (document.hidden || Date.now() - DLAST < 20000))) return false;
+  DBUSY = true; DLAST = Date.now();
+  try {
+    const L = await dayList(); if (!L.dates.length) return false;
+    const day = tvToday(), newDay = day !== DDAY, was = dates[0], cur = $('dsel').value;
+    const ch = L.dates.filter(d => L.sig.get(d) !== DSIG.get(d)), moved = L.dates[0] !== was;
+    const go = (moved && cur === was) || (newDay && cur !== L.dates[0]);
+    if (!ch.length && !go && !newDay) { NEWWAIT = false; return false; }
+    if (DRE) { NEWWAIT = true; oldBar(); return false; }   // a remark is being typed: wait, only say so
+    NEWWAIT = false; ch.forEach(dropDay); dates = L.dates; DSIG = L.sig; DDAY = day;
+    if (newDay) ['trMon', 'rtYear', 'rtMon'].forEach(id => { $(id).value = ''; });
+    if (TVW && (newDay || $('tvWeek').value === (TVW[0] || {}).w)) { $('tvWeek').innerHTML = ''; store('c40d_tvWeek', ''); }
+    TVW = null; pickDate(go || !dates.includes(cur) ? dates[0] : cur, $('wsel').value === '');
+    await load(); return true;
+  } catch (e) { return false; }   // no signal: the next look tries again
+  finally { DBUSY = false; }
+}
+async function refreshNow() { if (!await checkNew(true)) load(); }
+function showNewest() {
+  if (NEWWAIT) { DRE = null; refreshNow(); return; }
+  $('trMon').value = ''; if (TVW && TVW.length) { $('tvWeek').value = TVW[0].w; store('c40d_tvWeek', ''); }
+  pickDate(dates[0], $('wsel').value === ''); load();
+}
+function oldBar() {   // called by fit(), so after every render
+  const b = $('oldBar'); if (!dates.length) { b.hidden = true; return; }
+  let t = '', am = false; const n = dates[0], d = $('dsel').value, tv = curReport === 'tva' || curReport === 'dg';
+  if (NEWWAIT) t = 'A newer C40 upload is ready. Save your remark first, then load it.';
+  else if (tv) { if (TVW && TVW.length && $('tvWeek').value && $('tvWeek').value !== TVW[0].w) t = `OLD WEEK: this is the week from Tue ${fmtD($('tvWeek').value)}. The newest week starts Tue ${fmtD(TVW[0].w)}.`; }
+  else if (curReport === 'trend') { if ($('trMon').value && $('trMon').value < n.slice(0, 7)) t = `OLD MONTH: the daily line stops before the newest C40 data (${fmtD(n)}).`; }
+  else if (curReport !== 'ws' && d && d !== n) t = `OLD DATE: these figures are as at ${fmtD(d)}. The newest C40 data is ${fmtD(n)}.`;
+  if (!t) { const k = Math.round((day0(tvToday()) - day0(n)) / 864e5); if (k >= 2) { am = true; t = `The newest C40 data is ${fmtD(n)}, ${k} days old. No newer export is uploaded yet.`; } }
+  b.hidden = !t; b.classList.toggle('am', am);
+  b.innerHTML = t ? `<span>${am ? '' : '⚠ '}${esc(t)}</span>${am ? '' : `<button onclick="showNewest()">${NEWWAIT ? 'Load it now' : 'Show the newest'}</button>`}` : '';
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNew(); });
+window.addEventListener('focus', () => checkNew());
 // ---------- week filter: a week runs Tuesday to Monday (Monday evening closes it) ----------
 const iso = dt => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 const day0 = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -422,8 +481,9 @@ function fillDates(pick) {
   $('dsel').innerHTML = l.map(d => `<option value="${d}">${fmtD(d)} ${day0(d).toLocaleString('en-US', {weekday: 'short'})}</option>`).join('');
   $('dsel').value = pick && l.includes(pick) ? pick : l[0];   // default: the latest day of the week (the week's close)
 }
-function weekChange() { store('c40d_week', $('wsel').value); fillDates(null); load(); }
+function weekChange() { fillDates(null); load(); }
 async function load() {
+  const tk = ++LT;
   if (curReport === 'trend') return loadTrend();
   if (curReport === 'rtn') return loadRtn();
   if (curReport === 'tva') return loadTva();
@@ -440,7 +500,7 @@ async function load() {
   prevDate = curReport === 'lw' ? lastWeek(d) : null;
   const tot = curReport === 'total'; let jl = [], sm = [], bx = [];
   try {
-    [rows, ups, fulls, cg, prev, jl, sm, bx] = await Promise.all([
+    const R = await Promise.all([
       api(`/rest/v1/${view}?report_date=eq.${d}&select=${cols}`),
       api(`/rest/v1/c40_class_days?report_date=eq.${d}&select=company,src,as_of,exported_at,check_ok`),
       api(`/rest/v1/c40_uploads?report_date=eq.${d}&report=eq.B2001&kind=eq.full&select=company,file_totals`),
@@ -451,6 +511,8 @@ async function load() {
       tot ? api(`/rest/v1/c40_class_summary?report_date=eq.${d}&select=company,class,total,src`) : [],
       tot ? api(`/rest/v1/c40_class_b2011?report_date=eq.${d}&select=company,class,total`) : []
     ]);
+    if (tk !== LT) return;   // another date or report was opened meanwhile
+    [rows, ups, fulls, cg, prev, jl, sm, bx] = R;
     JNL = jl; JND = tot ? d : ''; if (tot) rows = withJournal(rows, sm, bx, nc, d);
     ups.forEach(x => { if (x.src === 'b2011') x.as_of = ''; });   // B2011 carries a period, not "DATE AS OF"
   } catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
@@ -710,7 +772,7 @@ function renderTrend() {
   $('trOp').value = TROPS.some(o => o[0] === want) ? want : 'ALL';
   store('c40d_trOp', $('trOp').value); listReports();
   const months = [...new Set(days.map(d => d.slice(0, 7)))].reverse();
-  const wm = $('trMon').value !== undefined && $('trMon').options.length ? $('trMon').value : (store('c40d_trMon') || '');
+  const wm = $('trMon').value !== undefined && $('trMon').options.length ? $('trMon').value : '';
   $('trMon').innerHTML = '<option value="">All months</option>' + months.map(m => `<option value="${m}">${day0(m + '-01').toLocaleString('en-US', {month: 'long', year: 'numeric'})}</option>`).join('');
   $('trMon').value = wm === '' || months.includes(wm) ? wm : '';
   const op = $('trOp').value, mon = $('trMon').value;
@@ -861,12 +923,12 @@ function renderRtn() {
   const base = all0.filter(r => (mcc || !/^MCC\b/i.test(r.class || '')) && (!nc || !CGRX.test(r.customer || '')));
   // filters: year -> month (from the return date), operation
   const years = [...new Set(base.map(r => String(r.txn_date).slice(0, 4)))].sort().reverse();
-  const yw = $('rtYear').options.length ? $('rtYear').value : (store('c40d_rtYear') || '');
+  const yw = $('rtYear').options.length ? $('rtYear').value : '';
   $('rtYear').innerHTML = '<option value="">All years</option>' + years.map(y => `<option>${y}</option>`).join('');
   $('rtYear').value = years.includes(yw) ? yw : '';
   const yr = $('rtYear').value;
   const mons = [...new Set(base.filter(r => !yr || String(r.txn_date).startsWith(yr)).map(r => String(r.txn_date).slice(0, 7)))].sort().reverse();
-  const mw = $('rtMon').options.length ? $('rtMon').value : (store('c40d_rtMon') || '');
+  const mw = $('rtMon').options.length ? $('rtMon').value : '';
   $('rtMon').innerHTML = '<option value="">All months</option>' + mons.map(m => `<option value="${m}">${MONS[+m.slice(5) - 1]} ${m.slice(0, 4)}</option>`).join('');
   $('rtMon').value = mons.includes(mw) ? mw : '';
   const mon = $('rtMon').value;
@@ -1355,7 +1417,7 @@ async function loadO6() {
       const t = await api(`/rest/v1/c40_week_tva?week_start=eq.${w}&select=${TV_COLS}`);
       if (t.length) O6TV = {W: {w, live: true}, rows: t};
     }
-    O6 = {d, pw, yd, cur, prv, tdates, view};
+    if ($('dsel').value !== d) return; O6 = {d, pw, yd, cur, prv, tdates, view};
   } catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
   $('msg').textContent = ''; render();
 }
@@ -1717,8 +1779,9 @@ async function loadTva(force) {
     const W = TVW.find(x => x.w === $('tvWeek').value);
     if (!W) { TVD = null; $('msg').textContent = 'No weekly data yet (run Push-WeekDataToIMS.ps1).'; return render(); }
     const nc = $('oNoCg').checked;
-    TVD = W.live ? await api(`/rest/v1/c40_week_tva?week_start=eq.${W.w}&select=${TV_COLS}`)
+    const tk = LT, r = W.live ? await api(`/rest/v1/c40_week_tva?week_start=eq.${W.w}&select=${TV_COLS}`)
       : await api(`/rest/v1/c40_week_sheet_history?variant=eq.${nc ? 'no_cargills' : 'all'}&week_start=eq.${W.w}&select=ord,band,erp,target,achieved,week_label,note`);
+    if (tk !== LT) return; TVD = r;
   } catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
   render();
 }
@@ -1787,9 +1850,9 @@ async function loadDg() {
     await tvWeeks();
     const W = TVW.find(x => x.w === $('tvWeek').value);
     if (!W || !W.live) { DGD = {W, none: true}; return render(); }
-    const [t, d] = await Promise.all([api(`/rest/v1/c40_week_tva?week_start=eq.${W.w}&select=${TV_COLS}`),
+    const tk = LT, [t, d] = await Promise.all([api(`/rest/v1/c40_week_tva?week_start=eq.${W.w}&select=${TV_COLS}`),
       api(`/rest/v1/c40_week_daily?week_start=eq.${W.w}&select=report_date,ord,achieved,achieved_no_cargills&order=report_date`)]);
-    DGD = {W, t, d};
+    if (tk !== LT) return; DGD = {W, t, d};
   } catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
   render();
 }
@@ -1920,7 +1983,7 @@ async function loadRep() {
   const pw = lastWeek(d), cols = 'company,class,rep,cargills,customers,total,cur,d1_30,d31_60,d61_90,d91_120,over120,from_invoice_rep';
   try {
     const [now, prv] = await Promise.all([api(`/rest/v1/c40_rep_ageing?report_date=eq.${d}&select=${cols}`), pw ? api(`/rest/v1/c40_rep_ageing?report_date=eq.${pw}&select=${cols}`) : []]);
-    RP = {d, pw, now, prv}; RPX.clear(); [...RPC.keys()].filter(k => k.startsWith('tr|')).forEach(k => RPC.delete(k));   // Refresh = fresh trend
+    if ($('dsel').value !== d) return; RP = {d, pw, now, prv}; RPX.clear(); [...RPC.keys()].filter(k => k.startsWith('tr|')).forEach(k => RPC.delete(k));   // Refresh = fresh trend
     const ops = [...new Set(now.map(r => r.company + '|' + r.class))].sort((a, b) => a.localeCompare(b));
     const keep = $('rpOp').value || store('c40d_rpOp') || '';
     $('rpOp').innerHTML = '<option value="">All operations</option>' + ops.map(k => `<option value="${esc(k)}">${esc(k.split('|')[1])}</option>`).join('');
@@ -2013,6 +2076,7 @@ document.addEventListener('click', e => { if (curReport !== 'rep' || !e.target.c
 
 // ---------- fit + present ----------
 function fit() {
+  oldBar();
   const tl = !ACC.all && document.querySelector('#board .ttl'); if (tl && !tl.querySelector('.accn')) tl.insertAdjacentHTML('beforeend', '<div class="t3 accn" style="font-weight:700">' + esc($('accTag').textContent) + '</div>');   // printed reports say whose operations they hold
   const b = $('board'), pres = document.body.classList.contains('present');
   const bw = bfOn() ? 1600 : curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : curReport === 'ws' ? 2300 : curReport === 'dg' ? 2000 : curReport === 'rep' ? ($('rpOp').value ? 1300 : 2000) : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
@@ -2040,7 +2104,7 @@ function present(on) {
   document.body.classList.toggle('present', on); document.body.classList.remove('bar-show'); side(false);
   if (on && document.documentElement.requestFullscreen && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
   if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  clearInterval(timer); if (on) timer = setInterval(load, 5 * 60 * 1000);   // refresh every 5 minutes while presenting
+  clearInterval(timer); if (on) timer = setInterval(refreshNow, 5 * 60 * 1000);   // refresh every 5 minutes while presenting
   setTimeout(fit, 150);
 }
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && document.body.classList.contains('present')) present(false); });

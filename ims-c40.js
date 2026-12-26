@@ -6,7 +6,7 @@
 // Loaded before the main script; uses its globals at run time (api, $, esc, money0).
 (function () {
   const DASH = [['dashboard.html', 'All Operation Total', 'C40 customer ageing summary, CCS + DIS, by class']];
-  let D = 0, TOT = null;
+  let D = 0, TOT = null, TOTAT = 0;
   function page() {
     const d = DASH[D];
     $('page').innerHTML = '<div class="row2" style="justify-content:space-between;align-items:center;margin-bottom:8px"><h2 class="pt" style="margin:0">Outstanding <span class="hint">' + esc(d[1]) + ' · ' + esc(d[2]) + '</span></h2>'
@@ -15,7 +15,7 @@
       + '<iframe id="c40frame" src="' + d[0] + '?embed=1&v=' + Date.now() + '" title="' + esc(d[1]) + '" allow="fullscreen" allowfullscreen style="width:100%;height:calc(100vh - 170px);min-height:520px;border:1px solid var(--line);border-radius:12px;background:var(--surface)"></iframe>';
   }
   document.addEventListener('click', e => { const b = e.target.closest('[data-c40d]'); if (b) { D = Number(b.dataset.c40d); page(); } });
-  // Home card: latest grand total (as the dashboard shows it: CCS + DIS, MCC Colombo left out), read once
+  // Home card: latest grand total (as the dashboard shows it: CCS + DIS, MCC Colombo left out), read again after 5 minutes (v13.6: not yesterday's figure when the app stays open)
   async function total() {
     try {
       const u = await api('/rest/v1/c40_class_days?src=eq.summary&select=report_date&order=report_date.desc&limit=1');
@@ -26,7 +26,7 @@
     } catch (e) { return null; }
   }
   function card(m) {
-    if (!TOT) { TOT = total(); TOT.then(v => { const el = document.getElementById('c40card'); if (el) el.innerHTML = cardBody(v); }); }
+    if (!TOT || Date.now() - TOTAT > 5 * 60000) { TOTAT = Date.now(); TOT = total(); TOT.then(v => { const el = document.getElementById('c40card'); if (el) el.innerHTML = cardBody(v); }); }
     return '<div class="card mcard" data-mod="' + m.id + '" data-go="items"><b>' + esc(m.name) + '</b> <span class="badge b-live">Live</span><div class="hint">' + esc(m.sub) + '</div><div id="c40card"><div class="hint" style="margin-top:6px">Loading...</div></div></div>';
   }
   function cardBody(v) {
