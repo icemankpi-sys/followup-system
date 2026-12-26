@@ -89,14 +89,14 @@ table.mst td.wa{background:#fff1c2}table.mst .sm{display:block;font-size:11px;fo
     $('page').innerHTML = '<div id="msTop" class="noprint"><h2 class="pt">Monthly Sales <span class="hint">Target of the month, sold so far, the balance and what is needed per day</span></h2><div class="ms-bar"><button class="btn" id="msP">&lsaquo; Week</button><input type="date" id="msD" value="' + S.day + '" aria-label="Date in the week"><button class="btn" id="msN">Week &rsaquo;</button><button class="btn" id="msT">This week</button>'
       + '<select id="msM" aria-label="Target month">' + [...new Set([m1(mon(S.day)), m1(add(mon(S.day), 6))])].map(m => '<option value="' + m + '"' + (m === S.month ? ' selected' : '') + '>' + mName(m) + '</option>').join('') + '</select>'
       + (D.admin ? '<select id="msRl" title="Working days of the month" aria-label="Working days">' + Object.keys(RULES).map(r => '<option value="' + r + '"' + (r === rule() ? ' selected' : '') + '>Working days: ' + RULES[r] + '</option>').join('') + '</select>' : '') + '<span class="sp"></span>'
-      + (ed ? '<button class="btn' + (X.miss.length ? ' p' : '') + '" id="msRdB">WhatsApp sale' + (X.miss.length ? ' (' + X.miss.length + ' missing)' : '') + '</button>' : '') + (D.admin ? '<button class="btn" id="msTgB">Targets</button>' : '') + '<button class="btn" id="msPr">Print / PDF</button><button class="btn" id="msX">&#11015; Excel</button></div></div><div id="msPane">' + pane() + '</div>' + doc(X);
+      + (ed ? '<button class="btn' + (X.miss.length ? ' p' : '') + '" id="msRdB">WhatsApp sale' + (X.miss.length ? ' (' + X.miss.length + ' missing)' : '') + '</button>' : '') + (D.admin ? '<button class="btn" id="msTgB">Targets</button>' : '') + '<button class="btn" id="msPr">Print / PDF</button><button class="btn" id="msX">&#11015; Excel</button><button class="btn" id="msJ" title="The report as one picture, for WhatsApp or email">&#11015; JPG</button></div></div><div id="msPane">' + pane() + '</div>' + doc(X);
     const go2 = k => { if (!/^\d{4}-\d\d-\d\d$/.test(k)) return; S.day = k > today() ? today() : k; S.month = m1(S.day); load(); };
     $('msP').onclick = () => go2(add(S.day, -7)); $('msN').onclick = () => go2(add(S.day, 7)); $('msN').disabled = mon(S.day) >= mon(today()); $('msT').onclick = () => go2(add(today(), -1)); $('msD').onchange = e => go2(e.target.value);
     $('msM').onchange = e => { S.month = e.target.value; load(); };
     if ($('msRl')) $('msRl').onchange = async e => { try { await api('/rest/v1/rpc/ms_put_rule', {method: 'POST', body: {p_month: D.month, p_rule: e.target.value}}); D.rule = e.target.value; paint(); } catch (x) { alert('Not saved: ' + x.message); paint(); } };
     const open = p => { S.pane = S.pane === p ? '' : p; S.rdDay = S.rdDay || add(today(), -1); paint(); };
     if ($('msRdB')) $('msRdB').onclick = () => open('rd'); if ($('msTgB')) $('msTgB').onclick = () => open('tg');
-    $('msPr').onclick = () => { const t = document.title; document.title = 'Monthly Sales ' + X.last; window.print(); setTimeout(() => document.title = t, 500); }; $('msX').onclick = () => xlsx(X);
+    $('msPr').onclick = () => { const t = document.title; document.title = 'Monthly Sales ' + X.last; window.print(); setTimeout(() => document.title = t, 500); }; $('msX').onclick = () => xlsx(X); $('msJ').onclick = () => jpg(X);
     bindPane();
   }
   function bindPane() {
@@ -109,7 +109,7 @@ table.mst td.wa{background:#fff1c2}table.mst .sm{display:block;font-size:11px;fo
     try {
       if (rd) { await api('/rest/v1/rpc/ms_put_rd', {method: 'POST', body: {p_day: k, p_key: rd, p_val: v}}); if (v == null) delete D.R[rd + k]; else D.R[rd + k] = {key: rd, day: k, val: v, by: me.full_name || me.username}; }
       else { await api('/rest/v1/rpc/ms_put_target', {method: 'POST', body: {p_month: D.month, p_key: i.dataset.tg, p_target: v}}); if (v == null) delete D.targets[i.dataset.tg]; else D.targets[i.dataset.tg] = v; }
-      i.classList.add('ok'); say('Saved.'); const el = document.querySelector('#page .adoc.ms'); if (el && D === S.D) { const X = calc(); window.MS_X = X; el.outerHTML = doc(X); $('msX').onclick = () => xlsx(X); }   // the form stays as it is, so the next box keeps the cursor
+      i.classList.add('ok'); say('Saved.'); const el = document.querySelector('#page .adoc.ms'); if (el && D === S.D) { const X = calc(); window.MS_X = X; el.outerHTML = doc(X); $('msX').onclick = () => xlsx(X); $('msJ').onclick = () => jpg(X); }   // the form stays as it is, so the next box keeps the cursor
     } catch (e) { i.classList.add('bad'); say('Not saved: ' + e.message, true); }
   }
   // ---------- Excel: as on the screen, totals and balance as formulas ----------
@@ -129,7 +129,22 @@ table.mst td.wa{background:#fff1c2}table.mst .sm{display:block;font-size:11px;fo
     if (X.miss.length) g.push([T('Not received for ' + dm(X.yd) + ': ' + X.miss.join(', ') + '.', 2)]);
     return ccXlsx('Monthly Sales ' + X.last + '.xlsx', 'Monthly Sales', g, mg, [27, 15, 8, 14, ...Array(7).fill(12.5), 15, 14, 14, 15, 11], 4, ext);
   }
-  window.MS_TEST = {S, calc, xlsx, load};
+  // ---------- JPG (v13.7, Oshan): the whole report as one picture, all columns, always in light colours ----------
+  const JCSS = '.j{display:inline-block;box-sizing:border-box;padding:24px 26px;background:#fff;color:#0d1b2a;font:14px/1.45 "Segoe UI",system-ui,Roboto,Arial,sans-serif}.j *{box-sizing:border-box}.j .adoc-h{border-bottom:3px double #1f2a7a;padding-bottom:10px;margin-bottom:12px}.j .adoc-co{font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#2b2f91}.j h2.pt{margin:4px 0 2px;font-size:22px;color:#16205c}.j .hint{color:#5a6b7d;font-size:13px}.j .ms-sc{overflow:visible}.j table.mst{width:auto;min-width:1400px}.j .adoc-n{width:0;min-width:100%;margin-top:12px;font-size:12px;color:#3b4a5a}.j .adoc-n ol{margin:4px 0 0;padding-left:20px}';
+  async function jpg(X) {
+    const b = $('msJ'), h = document.createElement('div'); if (b) { b.disabled = true; b.textContent = 'Making JPG...'; await new Promise(r => setTimeout(r, 30)); }
+    try {
+      const st = css.textContent + JCSS, sh = h.attachShadow({mode: 'open'}); h.style.cssText = 'position:fixed;left:-20000px;top:0;width:6000px'; sh.innerHTML = '<style>' + st + '</style><div class="j">' + doc(X) + '</div>'; document.body.appendChild(h);
+      const j = sh.querySelector('.j'), r = j.getBoundingClientRect(), w = Math.ceil(r.width) + 2, t = Math.ceil(r.height) + 2, k = 2;   // k = 2: sharp when it is zoomed on a phone
+      const q = new XMLSerializer(), sy = document.createElement('style'); sy.textContent = st; const x = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w * k + '" height="' + t * k + '" viewBox="0 0 ' + w + ' ' + t + '"><foreignObject width="' + w + '" height="' + t + '"><div xmlns="http://www.w3.org/1999/xhtml">' + q.serializeToString(sy) + q.serializeToString(j) + '</div></foreignObject></svg>';
+      const im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = () => no(new Error('the picture could not be drawn')); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(x); });
+      const c = document.createElement('canvas'); c.width = w * k; c.height = t * k; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+      const f = await new Promise((ok, no) => c.toBlob(v => v ? ok(v) : no(new Error('no picture was made')), 'image/jpeg', .93));
+      const l = document.createElement('a'); l.href = URL.createObjectURL(f); l.download = 'Monthly Sales ' + X.last + '.jpg'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(l.href), 6e4); return f;
+    } catch (e) { alert('JPG not made: ' + e.message + '. Please use Print / PDF, or open the page in Chrome.'); }
+    finally { h.remove(); if (b) { b.disabled = false; b.innerHTML = '&#11015; JPG'; } }
+  }
+  window.MS_TEST = {S, calc, xlsx, jpg, load};
   const card = m => '<div class="card mcard" data-mod="msales" data-go="items"><b>Sales Team &middot; ' + esc(m.name) + '</b> <span class="badge b-live">Live</span><div class="hint">' + esc(m.sub) + '</div></div>';
   window.MODULE_PAGES = window.MODULE_PAGES || {}; window.MODULE_PAGES.msales = {items: load, dash: load, report: load, card};
 })();
