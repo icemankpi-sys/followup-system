@@ -113,7 +113,7 @@ table.mst td.wa{background:#fff1c2}table.mst .sm{display:block;font-size:11px;fo
     } catch (e) { i.classList.add('bad'); say('Not saved: ' + e.message, true); }
   }
   // ---------- Excel: as on the screen, totals and balance as formulas ----------
-  function xlsx(X) {
+  function sheet(X) {   // the cells, merges and column widths: used by the Excel file and by the JPG
     const ext = {fmts: [[170, '#,##0;[Red](#,##0);"-"'], [171, '#,##0;(#,##0);"-"'], [172, '[Red]#,##0;[Color10]"+"#,##0;"-"'], [173, '0.0%']], fills: ['<fill><patternFill patternType="solid"><fgColor rgb="FFFFF1C2"/><bgColor indexed="64"/></patternFill></fill>'],
       xs: [[170, 0, 0, 1, 'right'], [170, 0, 6, 1, 'right'], [171, 1, 5, 1, 'right'], [172, 1, 3, 1, 'right'], [172, 1, 5, 1, 'right'], [173, 0, 0, 1, 'right'], [173, 1, 5, 1, 'right'], [170, 1, 3, 1, 'right']]};   // 23 number, 24 yellow, 25 total, 26 balance, 27 total balance, 28 %, 29 total %, 30 weekly target
     const T = (t, s) => ({t, s}), V = (v, s) => v == null ? {t: '', s} : {v: r2(v), s}, F = (f, v, s) => ({f, v: r2(v || 0), s}), L = 'ABCDEFGHIJKLMNOP', mg = [], perDay = (f, n, s) => f.day == null ? T('', s) : F(X.mRest ? 'MAX(0,N' + n + ')/' + X.mRest : '0', f.day, s);
@@ -127,24 +127,38 @@ table.mst td.wa{background:#fff1c2}table.mst .sm{display:block;font-size:11px;fo
       g.push([T(G.name + ' TOTAL', 17), S1('B', t.ly), T(G.unit, 17), S1('D', t.T), ...t.c.map((v, i) => S1(L[4 + i], v)), S1('L', t.cT), S1('M', t.mtd), t.T == null ? T('', 27) : F('D' + n + '-M' + n, t.bal, 27), perDay(t, n, 25), t.T ? {f: 'M' + n + '/D' + n, v: t.mtd / t.T, s: 29} : T('', 29)]); });
     g.push([], [T('Working days = ' + RTXT[rule()] + '. Cumulative Target = month target / ' + X.wAll + ' working days x ' + X.mGone + ' days passed. Balance = Monthly Target less Cumulative Sales (red = still to sell, green + = over the target). Per Day = Balance / ' + X.mRest + ' working days left.', 2)]);
     if (X.miss.length) g.push([T('Not received for ' + dm(X.yd) + ': ' + X.miss.join(', ') + '.', 2)]);
-    return ccXlsx('Monthly Sales ' + X.last + '.xlsx', 'Monthly Sales', g, mg, [27, 15, 8, 14, ...Array(7).fill(12.5), 15, 14, 14, 15, 11], 4, ext);
+    return {g, mg, w: [27, 15, 8, 14, ...Array(7).fill(12.5), 15, 14, 14, 15, 11], ext};
   }
-  // ---------- JPG (v13.7, Oshan): the whole report as one picture, all columns, always in light colours ----------
-  const JCSS = '.j{display:inline-block;box-sizing:border-box;padding:24px 26px;background:#fff;color:#0d1b2a;font:14px/1.45 "Segoe UI",system-ui,Roboto,Arial,sans-serif}.j *{box-sizing:border-box}.j .adoc-h{border-bottom:3px double #1f2a7a;padding-bottom:10px;margin-bottom:12px}.j .adoc-co{font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#2b2f91}.j h2.pt{margin:4px 0 2px;font-size:22px;color:#16205c}.j .hint{color:#5a6b7d;font-size:13px}.j .ms-sc{overflow:visible}.j table.mst{width:auto;min-width:1400px}.j .adoc-n{width:0;min-width:100%;margin-top:12px;font-size:12px;color:#3b4a5a}.j .adoc-n ol{margin:4px 0 0;padding-left:20px}';
+  function xlsx(X) { const s = sheet(X); return ccXlsx('Monthly Sales ' + X.last + '.xlsx', 'Monthly Sales', s.g, s.mg, s.w, 4, s.ext); }
+  // ---------- JPG (v13.8, Oshan): one picture that looks like the Excel file, made from the same cells (sheet()), always in light colours ----------
+  const JCSS = '.j{display:inline-block;box-sizing:border-box;padding:18px 20px;background:#fff;color:#000;font:13.4px/1.25 Calibri,Carlito,"Segoe UI",Roboto,Arial,sans-serif}.j h2{margin:0 0 3px;font-size:18.7px;font-weight:700;color:#1d1f63}.j p{margin:0;width:0;min-width:100%;font-size:12px;font-style:italic;color:#5a6b7d}.j p+p{margin-top:4px}.j table{border-collapse:collapse;margin:14px 0 12px}.j td,.j th{border:1px solid #c9d1dc;padding:2px 5px;height:21px;white-space:nowrap;vertical-align:middle;text-align:left}.j th{background:#1d1f63;color:#fff;font-weight:700;text-align:center;white-space:normal}.j .n{text-align:right;font-variant-numeric:tabular-nums}.j .t{background:#dce3ee;font-weight:700}.j .y{background:#fff1c2}.j .k{background:#eef3ff;font-weight:700}.j .r{color:#f00}.j .g{color:#008000}';
+  const JCLS = {17: 't', 23: 'n', 24: 'n y', 25: 'n t', 26: 'n k', 27: 'n t', 28: 'n', 29: 'n t'};   // the Excel style numbers of sheet()
+  function jCell(c) {   // the text and colour as the Excel number format shows them
+    if (c.v == null) return [esc(c.t), ''];
+    const v = c.v, b = Math.abs(v); if (c.s === 28 || c.s === 29) return [(v * 100).toFixed(1) + '%', '']; if (!v) return ['-', ''];
+    if (c.s === 26 || c.s === 27) return v > 0 ? [money0(b), ' r'] : ['+' + money0(b), ' g']; return v < 0 ? ['(' + money0(b) + ')', c.s === 25 ? '' : ' r'] : [money0(b), ''];
+  }
+  function jDoc(X) {
+    const {g, mg, w} = sheet(X), L = 'ABCDEFGHIJKLMNOP', sp = {}, no = {}, notes = g.slice(4).filter(r => r.length === 1);
+    mg.forEach(m => { const [a, b] = m.split(':'), c = a[0], f = +a.slice(1), e = +b.slice(1); sp[a] = e - f + 1; for (let k = f + 1; k <= e; k++) no[c + k] = 1; });
+    return '<h2>' + esc(g[0][0].t) + '</h2><p>' + esc(g[1][0].t) + '</p><table><thead><tr>' + g[3].map((c, i) => '<th style="min-width:' + Math.round(w[i] * 6.4 + 5) + 'px;max-width:' + Math.round(w[i] * 7.5 + 5) + 'px">' + esc(c.t) + '</th>').join('') + '</tr></thead><tbody>'
+      + g.map((r, y) => y < 4 || r.length < 2 ? '' : '<tr>' + r.map((c, i) => { const k = L[i] + (y + 1); if (no[k]) return ''; const [t, q] = jCell(c); return '<td class="' + (JCLS[c.s] || '') + q + '"' + (sp[k] ? ' rowspan="' + sp[k] + '"' : '') + '>' + t + '</td>'; }).join('') + '</tr>').join('')
+      + '</tbody></table>' + notes.map(r => '<p>' + esc(r[0].t) + '</p>').join('');
+  }
   async function jpg(X) {
     const b = $('msJ'), h = document.createElement('div'); if (b) { b.disabled = true; b.textContent = 'Making JPG...'; await new Promise(r => setTimeout(r, 30)); }
     try {
-      const st = css.textContent + JCSS, sh = h.attachShadow({mode: 'open'}); h.style.cssText = 'position:fixed;left:-20000px;top:0;width:6000px'; sh.innerHTML = '<style>' + st + '</style><div class="j">' + doc(X) + '</div>'; document.body.appendChild(h);
-      const j = sh.querySelector('.j'), r = j.getBoundingClientRect(), w = Math.ceil(r.width) + 2, t = Math.ceil(r.height) + 2, k = 2;   // k = 2: sharp when it is zoomed on a phone
+      const st = JCSS, sh = h.attachShadow({mode: 'open'}); h.style.cssText = 'position:fixed;left:-20000px;top:0;width:6000px'; sh.innerHTML = '<style>' + st + '</style><div class="j">' + jDoc(X) + '</div>'; document.body.appendChild(h);
+      const j = sh.querySelector('.j'), r = j.getBoundingClientRect(), w = Math.ceil(r.width) + 2, t = Math.ceil(r.height) + 2, k = 2.5;   // k = 2.5: sharp when it is zoomed on a phone
       const q = new XMLSerializer(), sy = document.createElement('style'); sy.textContent = st; const x = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w * k + '" height="' + t * k + '" viewBox="0 0 ' + w + ' ' + t + '"><foreignObject width="' + w + '" height="' + t + '"><div xmlns="http://www.w3.org/1999/xhtml">' + q.serializeToString(sy) + q.serializeToString(j) + '</div></foreignObject></svg>';
       const im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = () => no(new Error('the picture could not be drawn')); im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(x); });
-      const c = document.createElement('canvas'); c.width = w * k; c.height = t * k; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+      const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(t * k); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
       const f = await new Promise((ok, no) => c.toBlob(v => v ? ok(v) : no(new Error('no picture was made')), 'image/jpeg', .93));
       const l = document.createElement('a'); l.href = URL.createObjectURL(f); l.download = 'Monthly Sales ' + X.last + '.jpg'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(l.href), 6e4); return f;
     } catch (e) { alert('JPG not made: ' + e.message + '. Please use Print / PDF, or open the page in Chrome.'); }
     finally { h.remove(); if (b) { b.disabled = false; b.innerHTML = '&#11015; JPG'; } }
   }
-  window.MS_TEST = {S, calc, xlsx, jpg, load};
+  window.MS_TEST = {S, calc, sheet, xlsx, jpg, load};
   const card = m => '<div class="card mcard" data-mod="msales" data-go="items"><b>Sales Team &middot; ' + esc(m.name) + '</b> <span class="badge b-live">Live</span><div class="hint">' + esc(m.sub) + '</div></div>';
   window.MODULE_PAGES = window.MODULE_PAGES || {}; window.MODULE_PAGES.msales = {items: load, dash: load, report: load, card};
 })();
