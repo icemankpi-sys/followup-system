@@ -3,17 +3,18 @@
 // Saving sends ONE upsert (all rows) + ONE delete + ONE profile patch, then reloads the list once.
 // Replaces renderUsers / permClick from index.html (same data: fu_access rows user_id + module + operation + level).
 // v11.2 (2026-12-21): CBL Operation (module cblcash) has its own box (6): one level for the 3 CBL operations, so it never widens the other modules.
+// v15.0 (2026-12-27): FOC claims to CCS (module ccsfoc) has box 7: one person is None / View / Enter / Confirm, never Enter and Confirm together. Rows of the old module 'foc' are left alone and not shown.
 // v8.4 (2026-12-12): Outstanding has its own box (5) in the editor: a level per operation, apart from the operations ticked for the other modules.
 (function () {
   const LV = ['none', 'view', 'edit', 'full'];
-  const LVTXT = {none: 'None', view: 'View', edit: 'Edit', full: 'Full'};
+  const LVTXT = {none: 'None', view: 'View', edit: 'Edit', full: 'Full'}, FCTXT = {none: 'None', view: 'View', edit: 'Enter', full: 'Confirm'};
   const ROLES = [
     {k: 'rep', name: 'Sales Rep', job: 'Sales Rep', hint: 'Own outstanding and to-do (phone app)', m: {rep: 'edit'}, needRep: true},
     {k: 'ophead', name: 'Operation Head', job: 'Operation Head', hint: 'Reps, team, expiry (give Outstanding in box 5)', m: {rep: 'view', team: 'full', collection: 'view', short_expiry: 'edit'}},
     {k: 'officer', name: 'Operation Officer', job: 'Operation Officer', hint: 'Daily collection entry', m: {collection: 'edit'}},
     {k: 'accountant', name: 'Accountant', job: 'Accountant', hint: 'Account: Daily Collection entry for the ticked operations', m: {collection: 'edit'}},
     {k: 'fc', name: 'Financial Controller', job: 'Financial Controller', hint: 'Daily Collection for all operations: set weekly targets, manage accounts, see every dashboard', m: {collection: 'full'}, allOps: true},
-    {k: 'finance', name: 'Finance', job: 'Accounts', hint: 'Collection, FOC (give Outstanding in box 5)', m: {collection: 'full', short_expiry: 'view', foc: 'full'}},
+    {k: 'finance', name: 'Finance', job: 'Accounts', hint: 'Collection (give Outstanding in box 5, FOC in box 7)', m: {collection: 'full', short_expiry: 'view'}},
     {k: 'stores', name: 'Stores', job: 'Stores Officer', hint: 'Short expiry upload', m: {short_expiry: 'full'}},
     // v5.8: Stocks > Daily ICE Stock. Stock Officer = enters the day's stock for the ticked operations; Stock Controller = all operations, also manages stock points / persons
     {k: 'stock', name: 'Stock Officer', job: 'Stock Officer', hint: 'Stocks: Daily ICE Stock entry for the ticked operations', m: {stock: 'edit'}},
@@ -21,7 +22,7 @@
     {k: 'director', name: 'Director', job: 'Director', hint: 'Everything of all operations, view only', m: {'*': 'view'}, allOps: true},
     {k: 'legal', name: 'Legal Officer', job: 'Legal Officer', hint: 'Outstanding of all operations + remarks', m: {}, os: {'*': 'edit'}}];
   // only these modules can be given in fu_access (fu_access_module_check, Supabase/33 added 'team'); Outlets / Visit History / Running Chart come with Sales Reps or Rep Team
-  const GRANT = ['receivable', 'rep', 'team', 'collection', 'stock', 'po', 'calendar', 'foc', 'short_expiry', 'grn', 'kpi'];   // 'stock' needs Supabase/42
+  const GRANT = ['receivable', 'rep', 'team', 'collection', 'stock', 'po', 'calendar', 'short_expiry', 'grn', 'kpi'];   // 'stock' needs Supabase/42
   // v4.8: Accountant = job title "Accountant" with Daily Collection edit / full; assigned per operation by ticking operations in the editor
   const isAcct = u => /accountant/i.test(u.job_title || '');
   function acctCard() {
@@ -31,6 +32,7 @@
     return '<div class="card" style="margin-top:12px"><h3>Accountants by operation</h3><div class="hint">An Accountant enters the Daily Collection of the operations ticked for them (Account &rsaquo; Daily Collection). To assign: open the user, press the role "Accountant", tick the operations, Save.</div>'
       + '<div class="wrap" style="box-shadow:none"><table><thead><tr><th>Operation</th><th>Accountant</th></tr></thead><tbody>' + rowsH + '</tbody></table></div></div>';
   }
+  const OWNBOX = ['receivable', 'cblcash', 'ccsfoc'];   // boxes 5, 6, 7: not tied to the operations of box 3
   const SUBS = {po: 'Purchase Orders (CBL Colombo / Kandy / Galle only) · View = see · Edit = upload demand plans, POs, stock and sales · Full = also approve a PO, finish it, confirmation email, cancel', stock: 'Stocks · Daily ICE Stock (Main Stores / Outside, Impulse / Bulk) · View = see · Edit = enter the day\'s stock for the operation · Full = also change the person in charge, add stock points and stock locations', calendar: 'Calendar · events by date and time · View = see the events of the operation · Edit = add events, change / delete your own · Full = change / delete anyone events, add events for all operations', collection: 'Account · Daily collection vs weekly target · Edit = enter own operation, Full = also set weekly targets and manage accounts (Financial Controller)', team: 'Manage reps · View = see reps, outlets, Rep Day · Edit = add reps, add / assign outlets · Full = also make rep app logins'};
   const MODLIST = () => [{id: '*', name: 'All modules', sub: 'Every module, now and later'}].concat(MODS.filter(m => GRANT.includes(m.id) && m.id !== 'receivable').map(m => ({id: m.id, name: m.name, sub: (SUBS[m.id] || m.sub) + (m.ready ? '' : ' (coming)')})));
   const rk = l => ({none: 0, view: 1, edit: 2, full: 3}[l] || 0);
@@ -89,7 +91,7 @@
   // ---------- helpers ----------
   const opName = c => c === '*' ? 'All operations' : ((ops.find(o => o.code === c) || {}).name || c);
   const initials = n => String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
-  const accOf = id => uData.access.filter(a => a.user_id === id);
+  const accOf = id => uData.access.filter(a => a.user_id === id && a.module !== 'foc');
   // Outstanding: one level per operation (View = see it, Edit = also write remarks and deadlines)
   const osOps = () => ops.filter(o => o.code !== 'MNG');   // Management has no outstanding in C40
   const osOf = id => { const m = {}; accOf(id).forEach(a => { if (a.module === 'receivable') m[a.operation] = a.level; }); return m; };
@@ -106,7 +108,7 @@
     const ac = accOf(u.id); if (!ac.length) return '<span class="pm-tag" style="color:var(--danger)">No access yet</span>';
     const by = {}; ac.forEach(a => { const k = a.module === 'receivable' ? 'receivable ' + a.level : a.module; (by[k] = by[k] || {l: a.level, o: []}); if (rk(a.level) > rk(by[k].l)) by[k].l = a.level; by[k].o.push(a.operation); });
     return Object.keys(by).map(m => { const x = by[m], o = x.o.includes('*') ? 'all ops' : x.o.join(', ');
-      return '<span class="pm-tag ' + x.l + '" title="' + esc(o) + '">' + esc(pmName(m.split(' ')[0])) + ' · ' + esc(o.length > 22 ? x.o.length + ' ops' : o) + '<i>' + x.l + '</i></span>'; }).join('');
+      return '<span class="pm-tag ' + x.l + '" title="' + esc(o) + '">' + esc(pmName(m.split(' ')[0])) + ' · ' + esc(o.length > 22 ? x.o.length + ' ops' : o) + '<i>' + (m === 'ccsfoc' ? FCTXT[x.l] : x.l) + '</i></span>'; }).join('');
   }
 
   const hasOs = u => accOf(u.id).some(a => ['receivable', '*'].includes(a.module));
@@ -160,17 +162,18 @@
 
   // ---------- editor ----------
   const cbOf = id => { const n = Math.max(0, ...accOf(id).filter(a => a.module === 'cblcash').map(a => rk(a.level))); return LV[n]; };
+  const fcOf = id => LV[Math.max(0, ...accOf(id).filter(a => a.module === 'ccsfoc').map(a => rk(a.level)))];
   function fromAccess(u) {
-    const ac = accOf(u.id).filter(a => a.module !== 'receivable' && a.module !== 'cblcash'), opsSet = [...new Set(ac.map(a => a.operation))], lv = {};
+    const ac = accOf(u.id).filter(a => !OWNBOX.includes(a.module)), opsSet = [...new Set(ac.map(a => a.operation))], lv = {};
     ac.forEach(a => { if (rk(a.level) > rk(lv[a.module] || 'none')) lv[a.module] = a.level; });
     // mixed = the rows are not one block (some module missing an operation, or a different level per operation)
     const mixed = Object.keys(lv).some(m => opsSet.some(o => { const r = ac.find(a => a.module === m && a.operation === o); return !r || r.level !== lv[m]; }));
-    return {ops: opsSet, lv, mixed, os: osOf(u.id), cb: cbOf(u.id)};
+    return {ops: opsSet, lv, mixed, os: osOf(u.id), cb: cbOf(u.id), fc: fcOf(u.id)};
   }
   function openEditor(id) {
     const u = uData.users.find(x => x.id === id); if (!u) return;
     uSel = id; const s = fromAccess(u);
-    E = {id, u, ops: s.ops, lv: s.lv, os: s.os, cb: s.cb, mixed: s.mixed, role: '', job: u.job_title || '', rep: u.rep_name || '', msg: ''};
+    E = {id, u, ops: s.ops, lv: s.lv, os: s.os, cb: s.cb, fc: s.fc, mixed: s.mixed, role: '', job: u.job_title || '', rep: u.rep_name || '', msg: ''};
     paintDrawer();
   }
   function closeEditor() { E = null; uSel = null; const d = $('pmDrawer'), b = $('pmBack'); if (d) d.remove(); if (b) b.remove(); }
@@ -185,7 +188,7 @@
   function diff() {
     const have = accOf(E.id), key = r => r.module + '|' + r.operation;
     // a mixed user keeps the other rows as they are until the admin changes something in the access boxes
-    const want = (E.mixed && !E.touched ? have.filter(r => r.module !== 'receivable' && r.module !== 'cblcash') : desired()).concat(osRows(), E.cb && E.cb !== 'none' ? [{module: 'cblcash', operation: '*', level: E.cb}] : []);
+    const want = (E.mixed && !E.touched ? have.filter(r => !OWNBOX.includes(r.module)) : desired()).concat(osRows(), E.cb && E.cb !== 'none' ? [{module: 'cblcash', operation: '*', level: E.cb}] : [], E.fc && E.fc !== 'none' ? [{module: 'ccsfoc', operation: '*', level: E.fc}] : []);
     const hm = {}; have.forEach(r => hm[key(r)] = r); const wm = {}; want.forEach(r => wm[key(r)] = r);
     const up = want.filter(r => !hm[key(r)] || hm[key(r)].level !== r.level), del = have.filter(r => !wm[key(r)]);
     const prof = (E.job || '') !== (E.u.job_title || '') || (E.rep || '') !== (E.u.rep_name || '');
@@ -229,13 +232,14 @@
       + '<div class="pm-mod"><div class="nm"><b>All operations</b><small>every class, also YARA, CRYSBRO and MCC Colombo</small></div>' + seg('*', oa) + '</div>'
       + osOps().map(o => '<div class="pm-mod' + (oa ? ' cov' : '') + '"><div class="nm"><b>' + esc(o.name) + '</b><small>' + esc(o.code) + '</small></div>' + seg(o.code, Math.max(oa, rk(E.os[o.code])), oa > 0) + '</div>').join('') + '</div></div>';
     h += '<div class="pm-sec"><h4>6. Account: CBL Operation <span>(CBL Colombo, Kandy and Galle together, not tied to box 3)</span></h4><div class="pm-legend">Cheque in Hand, Cash in Hand, PD Cheque · View = see and print the reports · Edit = also enter the day</div><div class="pm-mods"><div class="pm-mod"><div class="nm"><b>CBL Operation</b></div><div class="pm-seg">' + ['none', 'view', 'edit'].map(x => '<button data-pm="cb" data-l="' + x + '" class="' + ((x === 'edit' ? rk(E.cb) >= 2 : x === (E.cb || 'none')) ? 'on' : '') + '">' + LVTXT[x] + '</button>').join('') + '</div></div></div></div>';
+    h += '<div class="pm-sec"><h4>7. FOC: claims to CCS <span>(all 6 ice cream operations, not tied to box 3)</span></h4><div class="pm-legend">Discount, Donation, Super Margin, Cargills Electricity, Price Difference - View = see and print - Enter = put in what is to be sent and was sent to CCS - Confirm = say reimbursed or not. One person gets one of them only.</div><div class="pm-mods"><div class="pm-mod"><div class="nm"><b>FOC</b></div><div class="pm-seg">' + LV.map(x => '<button data-pm="fc" data-l="' + x + '" class="' + (x === (E.fc || 'none') ? 'on' : '') + '">' + FCTXT[x] + '</button>').join('') + '</div></div></div></div>';
     h += '</div>';
     const chg = dd.up.length + dd.del.length + (dd.prof ? 1 : 0);
     const noOps = !(E.mixed && !E.touched) && desired().length === 0 && Object.values(E.lv).some(l => l && l !== 'none');
     h += '<div class="pm-df"><div class="sum">' + (noOps ? '<span style="color:var(--danger)">Tick at least one operation.</span>' : (dd.want.length + ' access rows · ' + (chg ? '<b>' + chg + ' change' + (chg > 1 ? 's' : '') + '</b> to save' : 'no changes'))) + (E.msg ? '<br><span style="color:var(--danger)">' + esc(E.msg) + '</span>' : '') + '</div><button class="btn" data-pm="close">Cancel</button><button class="btn p" data-pm="save"' + (chg && !noOps && !admin && (!rp || E.repOk) ? '' : ' disabled') + '>Save</button></div>';
     const st = d.querySelector('.pm-db'), top = st ? st.scrollTop : 0;
     d.innerHTML = h; const nb = d.querySelector('.pm-db'); if (nb) nb.scrollTop = top;
-    const cp = $('pmCopy'); if (cp) cp.onchange = () => { const s = fromAccess(uData.users.find(x => x.id === cp.value)); E.ops = s.ops; E.lv = s.lv; E.os = s.os; E.cb = s.cb; E.role = ''; E.touched = true; paintDrawer(); };
+    const cp = $('pmCopy'); if (cp) cp.onchange = () => { const s = fromAccess(uData.users.find(x => x.id === cp.value)); E.ops = s.ops; E.lv = s.lv; E.os = s.os; E.cb = s.cb; E.fc = s.fc; E.role = ''; E.touched = true; paintDrawer(); };
   }
   function drawerInput(e) { if (e.target.id === 'pmJob') { E.job = e.target.value; refreshFoot(); } else if (e.target.id === 'pmRep') { E.rep = e.target.value; E.repOk = false; refreshFoot(); } }
   function refreshFoot() { const a = document.activeElement, id = a && a.id, p = a && a.selectionStart; paintDrawer(); if (id && $(id)) { $(id).focus(); try { $(id).setSelectionRange(p, p); } catch (x) {} } }
@@ -245,10 +249,11 @@
     if (k === 'repok') { E.repOk = !E.repOk; return paintDrawer(); }
     if (['role','clear','op','lv'].includes(k)) E.touched = true;
     if (k === 'os') { const o = b.dataset.o; if (b.dataset.l === 'none') delete E.os[o]; else E.os[o] = b.dataset.l; return paintDrawer(); }
+    if (k === 'fc') { E.fc = b.dataset.l; return paintDrawer(); }
     if (k === 'cb') { E.cb = b.dataset.l; return paintDrawer(); }
     if (k === 'osq') { const l = b.dataset.l; if (l === 'none') E.os = {}; else if (E.ops.includes('*')) E.os = {'*': l}; else { if (!E.ops.length) { E.msg = 'Tick the operations in box 3 first, or choose them one by one in box 5.'; return paintDrawer(); } E.msg = ''; E.os = {}; E.ops.filter(o => o !== 'MNG').forEach(o => E.os[o] = l); } return paintDrawer(); }
     if (k === 'role') { const r = ROLES.find(x => x.k === b.dataset.k); E.role = r.k; E.lv = Object.assign({}, r.m); if (r.allOps) E.ops = ['*']; if (r.os) E.os = Object.assign({}, r.os); if (!E.job || ROLES.some(x => x.job === E.job)) E.job = r.job; return paintDrawer(); }
-    if (k === 'clear') { E.role = ''; E.lv = {}; E.ops = []; E.os = {}; E.cb = 'none'; return paintDrawer(); }
+    if (k === 'clear') { E.role = ''; E.lv = {}; E.ops = []; E.os = {}; E.cb = 'none'; E.fc = 'none'; return paintDrawer(); }
     if (k === 'op') { const o = b.dataset.o; if (o === '*') E.ops = E.ops.includes('*') ? [] : ['*']; else { E.ops = E.ops.filter(x => x !== '*'); E.ops = E.ops.includes(o) ? E.ops.filter(x => x !== o) : E.ops.concat(o); } return paintDrawer(); }
     if (k === 'lv') { E.lv[b.dataset.m] = b.dataset.l; E.role = ''; return paintDrawer(); }
     if (k === 'save') {

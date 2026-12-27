@@ -236,7 +236,7 @@ body.present .tls{font-size:13.5px}body.present .tld{font-size:13px}body.present
 <script src="ims-outlet.js?v=8"></script>
 <script src="ims-handover.js?v=2"></script>
 <script src="ims-expiry.js?v=9"></script>
-<script src="ims-foc.js?v=4"></script>
+<script src="ims-ccsfoc.js?v=1"></script>
 <script src="ims-print.js?v=5"></script>
 <script src="ims-ops.js?v=1"></script>
 <script src="ims-mention.js?v=1"></script>
@@ -262,7 +262,8 @@ const MODS = [
   {id:'outlets', name:'Outlets', sub:'Outlet profiles, location, history', ic:'OL', ready:true, grp:'Sales Team'},
   {id:'visits', name:'Visit History', sub:'Rep routes and check-ins, any date', ic:'VH', ready:true, grp:'Sales Team'},
   {id:'runs', name:'Running Chart', sub:'Start / close meter by photo', ic:'RC', ready:true, grp:'Sales Team'},
-  {id:'foc', name:'FOC', sub:'FOC not passed · MT-Colombo', ic:'FC', ready:true, grp:'Follow-up'},
+  // v15.0: claims to CCS, new (ims-ccsfoc.js, Supabase/110); the old module 'foc' (194 lines, fu_items) left the app, its data is still in the database
+    {id:'ccsfoc', name:'FOC', sub:'Claims to CCS: sent, reimbursed, pending', ic:'FC', ready:true, grp:'FOC', views:[['items','FOC Summary','Pending by category, operation, days','FS'],['discount','Discount','Claims to CCS','DI'],['donation','Donation','Claims to CCS','DO'],['super_margin','Super Margin','Claims to CCS','SM'],['cargills_electricity','Cargills Electricity','Claims to CCS','CE'],['price_difference','Price Difference','Claims to CCS','PD']]},
   {id:'short_expiry', name:'Short Expiry', sub:'Expired or expiring in 90 days', ic:'SE', ready:true, grp:'Follow-up'},
   {id:'grn', name:'GRN Outstanding', sub:'GRN pending and errors', ic:'GR', ready:false, grp:'Follow-up'},
   {id:'kpi', name:'KPI', sub:'KPI documents', ic:'KP', ready:false, grp:'KPI'},
@@ -281,7 +282,7 @@ const MODS = [
   {id:'mail', name:'Email Addresses', sub:'Who gets the automatic emails (CBL Over 35)', ic:'EM', ready:true, grp:'Settings'}   /* v9.9: admin only (ims-mail.js, Supabase/75) */];
 // v5.1: every module sits under a main category (grp). MGRP = the order of the main categories in the left menu;
 // a module with a grp that is not listed here shows after them, one without a grp under "Other". To move a module, change its grp.
-const MGRP = ['My Daily Plan', 'Follow-up', 'Sales Team', 'Account', 'Stocks', 'Purchase Orders', 'Marketing', 'Calendar', 'KPI', 'Settings'];
+const MGRP = ['My Daily Plan', 'Follow-up', 'FOC', 'Sales Team', 'Account', 'Stocks', 'Purchase Orders', 'Marketing', 'Calendar', 'KPI', 'Settings'];
 // v7.0: Control Board (Outstanding block-date e-mails) removed with the old Outstanding section
 const PAGES = [['home','Home'],['items','Follow-up'],['dash','Dashboard'],['report','Report'],['perm','Permission']];
 const $ = id => document.getElementById(id);
@@ -388,7 +389,7 @@ async function start() {
   mod = visibleMods()[0].id;
   // show that data is loading, and show the reason with a retry when a read fails (before: a failed read left an empty screen)
   $('page').innerHTML = '<div class="hint">Loading your data...</div>';
-  const loadAll = () => Promise.all([loadRows(), window.seWarm && visibleMods().some(m => m.id === 'short_expiry') ? seWarm() : null, window.fcWarm && visibleMods().some(m => m.id === 'foc') ? fcWarm() : null,window.loadMentions ? loadMentions() : null, window.loadVisitsToday ? loadVisitsToday() : null, window.loadRunsToday ? loadRunsToday() : null]);
+  const loadAll = () => Promise.all([loadRows(), window.seWarm && visibleMods().some(m => m.id === 'short_expiry') ? seWarm() : null, window.loadMentions ? loadMentions() : null, window.loadVisitsToday ? loadVisitsToday() : null, window.loadRunsToday ? loadRunsToday() : null]);
   try { await loadAll(); }
   catch (e1) {
     try { await new Promise(r => setTimeout(r, 1500)); await loadAll(); }   // one quiet retry
@@ -448,7 +449,7 @@ function saveGrp() { try { localStorage.setItem(grpKey(), JSON.stringify(grpShut
 function paintMods(keepOpen) {
   if (grpFor !== grpKey()) { grpFor = grpKey(); grpShut = {}; try { const o = JSON.parse(localStorage.getItem(grpFor) || '{}'); if (o && typeof o === 'object' && !Array.isArray(o)) grpShut = o; } catch (e) {} }
   const act = rows.filter(isActive), vis = visibleMods(), gOf = m => m.grp || 'Other';
-  const cur = ['items', 'dash', 'report', 'record', 'outlet', 'emails', 'group'].includes(page) ? mod : '', curM = cur && modOf(cur), curG = curM ? gOf(curM) : '';
+  const cur = ['items', 'dash', 'report', 'record', 'outlet', 'emails', 'group'].includes(page) || FOC_CATS.some(c => c[0] === page) ? mod : '', curM = cur && modOf(cur), curG = curM ? gOf(curM) : '';
   if (keepOpen && curG && grpShut[curG]) { delete grpShut[curG]; saveGrp(); }   // the main category of the open page stays open
   const names = MGRP.concat(vis.map(gOf)).filter((g, i, a) => a.indexOf(g) === i);
   $('mods').innerHTML = names.map(g => {
@@ -473,9 +474,9 @@ function go(p, m) {
   if ((page === 'perm' || page === 'ctrl') && me.role !== 'admin') page = 'home';
   $('panel').classList.remove('open'); if (page === 'record') $('panel').innerHTML = '';
   document.querySelector('aside').classList.toggle('col', sbCol); $('sbToggle').innerHTML = sbCol ? '&rsaquo;' : '&lsaquo;'; $('sbToggle').title = sbCol ? 'Expand menu' : 'Collapse menu';
-  $('tabs').innerHTML = (mod === 'myplan' && ['items', 'dash', 'report', 'emails', 'group'].includes(page) ? PAGES.slice(0, 4).concat([['emails', 'Emails to Send'], ['group', 'CBL Orders']], PAGES.slice(4)) : PAGES).filter(x => ((x[0] !== 'perm' && x[0] !== 'ctrl') || me.role === 'admin') && !((mod === 'receivable' || mod === 'mail' || mod === 'creative' || mod === 'msales') && page !== 'home' && page !== 'perm' && (x[0] === 'dash' || x[0] === 'report')) && !(mod === 'locerp' && page !== 'home' && page !== 'perm' && x[0] === 'report') && !(mod === 'cblcash' && page !== 'home' && page !== 'perm' && x[0] === 'dash')).map(x => '<button data-page="' + x[0] + '" class="' + (x[0] === (page === 'record' || page === 'outlet' ? 'items' : page) ? 'on' : '') + '">' + ((mod === 'receivable' && page !== 'home' && page !== 'perm' && x[0] === 'items' && 'Dashboards') || (mod === 'creative' && x[0] === 'items' && page === 'items' && 'Creative Studio') || (mod === 'mail' && x[0] === 'items' && page === 'items' && 'Email Addresses') || (mod === 'msales' && x[0] === 'items' && page === 'items' && 'Monthly Sales') || (mod === 'locerp' && ['items', 'dash'].includes(page) && {items: 'All ICE Operation Report', dash: 'CBL Operations'}[x[0]]) ||(mod === 'team' && ['items', 'dash', 'report'].includes(page) && {items: 'Team', dash: 'Rep Day', report: 'Coverage'}[x[0]]) || (mod === 'calendar' && ['items', 'dash', 'report'].includes(page) && {items: 'Month', dash: 'Week', report: 'Day'}[x[0]]) || (mod === 'stock' && ['items', 'dash', 'report'].includes(page) && {items: 'Daily entry', dash: 'Last 14 days', report: 'Week report'}[x[0]]) || (mod === 'myplan' && ['items', 'dash', 'report', 'emails', 'group'].includes(page) && {items: 'Daily Plan', dash: 'Discuss with Director', report: 'New RTN Cheques'}[x[0]]) || (mod === 'po' && ['items', 'dash', 'report'].includes(page) && {items: 'PO Approval', dash: 'Purchase Orders', report: 'Plans, Stock & Sales'}[x[0]]) || (mod === 'cblcash' && ['items', 'report'].includes(page) && {items: 'Daily entry', report: 'Report'}[x[0]]) || (mod === 'collection' && ['items', 'dash', 'report'].includes(page) && {items: 'Daily Collection', dash: 'Monthly target', report: 'Account Report'}[x[0]]) || x[1]) +(x[0] === 'home' && window.MY_MENTIONS && MY_MENTIONS.length ? ' <span class="nbadge" title="My to-do">' + MY_MENTIONS.length + '</span>' : '') + '</button>').join('');
+  $('tabs').innerHTML = (mod === 'myplan' && ['items', 'dash', 'report', 'emails', 'group'].includes(page) ? PAGES.slice(0, 4).concat([['emails', 'Emails to Send'], ['group', 'CBL Orders']], PAGES.slice(4)) : mod === 'ccsfoc' && page !== 'home' && page !== 'perm' ? [PAGES[0], ['items', 'FOC Summary']].concat(FOC_CATS, PAGES.slice(4)) : PAGES).filter(x => ((x[0] !== 'perm' && x[0] !== 'ctrl') || me.role === 'admin') && !((mod === 'receivable' || mod === 'mail' || mod === 'creative' || mod === 'msales') && page !== 'home' && page !== 'perm' && (x[0] === 'dash' || x[0] === 'report')) && !(mod === 'locerp' && page !== 'home' && page !== 'perm' && x[0] === 'report') && !(mod === 'cblcash' && page !== 'home' && page !== 'perm' && x[0] === 'dash')).map(x => '<button data-page="' + x[0] + '" class="' + (x[0] === (page === 'record' || page === 'outlet' ? 'items' : page) ? 'on' : '') + '">' + ((mod === 'receivable' && page !== 'home' && page !== 'perm' && x[0] === 'items' && 'Dashboards') || (mod === 'creative' && x[0] === 'items' && page === 'items' && 'Creative Studio') || (mod === 'mail' && x[0] === 'items' && page === 'items' && 'Email Addresses') || (mod === 'msales' && x[0] === 'items' && page === 'items' && 'Monthly Sales') || (mod === 'locerp' && ['items', 'dash'].includes(page) && {items: 'All ICE Operation Report', dash: 'CBL Operations'}[x[0]]) ||(mod === 'team' && ['items', 'dash', 'report'].includes(page) && {items: 'Team', dash: 'Rep Day', report: 'Coverage'}[x[0]]) || (mod === 'calendar' && ['items', 'dash', 'report'].includes(page) && {items: 'Month', dash: 'Week', report: 'Day'}[x[0]]) || (mod === 'stock' && ['items', 'dash', 'report'].includes(page) && {items: 'Daily entry', dash: 'Last 14 days', report: 'Week report'}[x[0]]) || (mod === 'myplan' && ['items', 'dash', 'report', 'emails', 'group'].includes(page) && {items: 'Daily Plan', dash: 'Discuss with Director', report: 'New RTN Cheques'}[x[0]]) || (mod === 'po' && ['items', 'dash', 'report'].includes(page) && {items: 'PO Approval', dash: 'Purchase Orders', report: 'Plans, Stock & Sales'}[x[0]]) || (mod === 'cblcash' && ['items', 'report'].includes(page) && {items: 'Daily entry', report: 'Report'}[x[0]]) || (mod === 'collection' && ['items', 'dash', 'report'].includes(page) && {items: 'Daily Collection', dash: 'Monthly target', report: 'Account Report'}[x[0]]) || x[1]) +(x[0] === 'home' && window.MY_MENTIONS && MY_MENTIONS.length ? ' <span class="nbadge" title="My to-do">' + MY_MENTIONS.length + '</span>' : '') + '</button>').join('');
   paintMods(true);
-  const needOp = ['items', 'dash', 'report'].includes(page) && modOf(mod).ready && mod !== 'receivable' && mod !== 'po' && mod !== 'myplan' && mod !== 'mail' && mod !== 'creative' && mod !== 'locerp' && mod !== 'cblcash' && mod !== 'msales';   // v7.0: Outstanding dashboards show all operations
+  const needOp = ['items', 'dash', 'report'].includes(page) && modOf(mod).ready && mod !== 'receivable' && mod !== 'po' && mod !== 'myplan' && mod !== 'mail' && mod !== 'creative' && mod !== 'locerp' && mod !== 'cblcash' && mod !== 'msales' && mod !== 'ccsfoc';   // v7.0: Outstanding dashboards show all operations
   const my = mod === 'rep' ? opsFor('rep') : REP_SUB.includes(mod) ? repTeamOps() : opsFor(mod);
   if (needOp && my.length === 1) op = my[0].code; else if (!needOp || my.length > 1) { if (!my.some(o => o.code === op)) op = ''; }
   $('bar').innerHTML = needOp && my.length > 1 ? '<select id="opSel"><option value="">All my operations</option>' + my.map(o => '<option value="' + o.code + '"' + (o.code === op ? ' selected' : '') + '>' + esc(o.code + ' - ' + o.name) + '</option>').join('') + '</select>' : '';
@@ -504,7 +505,7 @@ function pgHome() {
       + att.map(r => '<tr class="row' + ageCls(r) + '" data-open="' + r.id + '"><td>' + esc(r.outlet) + '</td><td>' + esc(r.party) + '</td><td class="n">' + money(r.amount) + '</td><td class="n">' + r.aging_days + '</td><td>'
         + (r.promise_broken ? '<span class="tag t-r">promise broken</span>' : '') + (r.action_overdue ? '<span class="tag t-r">action overdue</span>' : '') + (r.days_to_120 > 0 && r.days_to_120 <= 14 ? '<span class="tag t-a">120 days in ' + (r.days_to_120 + 1) + 'd</span>' : '') + '</td></tr>').join('') + '</tbody></table></div>'
       : '<div class="hint">Nothing urgent. Items with no next date still need a plan: see Follow-up, filter "Incomplete".</div>') + '</div>')
-    + (me.role === 'admin' ? '' : '<div class="card" style="margin-top:12px"><h3>My access</h3>' + (access.map(a => '<div>' + esc((modOf(a.module) || {name: 'All modules'}).name) + ' / ' + esc(a.operation === '*' ? 'all operations' : a.operation) + ' <span class="lv lv-' + a.level + '">' + a.level + '</span></div>').join('') || '<div class="hint">No access rows</div>') + '</div>');
+    + (me.role === 'admin' ? '' : '<div class="card" style="margin-top:12px"><h3>My access</h3>' + (access.filter(a => a.module === '*' || modOf(a.module)).map(a => '<div>' + esc((modOf(a.module) || {name: 'All modules'}).name) + ' / ' + esc(a.operation === '*' ? 'all operations' : a.operation) + ' <span class="lv lv-' + a.level + '">' + (a.module === 'ccsfoc' ? {view: 'view', edit: 'enter', full: 'confirm'}[a.level] : a.level) + '</span></div>').join('') || '<div class="hint">No access rows</div>') + '</div>');
 }
 
 // ---------- Follow-up list ----------
@@ -812,10 +813,10 @@ function clearHash() { if (location.hash) history.replaceState(null, '', locatio
 function openRecord(id) { location.hash = 'item/' + encodeURIComponent(id); }
 function route() {
   const m = location.hash.match(/^#item\/(.+)$/);
-  const ol = location.hash.match(/^#outlet\/(.+)$/), se = location.hash.match(/^#se\/(.+)$/), fc = location.hash.match(/^#fc\/(.+)$/);
+  const ol = location.hash.match(/^#outlet\/(.+)$/), se = location.hash.match(/^#se\/(.+)$/);
   if (m) { recId = decodeURIComponent(m[1]); go('record'); }
   else if (se) { window.SE_ID = decodeURIComponent(se[1]); go('record', 'short_expiry'); }
-  else if (fc) { window.FC_ID = decodeURIComponent(fc[1]); go('record', 'foc'); }
+
   else if (ol) { window.OUTLET_ID = ol[1]; go('outlet', 'outlets'); }
   else go(page === 'record' || page === 'outlet' ? 'items' : undefined);
 }
@@ -918,7 +919,7 @@ async function permClick(b) {
     else if (act === 'repname') { await api('/rest/v1/profiles?id=eq.' + uSel, {method: 'PATCH', body: {rep_name: $('repName').value.trim() || null}, headers: {Prefer: 'return=minimal'}}); await reload('Rep name saved.'); }
     else if (act === 'jobtitle') { await api('/rest/v1/profiles?id=eq.' + uSel, {method: 'PATCH', body: {job_title: $('jobTitle').value.trim() || null}, headers: {Prefer: 'return=minimal'}}); await reload('Job title saved.'); }
     else if (act === 'preset') {
-      const P = {officer: [['collection', 'edit']], manager: [['collection', 'view']], finance: [['collection', 'full'], ['receivable', 'view'], ['short_expiry', 'view'], ['foc', 'full']], rep: [['rep', 'edit']], ophead: [['receivable', 'edit'], ['collection', 'view'], ['short_expiry', 'edit']], director: [['*', 'view']], legal: [['receivable', 'view']], stores: [['short_expiry', 'full']]};
+      const P = {officer: [['collection', 'edit']], manager: [['collection', 'view']], finance: [['collection', 'full'], ['receivable', 'view'], ['short_expiry', 'view']], rep: [['rep', 'edit']], ophead: [['receivable', 'edit'], ['collection', 'view'], ['short_expiry', 'edit']], director: [['*', 'view']], legal: [['receivable', 'view']], stores: [['short_expiry', 'full']]};
       const T = {officer: 'Operation Officer', finance: 'Accounts', rep: 'Sales Rep', ophead: 'Operation Head', director: 'Director', legal: 'Legal Officer', stores: 'Stores Officer'}, k = $('pRole').value, u = uData.users.find(x => x.id === uSel);
       for (const x of P[k]) await api('/rest/v1/fu_access?on_conflict=user_id,module,operation', {method: 'POST', body: {user_id: uSel, module: x[0], operation: $('pOp').value, level: x[1]}, headers: {Prefer: 'resolution=merge-duplicates,return=minimal'}});
       if (T[k] && u && !u.job_title) await api('/rest/v1/profiles?id=eq.' + uSel, {method: 'PATCH', body: {job_title: T[k]}, headers: {Prefer: 'return=minimal'}});
@@ -1018,5 +1019,5 @@ window.addEventListener('hashchange', () => { if (!location.hash.startsWith('#it
 window.addEventListener('hashchange', () => { if (me) route(); });
 if (sess) start();
 </script>
-<script src="ims-perm.js?v=16"></script>
+<script src="ims-perm.js?v=17"></script>
 <script src="ims-mobile.js?v=3"></script></body></html>
