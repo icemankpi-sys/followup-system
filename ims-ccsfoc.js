@@ -2,6 +2,7 @@
 // Sub items: Summary, Discount, Donation, Super Margin, Cargills Electricity, Price Difference; each split by the 6 ice cream operations.
 // Two logins: Enter (level edit) puts in what is to be sent / was sent; Confirm (level full) says reimbursed or not.
 // The database decides (foc_put / foc_act): who entered a claim can never confirm it, admins included. No company figure is kept in this file.
+// v15.1: the Super Admin (one login, my_is_owner in the database, Supabase/111) can delete a claim; a copy stays in foc_claims_deleted.
 (function () {
   const CATS = [['discount', 'Discount', 'DI'], ['donation', 'Donation', 'DO'], ['super_margin', 'Super Margin', 'SM'], ['cargills_electricity', 'Cargills Electricity', 'CE'], ['price_difference', 'Price Difference', 'PD']];
   const OPS = [['MT', 'MT Colombo'], ['MTK', 'MT Kandy'], ['DEP', 'GT Gothatuwa'], ['KDY', 'GT Kandy'], ['MDW', 'GT Madawala'], ['PLT', 'PLT']];
@@ -27,6 +28,7 @@ table.fx .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowra
   // my level for one operation: "All modules" access is View only here (same rule as foc_level() in the database)
   const level = o => me.role === 'admin' ? 4 : Math.max(0, ...access.filter(a => ['ccsfoc', '*'].includes(a.module) && [o, '*'].includes(a.operation)).map(a => a.module === '*' ? 1 : rank(a.level)));
   const canEnter = o => [2, 4].includes(level(o)), canConfirm = o => level(o) >= 3, myOps = () => OPS.filter(o => level(o[0]) > 0), enterOps = () => OPS.filter(o => canEnter(o[0]));
+  const isOwner = () => me.username === MY_PLAN_USER;   // only shows the Delete box; the database decides (foc_delete)
   const isPend = r => r.status === 'sent' || r.status === 'part', isOpen = r => isPend(r) || r.status === 'to_send';
   const days = r => isPend(r) && r.sent_date ? Math.round((Date.parse(today()) - Date.parse(r.sent_date)) / 864e5) : null;
   const cat = () => CATS.some(c => c[0] === page) ? page : '';
@@ -131,6 +133,7 @@ table.fx .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowra
     if (co && isPend(r)) h += mine ? '<div class="fx-box hint">You entered or sent this claim, so another person must confirm the reimbursement.</div>' : '<div class="fx-box"><b>Was it reimbursed?</b><div class="fx-row"><div>' + dt('fxCd', 'Date *', today()) + '</div><div>' + fld('fxCa', 'Amount received Rs', 'inputmode="decimal" autocomplete="off"', money(bal(r))) + '</div></div>' + fld('fxCr', 'Credit note / bank reference', 'maxlength="60"', '') + fld('fxCn', 'Note (needed when not reimbursed)', 'maxlength="500"', '') + '<div class="row2" style="margin-top:10px"><button class="btn p" data-fx="act" data-a="reimbursed" data-d="fxCd" data-n="fxCn">Reimbursed</button><button class="btn d" data-fx="act" data-a="refused" data-d="fxCd" data-n="fxCn">Not reimbursed</button></div><div class="hint">When only a part came, type that amount: the rest stays pending.</div></div>';
     if (co && !mine && log.some(x => x.live && ['reimbursed', 'refused'].includes(x.action))) h += '<div class="fx-box"><b>Wrong confirmation?</b>' + fld('fxUn', 'Why it is taken back *', 'maxlength="500"', '') + '<div class="row2" style="margin-top:8px"><button class="btn" data-fx="act" data-a="undo" data-n="fxUn">Take back the last confirmation</button></div></div>';
     if (en && ['to_send', 'sent'].includes(r.status)) h += '<div class="fx-box"><b>Correct it</b><div class="row2" style="margin-top:6px"><button class="btn" data-fx="edit">Change the details</button></div>' + fld('fxXn', 'Cancel: why? *', 'maxlength="500"', '') + '<div class="row2" style="margin-top:8px"><button class="btn d" data-fx="act" data-a="cancel" data-n="fxXn">Cancel this claim</button></div></div>';
+    if (isOwner()) h += '<div class="fx-box"><b>Delete (Super Admin only)</b>' + fld('fxDn', 'Why it is deleted *', 'maxlength="500"', '') + '<div class="row2" style="margin-top:8px"><button class="btn d" data-fx="del">Delete this claim</button></div><div class="hint">The claim goes out of every list and total. A copy with its history is kept in the database.</div></div>';
     panel(top + '<div class="err" id="fxErr" role="alert"></div>' + h + '<h4 class="dh4">History</h4><div id="fxLog">' + log.map(x => '<div class="fx-log' + (x.live ? '' : ' off') + '"><b>' + ACT[x.action] + '</b>' + (x.action === 'reimbursed' || x.action === 'add' ? ' Rs ' + money(x.amount) : '') + (x.live ? '' : ' (no longer counts)') + '<small>' + esc(x.by_name || '') + ', ' + at(x.at) + (x.on_date ? ' · date ' + dm(x.on_date) : '') + (x.ref && x.action === 'reimbursed' ? ' · ref ' + esc(x.ref) : '') + '</small>' + (x.note ? '<div>' + esc(x.note) + '</div>' : '') + '</div>').join('') + '</div>');
   }
   async function act(b) {
@@ -140,6 +143,13 @@ table.fx .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowra
     say('Saving...');
     try { const c = await api('/rest/v1/rpc/foc_act', {method: 'POST', body: {p_id: r.id, p_ver: r.ver, p_action: a, p_date: v('d') || null, p_amount: am, p_ref: a === 'reimbursed' ? $('fxCr').value.trim() || null : null, p_note: v('n') || null}}); await after(c.code + ': ' + ST[c.status][0]); open(c.id); }
     catch (e) { say('Not saved: ' + e.message); }
+  }
+  async function del(b) {
+    const r = X.rows.find(x => x.id === X.id), n = $('fxDn').value.trim(); if (!r) return;
+    if (!n) { say('Write the reason first.'); return $('fxDn').focus(); }
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Press again to delete ' + r.code; return say(''); }
+    say('Deleting...');
+    try { const c = await api('/rest/v1/rpc/foc_delete', {method: 'POST', body: {p_id: r.id, p_ver: r.ver, p_note: n}}); X.id = 0; closeDrawer(); await after(c + ' deleted'); } catch (e) { say('Not deleted: ' + e.message); }
   }
 
   // ---------- Excel: the claims on the screen, totals as formulas ----------
@@ -158,7 +168,7 @@ table.fx .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowra
     const b = e.target.closest('[data-fx]'); if (!b || b.disabled) return; const k = b.dataset.fx;
     if (k === 'close') { X.id = 0; closeDrawer(); } else if (k === 'op') { X.op = b.dataset.o; (page === 'items' ? summary : list)(); } else if (k === 'cat') { go(b.dataset.c); window.scrollTo(0, 0); }
     else if (k === 'add') form(null); else if (k === 'edit') form(X.rows.find(r => r.id === X.id)); else if (k === 'open') open(b.dataset.id); else if (k === 'save') guard(() => save(false)); else if (k === 'savenew') guard(() => save(true));
-    else if (k === 'act') guard(() => act(b)); else if (k === 'xls') excel(); else if (k === 'print') window.print();
+    else if (k === 'act') guard(() => act(b)); else if (k === 'del') guard(() => del(b)); else if (k === 'xls') excel(); else if (k === 'print') window.print();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches && e.target.matches('tr[data-fx]')) e.target.click(); });
   document.addEventListener('change', e => { const t = e.target; if (t.id === 'fxStatus') { X.f.status = t.value; rowsH(); } else if (t.id === 'fxMonth') { X.f.month = t.value; cat() ? rowsH() : summary(); } });
