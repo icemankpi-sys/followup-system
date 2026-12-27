@@ -209,5 +209,5 @@ table.fx .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowra
   const MP = {items: () => show(summary), dash: () => go('items'), report: () => go('items'), card};
   CATS.forEach(c => MP[c[0]] = () => show(list));
   window.MODULE_PAGES = window.MODULE_PAGES || {}; window.MODULE_PAGES.ccsfoc = MP;
-  window.FOC_CATS = CATS;
+  window.FOC_CATS = CATS; window.FOC_OPS = OPS;
 })();

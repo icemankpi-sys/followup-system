@@ -3,7 +3,7 @@
 // Saving sends ONE upsert (all rows) + ONE delete + ONE profile patch, then reloads the list once.
 // Replaces renderUsers / permClick from index.html (same data: fu_access rows user_id + module + operation + level).
 // v11.2 (2026-12-21): CBL Operation (module cblcash) has its own box (6): one level for the 3 CBL operations, so it never widens the other modules.
-// v15.0 (2026-12-27): FOC claims to CCS (module ccsfoc) has box 7: one person is None / View / Enter / Confirm, never Enter and Confirm together. Rows of the old module 'foc' are left alone and not shown.
+// v15.0 (2026-12-27): FOC claims to CCS (module ccsfoc) has box 7: one person is None / View / Enter / Confirm, never Enter and Confirm together. v15.3: a level for each ice cream operation (E.fc = {operation: level}), "All operations" covers the rest. Rows of the old module 'foc' are left alone and not shown.
 // v8.4 (2026-12-12): Outstanding has its own box (5) in the editor: a level per operation, apart from the operations ticked for the other modules.
 (function () {
   const LV = ['none', 'view', 'edit', 'full'];
@@ -106,9 +106,9 @@
   function summary(u) {
     if (u.role === 'admin') return '<span class="pm-tag full">Admin<i>everything</i></span>';
     const ac = accOf(u.id); if (!ac.length) return '<span class="pm-tag" style="color:var(--danger)">No access yet</span>';
-    const by = {}; ac.forEach(a => { const k = a.module === 'receivable' ? 'receivable ' + a.level : a.module; (by[k] = by[k] || {l: a.level, o: []}); if (rk(a.level) > rk(by[k].l)) by[k].l = a.level; by[k].o.push(a.operation); });
+    const by = {}; ac.forEach(a => { const k = ['receivable', 'ccsfoc'].includes(a.module) ? a.module + ' ' + a.level : a.module; (by[k] = by[k] || {l: a.level, o: []}); if (rk(a.level) > rk(by[k].l)) by[k].l = a.level; by[k].o.push(a.operation); });
     return Object.keys(by).map(m => { const x = by[m], o = x.o.includes('*') ? 'all ops' : x.o.join(', ');
-      return '<span class="pm-tag ' + x.l + '" title="' + esc(o) + '">' + esc(pmName(m.split(' ')[0])) + ' · ' + esc(o.length > 22 ? x.o.length + ' ops' : o) + '<i>' + (m === 'ccsfoc' ? FCTXT[x.l] : x.l) + '</i></span>'; }).join('');
+      return '<span class="pm-tag ' + x.l + '" title="' + esc(o) + '">' + esc(pmName(m.split(' ')[0])) + ' · ' + esc(o.length > 22 ? x.o.length + ' ops' : o) + '<i>' + (m.split(' ')[0] === 'ccsfoc' ? FCTXT[x.l] : x.l) + '</i></span>'; }).join('');
   }
 
   const hasOs = u => accOf(u.id).some(a => ['receivable', '*'].includes(a.module));
@@ -162,7 +162,8 @@
 
   // ---------- editor ----------
   const cbOf = id => { const n = Math.max(0, ...accOf(id).filter(a => a.module === 'cblcash').map(a => rk(a.level))); return LV[n]; };
-  const fcOf = id => LV[Math.max(0, ...accOf(id).filter(a => a.module === 'ccsfoc').map(a => rk(a.level)))];
+  const fcOf = id => { const o = {}; accOf(id).filter(a => a.module === 'ccsfoc').forEach(a => o[a.operation] = a.level); return o; };
+  const fcRows = () => { const a = rk(E.fc['*']); return Object.keys(E.fc).filter(o => rk(E.fc[o]) > (o === '*' ? 0 : a)).map(o => ({module: 'ccsfoc', operation: o, level: E.fc[o]})); };
   function fromAccess(u) {
     const ac = accOf(u.id).filter(a => !OWNBOX.includes(a.module)), opsSet = [...new Set(ac.map(a => a.operation))], lv = {};
     ac.forEach(a => { if (rk(a.level) > rk(lv[a.module] || 'none')) lv[a.module] = a.level; });
@@ -188,7 +189,7 @@
   function diff() {
     const have = accOf(E.id), key = r => r.module + '|' + r.operation;
     // a mixed user keeps the other rows as they are until the admin changes something in the access boxes
-    const want = (E.mixed && !E.touched ? have.filter(r => !OWNBOX.includes(r.module)) : desired()).concat(osRows(), E.cb && E.cb !== 'none' ? [{module: 'cblcash', operation: '*', level: E.cb}] : [], E.fc && E.fc !== 'none' ? [{module: 'ccsfoc', operation: '*', level: E.fc}] : []);
+    const want = (E.mixed && !E.touched ? have.filter(r => !OWNBOX.includes(r.module)) : desired()).concat(osRows(), E.cb && E.cb !== 'none' ? [{module: 'cblcash', operation: '*', level: E.cb}] : [], fcRows());
     const hm = {}; have.forEach(r => hm[key(r)] = r); const wm = {}; want.forEach(r => wm[key(r)] = r);
     const up = want.filter(r => !hm[key(r)] || hm[key(r)].level !== r.level), del = have.filter(r => !wm[key(r)]);
     const prof = (E.job || '') !== (E.u.job_title || '') || (E.rep || '') !== (E.u.rep_name || '');
@@ -232,7 +233,9 @@
       + '<div class="pm-mod"><div class="nm"><b>All operations</b><small>every class, also YARA, CRYSBRO and MCC Colombo</small></div>' + seg('*', oa) + '</div>'
       + osOps().map(o => '<div class="pm-mod' + (oa ? ' cov' : '') + '"><div class="nm"><b>' + esc(o.name) + '</b><small>' + esc(o.code) + '</small></div>' + seg(o.code, Math.max(oa, rk(E.os[o.code])), oa > 0) + '</div>').join('') + '</div></div>';
     h += '<div class="pm-sec"><h4>6. Account: CBL Operation <span>(CBL Colombo, Kandy and Galle together, not tied to box 3)</span></h4><div class="pm-legend">Cheque in Hand, Cash in Hand, PD Cheque · View = see and print the reports · Edit = also enter the day</div><div class="pm-mods"><div class="pm-mod"><div class="nm"><b>CBL Operation</b></div><div class="pm-seg">' + ['none', 'view', 'edit'].map(x => '<button data-pm="cb" data-l="' + x + '" class="' + ((x === 'edit' ? rk(E.cb) >= 2 : x === (E.cb || 'none')) ? 'on' : '') + '">' + LVTXT[x] + '</button>').join('') + '</div></div></div></div>';
-    h += '<div class="pm-sec"><h4>7. FOC: claims to CCS <span>(all 6 ice cream operations, not tied to box 3)</span></h4><div class="pm-legend">Discount, Donation, Super Margin, Cargills Electricity, Price Difference - View = see and print - Enter = put in what is to be sent and was sent to CCS - Confirm = say reimbursed or not. One person gets one of them only.</div><div class="pm-mods"><div class="pm-mod"><div class="nm"><b>FOC</b></div><div class="pm-seg">' + LV.map(x => '<button data-pm="fc" data-l="' + x + '" class="' + (x === (E.fc || 'none') ? 'on' : '') + '">' + FCTXT[x] + '</button>').join('') + '</div></div></div></div>';
+    const fa = rk(E.fc['*']), fseg = (o, l) => '<div class="pm-seg">' + LV.map(x => '<button data-pm="fc" data-o="' + o + '" data-l="' + x + '" class="' + (rk(x) === l ? 'on' : '') + '"' + (o !== '*' && fa && rk(x) <= fa ? ' disabled style="opacity:.4"' : '') + '>' + FCTXT[x] + '</button>').join('') + '</div>';
+    h += '<div class="pm-sec"><h4>7. FOC: claims to CCS <span>(a level for each ice cream operation, not tied to box 3)</span></h4><div class="pm-legend">The person sees only the operations given here - View = see and print - Enter = put in what is to be sent and was sent to CCS - Confirm = say reimbursed or not. One of them for each operation.</div><div class="pm-mods" style="margin-top:6px"><div class="pm-mod"><div class="nm"><b>All operations</b><small>the 6 ice cream operations</small></div>' + fseg('*', fa) + '</div>'
+      + (window.FOC_OPS || []).map(o => '<div class="pm-mod' + (fa ? ' cov' : '') + '"><div class="nm"><b>' + o[1] + '</b><small>' + o[0] + '</small></div>' + fseg(o[0], Math.max(fa, rk(E.fc[o[0]]))) + '</div>').join('') + '</div></div>';
     h += '</div>';
     const chg = dd.up.length + dd.del.length + (dd.prof ? 1 : 0);
     const noOps = !(E.mixed && !E.touched) && desired().length === 0 && Object.values(E.lv).some(l => l && l !== 'none');
@@ -249,11 +252,11 @@
     if (k === 'repok') { E.repOk = !E.repOk; return paintDrawer(); }
     if (['role','clear','op','lv'].includes(k)) E.touched = true;
     if (k === 'os') { const o = b.dataset.o; if (b.dataset.l === 'none') delete E.os[o]; else E.os[o] = b.dataset.l; return paintDrawer(); }
-    if (k === 'fc') { E.fc = b.dataset.l; return paintDrawer(); }
+    if (k === 'fc') { const o = b.dataset.o; if (b.dataset.l === 'none') delete E.fc[o]; else E.fc[o] = b.dataset.l; return paintDrawer(); }
     if (k === 'cb') { E.cb = b.dataset.l; return paintDrawer(); }
     if (k === 'osq') { const l = b.dataset.l; if (l === 'none') E.os = {}; else if (E.ops.includes('*')) E.os = {'*': l}; else { if (!E.ops.length) { E.msg = 'Tick the operations in box 3 first, or choose them one by one in box 5.'; return paintDrawer(); } E.msg = ''; E.os = {}; E.ops.filter(o => o !== 'MNG').forEach(o => E.os[o] = l); } return paintDrawer(); }
     if (k === 'role') { const r = ROLES.find(x => x.k === b.dataset.k); E.role = r.k; E.lv = Object.assign({}, r.m); if (r.allOps) E.ops = ['*']; if (r.os) E.os = Object.assign({}, r.os); if (!E.job || ROLES.some(x => x.job === E.job)) E.job = r.job; return paintDrawer(); }
-    if (k === 'clear') { E.role = ''; E.lv = {}; E.ops = []; E.os = {}; E.cb = 'none'; E.fc = 'none'; return paintDrawer(); }
+    if (k === 'clear') { E.role = ''; E.lv = {}; E.ops = []; E.os = {}; E.cb = 'none'; E.fc = {}; return paintDrawer(); }
     if (k === 'op') { const o = b.dataset.o; if (o === '*') E.ops = E.ops.includes('*') ? [] : ['*']; else { E.ops = E.ops.filter(x => x !== '*'); E.ops = E.ops.includes(o) ? E.ops.filter(x => x !== o) : E.ops.concat(o); } return paintDrawer(); }
     if (k === 'lv') { E.lv[b.dataset.m] = b.dataset.l; E.role = ''; return paintDrawer(); }
     if (k === 'save') {
