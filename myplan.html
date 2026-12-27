@@ -195,7 +195,7 @@ body{padding:10px 12px}
 .em-head .em-ar{flex:none;width:12px;color:var(--muted);transition:transform .15s} .em-item.open .em-ar{transform:rotate(90deg)}
 .em-head .em-ht{flex:1;min-width:0;font-weight:700;overflow-wrap:anywhere}
 @media print{.em-row,.em-lang,.em-book{display:none!important}}
-.gr-h{font-weight:700;font-size:12pt;color:var(--navy);margin:14px 0 4px} .gr-h.red{color:var(--p1)}
+.gr-read{font-size:8.5pt;color:var(--muted)} .gr-h{font-weight:700;font-size:12pt;color:var(--navy);margin:14px 0 4px} .gr-h.red{color:var(--p1)}
 .em button.em-head.gr-red{background:var(--p1s);border-color:#f5c2bd;border-left-color:var(--p1)} .em-head{flex-wrap:wrap} .em-head .em-ht{min-width:180px}
 .gr-amt{font-weight:700;color:var(--p1);white-space:nowrap} .em-head.sent .gr-amt{color:var(--p3)} .gr-t{color:var(--muted);font-size:9pt} .pill.gr-n{background:var(--gray)}
 .gr-d{display:grid;grid-template-columns:110px minmax(0,1fr);gap:4px 10px;font-size:9.8pt;overflow-wrap:anywhere} .gr-d>b{color:var(--muted);font-size:8.8pt;padding-top:1px}
@@ -797,7 +797,7 @@ function renderG() {
   const sh = btn('', 'ඔක්කොම වහන්න', () => { G.open = {}; renderG(); }); if (Object.keys(G.open).length) top.appendChild(sh);
   top.appendChild(mk('span', 'mp-save' + (G.msg[1] ? ' err' : ''), G.msg[0])); gbox.appendChild(top);
   const old = G.read && Date.now() - new Date(G.read.read_at) > 26 * 36e5;
-  gbox.appendChild(mk('div', old || !G.read ? 'rt-warn' : 'mp-save', G.read ? 'WhatsApp group එක අන්තිමට කියෙව්වේ ' + stamp(G.read.read_at) + '. ' + stamp(G.read.upto) + ' වෙනකම් ආපු messages මෙතන තියෙනවා.' + (old ? ' ඊට පස්සේ කියවලා නැහැ, PC එකයි Chrome එකයි on ද බලන්න.' : '') : 'Group එක තාම කියවලා නැහැ.'));
+  gbox.appendChild(mk('div', old || !G.read ? 'rt-warn' : 'gr-read', G.read ? 'WhatsApp group එක අන්තිමට කියෙව්වේ ' + stamp(G.read.read_at) + '. ' + stamp(G.read.upto) + ' වෙනකම් ආපු messages මෙතන තියෙනවා.' + (old ? ' ඊට පස්සේ කියවලා නැහැ, PC එකයි Chrome එකයි on ද බලන්න.' : '') : 'Group එක තාම කියවලා නැහැ.'));
   const amt = c.reduce((a, x) => a + Number(x.amount || 0), 0), sm = mk('div', 'rt-sum');
   [[c.length, 'Collect කරන්න open ඒවා'], [c.some(x => x.amount != null) ? 'Rs ' + rs(amt) : 'not captured', 'ගාන දන්න ඒවායේ එකතුව (' + c.filter(x => x.amount != null).length + ' / ' + c.length + ')'], [c.length ? Math.max(...c.map(x => daysOpen(x.msg_at))) : 0, 'පරණම එක open දවස්'], [fresh.length, 'බලන්න තියෙන highlights']].forEach(q => { const d = mk('div'); d.appendChild(mk('b', '', q[0])); d.appendChild(mk('span', '', q[1])); sm.appendChild(d); }); gbox.appendChild(sm);
   gbox.appendChild(mk('div', 'gr-h red', '🔴 Collect කරන්න (ගත්තා කියනකම් මෙතන තියෙනවා)')); c.forEach(x => gbox.appendChild(grow(x))); if (!c.length) gbox.appendChild(mk('div', 'mp-empty', 'Collect කරන්න open ඒවා නැහැ.'));
