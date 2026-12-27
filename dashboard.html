@@ -740,12 +740,26 @@ function render() {
 const TC = new Map();
 let TROPS = [], TRWANT = null;   // operation list (value, label, indent) and a pick made in the Reports bar
 const trView = () => $('oNoCg').checked ? 'c40_class_no_cargills' : 'c40_class_b2011';
+// v16.2: day totals come from table c40_day_totals (filled when an upload is finished, both with and without Cargills), one request per month.
+// A day that is not complete there (or a user without all operations: MMT / Horeca split) is read from the view as before, 6 at a time.
+const DTK = ['total', 'cur', 'd1_30', 'd31_60', 'd61_90', 'd91_120', 'over120'];
+async function getDays(need) {   // need = ['view|date', ...] -> fills TC
+  need = need.filter(k => !TC.has(k)); if (!need.length) return;
+  if (ACC.all) try {
+    const months = [...new Set(need.map(k => k.split('|')[1].slice(0, 7)))], end = m => { const d = day0(m + '-01'); d.setMonth(d.getMonth() + 1); return iso(d); };
+    const got = new Map(), rows = (await Promise.all(months.map(async m => { let all = [], p; do { p = await api('/rest/v1/c40_day_totals?report_date=gte.' + m + '-01&report_date=lt.' + end(m) + '&order=report_date,company,class&limit=1000&offset=' + all.length); all = all.concat(p); } while (p.length === 1000); return all; }))).flat();
+    rows.forEach(r => { if (!got.has(r.report_date)) got.set(r.report_date, []); got.get(r.report_date).push(r); });
+    need.forEach(k => { const [v, d] = k.split('|'), L = got.get(d); if (!L || !['CCS', 'DIS'].every(c => !(DSIG.get(d) || '|CCS|DIS').includes('|' + c) || L.some(r => r.company === c))) return;
+      const n = v === 'c40_class_no_cargills', q = n ? 'n_' : ''; TC.set(k, L.filter(r => !n || r.n_total !== null).map(r => { const o = {company: r.company, class: r.class}; DTK.forEach(x => o[x] = r[q + x]); return o; })); });
+  } catch (e) { console.warn('day totals: ' + e.message); }   // the views below still give the figures
+  need = need.filter(k => !TC.has(k));
+  for (let i = 0; i < need.length; i += 6) await Promise.all(need.slice(i, i + 6).map(k => { const [v, d] = k.split('|'); return api('/rest/v1/' + v + '?report_date=eq.' + d + '&select=company,class,' + DTK.join(',')).then(r => TC.set(k, r)); }));
+}
 async function loadTrend() {
   DDX = ''; const view = trView(), need = dates.filter(d => !TC.has(view + '|' + d));
   if (need.length) $('msg').textContent = `Loading ${need.length} day${need.length > 1 ? 's' : ''} for the trend…`;
   try {
-    for (let i = 0; i < need.length; i += 6)
-      await Promise.all(need.slice(i, i + 6).map(d => api(`/rest/v1/${view}?report_date=eq.${d}&select=company,class,total,cur,d1_30,d31_60,d61_90,d91_120,over120`).then(r => TC.set(view + '|' + d, r))));
+    await getDays(need.map(d => view + '|' + d));
   } catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
   $('msg').textContent = ''; render();
 }
@@ -902,7 +916,7 @@ function ddTick(k) { const on = ddOn(), v = on.includes(k) ? on.filter(x => x !=
 let DDB = false, DDX = '';
 async function ddOther(need) {   // the days of the other view (with or without Cargills), read after the report is on the screen
   if (DDB || !need.length) return; DDB = true; DDX = '';
-  try { for (let i = 0; i < need.length; i += 6) await Promise.all(need.slice(i, i + 6).map(k => { const [v, d] = k.split('|'); return api('/rest/v1/' + v + '?report_date=eq.' + d + '&select=company,class,total,cur,d1_30,d31_60,d61_90,d91_120,over120').then(r => TC.set(k, r)); })); }
+  try { await getDays(need); }
   catch (e) { DDX = 'could not load, press Refresh'; }
   DDB = false; if (curReport === 'dd') render();
 }
@@ -1507,8 +1521,7 @@ async function loadO6() {
   $('msg').textContent = 'Loading the Over 60 lines…';
   try {
     const need = tdates.filter(x => !TC.has(view + '|' + x));
-    for (let k = 0; k < need.length; k += 6)
-      await Promise.all(need.slice(k, k + 6).map(x => api(`/rest/v1/${view}?report_date=eq.${x}&select=company,class,total,cur,d1_30,d31_60,d61_90,d91_120,over120`).then(r => TC.set(view + '|' + x, r))));
+    await getDays(need.map(x => view + '|' + x));
     const [cur, prv] = await Promise.all([o6Lines(d), pw ? o6Lines(pw) : []]);
     // Target vs Achieved week whose collections include this export: the Tuesday before d (exports Wed .. next Tue)
     O6TV = null; const dm = day0(d); dm.setDate(dm.getDate() - 1); const w = weekOf(iso(dm));
