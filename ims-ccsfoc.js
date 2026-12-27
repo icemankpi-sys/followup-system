@@ -3,6 +3,7 @@
 // Two logins: Enter (level edit) puts in what is to be sent / was sent; Confirm (level full) says reimbursed or not.
 // The database decides (foc_put / foc_act): who entered a claim can never confirm it, admins included. No company figure is kept in this file.
 // v15.1: the Super Admin (one login, my_is_owner in the database, Supabase/111) can delete a claim; a copy stays in foc_claims_deleted.
+// v15.2 (Supabase/112): the Super Admin can confirm any claim, own ones too (the history says so); "Monthly total received" takes one amount off the pending claims of a month.
 (function () {
   const CATS = [['discount', 'Discount', 'DI'], ['donation', 'Donation', 'DO'], ['super_margin', 'Super Margin', 'SM'], ['cargills_electricity', 'Cargills Electricity', 'CE'], ['price_difference', 'Price Difference', 'PD']];
   const OPS = [['MT', 'MT Colombo'], ['MTK', 'MT Kandy'], ['DEP', 'GT Gothatuwa'], ['KDY', 'GT Kandy'], ['MDW', 'GT Madawala'], ['PLT', 'PLT']];
@@ -40,7 +41,7 @@ table.fx .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowra
     try { await load(); } catch (e) { if (my === X.seq && mod === 'ccsfoc') $('page').innerHTML = '<div class="card err">Could not load: ' + esc(e.message) + '</div>'; return; }
     if (my === X.seq && mod === 'ccsfoc' && page === pg) paint();
   }
-  const role = () => { const e = OPS.some(o => canEnter(o[0])), c = OPS.some(o => canConfirm(o[0])); return e && c ? 'You can enter claims, and confirm the claims that another person entered.' : e ? 'Your login: Enter (what is to be sent and was sent to CCS). Another person confirms the reimbursement.' : c ? 'Your login: Confirm (reimbursed or not). Click a claim to confirm it.' : 'Your login: View only.'; };
+  const role = () => { const e = OPS.some(o => canEnter(o[0])), c = OPS.some(o => canConfirm(o[0])); return isOwner() ? 'You can enter claims, and confirm any claim.' : e && c ? 'You can enter claims, and confirm the claims that another person entered.' : e ? 'Your login: Enter (what is to be sent and was sent to CCS). Another person confirms the reimbursement.' : c ? 'Your login: Confirm (reimbursed or not). Click a claim to confirm it.' : 'Your login: View only.'; };
   const opBar = () => '<div class="fx-ops noprint"><button data-fx="op" data-o=""' + (X.op ? '' : ' class="on"') + '>All operations</button>' + myOps().map(o => '<button data-fx="op" data-o="' + o[0] + '"' + (X.op === o[0] ? ' class="on"' : '') + '>' + o[1] + '</button>').join('') + '</div>';
   const inOp = r => !X.op || r.operation === X.op;
   function tiles(l) {
@@ -83,7 +84,7 @@ table.fx .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowra
   function list() {
     if (X.f.month && !months().includes(X.f.month)) X.f.month = '';
     const c = cat(), base = X.rows.filter(r => r.category === c && inOp(r) && r.status !== 'cancelled');
-    $('page').innerHTML = '<div class="row2" style="justify-content:space-between"><div><h2 class="pt">FOC: ' + catN(c) + (X.op ? ' · ' + opN(X.op) : '') + '</h2><div class="hint">Claims to CCS, as at ' + dm(today()) + '. ' + role() + '</div></div><div class="row2 noprint">' + (enterOps().length ? '<button class="btn p" data-fx="add">+ Add claim</button>' : '') + '<button class="btn" data-fx="xls">&#11015; Excel</button><button class="btn" data-fx="print">Print</button></div></div>'
+    $('page').innerHTML = '<div class="row2" style="justify-content:space-between"><div><h2 class="pt">FOC: ' + catN(c) + (X.op ? ' · ' + opN(X.op) : '') + '</h2><div class="hint">Claims to CCS, as at ' + dm(today()) + '. ' + role() + '</div></div><div class="row2 noprint">' + (enterOps().length ? '<button class="btn p" data-fx="add">+ Add claim</button>' : '') + (OPS.some(o => canConfirm(o[0])) ? '<button class="btn" data-fx="mon">Monthly total received</button>' : '') + '<button class="btn" data-fx="xls">&#11015; Excel</button><button class="btn" data-fx="print">Print</button></div></div>'
       + opBar() + tiles(base) + '<div class="filters noprint"><select id="fxStatus" aria-label="Status">' + FS.map(f => '<option value="' + f[0] + '"' + (X.f.status === f[0] ? ' selected' : '') + '>' + f[1] + '</option>').join('') + '</select>' + monSel() + '<input id="fxText" placeholder="Search no, reference, invoice, customer" value="' + esc(X.f.text) + '" style="flex:1;min-width:200px"></div><div id="fxList"></div>';
     rowsH();
   }
@@ -127,7 +128,7 @@ table.fx .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowra
     panel(top + '<div class="hint" id="fxLog">Loading history...</div>');
     let log = []; try { log = await api('/rest/v1/foc_claim_log?claim_id=eq.' + r.id + '&select=*&order=id') || []; } catch (e) { const el = $('fxLog'); if (el) el.textContent = 'History could not be loaded: ' + e.message; return; }
     if (X.id !== r.id || !$('fxLog')) return;
-    const mine = log.some(x => x.by_user === sess.user.id && ['add', 'edit', 'sent', 'resend'].includes(x.action)); let h = '';
+    const mine = !isOwner() && log.some(x => x.by_user === sess.user.id && ['add', 'edit', 'sent', 'resend'].includes(x.action)); let h = '';
     if (en && r.status === 'to_send') h += '<div class="fx-box"><b>Sent to CCS</b>' + dt('fxSd', 'Sent on *', today()) + '<div class="row2" style="margin-top:8px"><button class="btn p" data-fx="act" data-a="sent" data-d="fxSd">Mark as sent</button></div></div>';
     if (en && r.status === 'refused') h += '<div class="fx-box"><b>Send it to CCS again</b>' + dt('fxSd', 'Sent again on *', today()) + fld('fxSn', 'Note', 'maxlength="500"', '') + '<div class="row2" style="margin-top:8px"><button class="btn p" data-fx="act" data-a="resend" data-d="fxSd" data-n="fxSn">Sent again</button></div></div>';
     if (co && isPend(r)) h += mine ? '<div class="fx-box hint">You entered or sent this claim, so another person must confirm the reimbursement.</div>' : '<div class="fx-box"><b>Was it reimbursed?</b><div class="fx-row"><div>' + dt('fxCd', 'Date *', today()) + '</div><div>' + fld('fxCa', 'Amount received Rs', 'inputmode="decimal" autocomplete="off"', money(bal(r))) + '</div></div>' + fld('fxCr', 'Credit note / bank reference', 'maxlength="60"', '') + fld('fxCn', 'Note (needed when not reimbursed)', 'maxlength="500"', '') + '<div class="row2" style="margin-top:10px"><button class="btn p" data-fx="act" data-a="reimbursed" data-d="fxCd" data-n="fxCn">Reimbursed</button><button class="btn d" data-fx="act" data-a="refused" data-d="fxCd" data-n="fxCn">Not reimbursed</button></div><div class="hint">When only a part came, type that amount: the rest stays pending.</div></div>';
@@ -152,6 +153,33 @@ table.fx .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowra
     try { const c = await api('/rest/v1/rpc/foc_delete', {method: 'POST', body: {p_id: r.id, p_ver: r.ver, p_note: n}}); X.id = 0; closeDrawer(); await after(c + ' deleted'); } catch (e) { say('Not deleted: ' + e.message); }
   }
 
+  // ---------- Monthly total received: one amount for a category + operation + claim month, oldest sent claim first (foc_pay_month) ----------
+  const monL = (o, m) => X.rows.filter(r => r.category === X.mc && r.operation === o && r.claim_month === m && isPend(r)).sort((a, b) => (a.sent_date || '').localeCompare(b.sent_date || '') || a.id - b.id);
+  const monOpt = o => [...new Set(X.rows.filter(r => r.category === X.mc && r.operation === o && isPend(r)).map(r => r.claim_month))].sort();
+  function monForm(o) {
+    X.id = 0; X.mc = cat(); const os = OPS.filter(x => canConfirm(x[0]) && monOpt(x[0]).length);
+    const top = head('Monthly total received', catN(X.mc) + ': one amount for the whole month, not claim by claim');
+    if (!os.length) return panel(top + '<div class="fx-box hint">No ' + catN(X.mc) + ' claim is pending. A claim that is still "To send" must be marked as sent first.</div>');
+    o = o || (os.some(x => x[0] === X.op) ? X.op : os[0][0]); const ms = monOpt(o), m0 = ms.includes(X.f.month) ? X.f.month : ms[0];
+    panel(top + '<div class="frm"><label for="fxMo">Operation *</label><select id="fxMo">' + os.map(x => '<option value="' + x[0] + '"' + (x[0] === o ? ' selected' : '') + '>' + x[1] + '</option>').join('') + '</select><label for="fxMm">Claim month *</label><select id="fxMm">' + ms.map(m => { const l = monL(o, m); return '<option value="' + m + '"' + (m === m0 ? ' selected' : '') + '>' + my(m) + ': ' + l.length + ' pending, Rs ' + money(add(l, bal)) + '</option>'; }).join('') + '</select>'
+      + '<div class="fx-row"><div>' + fld('fxMd', 'Date received *', 'type="date" max="' + today() + '"', today()) + '</div><div>' + fld('fxMa', 'Total received Rs *', 'inputmode="decimal" autocomplete="off"', '') + '</div></div>' + fld('fxMr', 'Credit note / bank reference', 'maxlength="60"', '') + fld('fxMn', 'Note', 'maxlength="300"', '')
+      + '<div class="err" id="fxErr" role="alert"></div><div class="row2" style="margin-top:8px"><button class="btn p" data-fx="monsave">Save the monthly total</button><button class="btn" data-fx="close">Cancel</button></div><div id="fxMv"></div></div>');
+    monPick();
+  }
+  function monPick() { $('fxMa').value = money(add(monL($('fxMo').value, $('fxMm').value), bal)); monView(); }
+  function monView() {
+    const l = monL($('fxMo').value, $('fxMm').value), tot = add(l, bal), a = num($('fxMa').value) || 0; let left = a; say(a > tot ? 'The amount is more than the pending total Rs ' + money(tot) + '.' : '');
+    $('fxMv').innerHTML = '<div class="fx-box"><b>Pending Rs ' + money(tot) + ' - received Rs ' + money(a) + ' = still pending Rs ' + money(Math.max(0, r2(tot - a))) + '</b><div class="hint">The amount goes to the claim sent first, then to the next one.</div><div class="wrap"><table class="fx"><thead><tr><th>Claim</th><th class="n">Balance</th><th class="n">Received</th><th class="n">Left</th></tr></thead><tbody>'
+      + l.map(r => { const t = Math.min(bal(r), left); left = r2(left - t); return '<tr><td><b>' + r.code + '</b><small>' + esc(r.party || r.ref_no || '') + '</small></td><td class="n">' + money(bal(r)) + '</td><td class="n">' + z(t) + '</td><td class="n">' + z(r2(bal(r) - t)) + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+  }
+  async function monSave() {
+    const o = $('fxMo').value, m = $('fxMm').value, d = $('fxMd').value, a = num($('fxMa').value), tot = add(monL(o, m), bal);
+    if (!d) return say('Give the date.'); if (!a) return say('Type the amount received, above 0.'); if (a > tot) return say('The amount is more than the pending total Rs ' + money(tot) + '.');
+    say('Saving...');
+    try { const c = await api('/rest/v1/rpc/foc_pay_month', {method: 'POST', body: {p_category: X.mc, p_operation: o, p_month: m, p_date: d, p_amount: a, p_pending: tot, p_ref: $('fxMr').value.trim() || null, p_note: $('fxMn').value.trim() || null}}); closeDrawer(); await after(my(m) + ': Rs ' + money(c.amount) + ' received, ' + c.closed + ' claims closed, Rs ' + money(c.left) + ' still pending'); }
+    catch (e) { say('Not saved: ' + e.message); }
+  }
+
   // ---------- Excel: the claims on the screen, totals as formulas ----------
   function excel() {
     const c = cat(), l = c ? shown() : X.rows.filter(r => r.status !== 'cancelled' && inOp(r) && (!X.f.month || r.claim_month === X.f.month)), T = (t, s) => ({t, s}), V = (v, s) => ({v, s});
@@ -168,11 +196,11 @@ table.fx .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowra
     const b = e.target.closest('[data-fx]'); if (!b || b.disabled) return; const k = b.dataset.fx;
     if (k === 'close') { X.id = 0; closeDrawer(); } else if (k === 'op') { X.op = b.dataset.o; (page === 'items' ? summary : list)(); } else if (k === 'cat') { go(b.dataset.c); window.scrollTo(0, 0); }
     else if (k === 'add') form(null); else if (k === 'edit') form(X.rows.find(r => r.id === X.id)); else if (k === 'open') open(b.dataset.id); else if (k === 'save') guard(() => save(false)); else if (k === 'savenew') guard(() => save(true));
-    else if (k === 'act') guard(() => act(b)); else if (k === 'del') guard(() => del(b)); else if (k === 'xls') excel(); else if (k === 'print') window.print();
+    else if (k === 'act') guard(() => act(b)); else if (k === 'del') guard(() => del(b)); else if (k === 'mon') monForm(); else if (k === 'monsave') guard(monSave); else if (k === 'xls') excel(); else if (k === 'print') window.print();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches && e.target.matches('tr[data-fx]')) e.target.click(); });
-  document.addEventListener('change', e => { const t = e.target; if (t.id === 'fxStatus') { X.f.status = t.value; rowsH(); } else if (t.id === 'fxMonth') { X.f.month = t.value; cat() ? rowsH() : summary(); } });
-  document.addEventListener('input', e => { if (e.target.id === 'fxText') { X.f.text = e.target.value; rowsH(); } else if (X.dup && ['fxR', 'fxI', 'fxC', 'fxO'].includes(e.target.id)) { X.dup = false; $('fxSave').textContent = 'Save'; say(''); } });
+  document.addEventListener('change', e => { const t = e.target; if (t.id === 'fxStatus') { X.f.status = t.value; rowsH(); } else if (t.id === 'fxMonth') { X.f.month = t.value; cat() ? rowsH() : summary(); } else if (t.id === 'fxMo') monForm(t.value); else if (t.id === 'fxMm') monPick(); });
+  document.addEventListener('input', e => { if (e.target.id === 'fxText') { X.f.text = e.target.value; rowsH(); } else if (e.target.id === 'fxMa') monView(); else if (X.dup && ['fxR', 'fxI', 'fxC', 'fxO'].includes(e.target.id)) { X.dup = false; $('fxSave').textContent = 'Save'; say(''); } });
 
   function card(m) {
     setTimeout(async () => { try { await load(); const el = $('card-ccsfoc'), p = X.rows.filter(isPend); if (el) el.innerHTML = '<b>' + esc(m.name) + '</b> <span class="badge b-live">Live</span><div class="hint">' + esc(m.sub) + '</div><div style="font-size:20px;font-weight:700;margin-top:6px">' + money0(add(p, bal)) + '</div><div class="hint">pending from CCS · ' + p.length + ' claims · ' + p.filter(r => days(r) > 60).length + ' over 60 days · ' + X.rows.filter(r => r.status === 'to_send').length + ' to send</div>'; } catch (e) {} }, 0);
