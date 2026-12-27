@@ -236,7 +236,7 @@ body.present .tls{font-size:13.5px}body.present .tld{font-size:13px}body.present
 <script src="ims-outlet.js?v=8"></script>
 <script src="ims-handover.js?v=2"></script>
 <script src="ims-expiry.js?v=9"></script>
-<script src="ims-ccsfoc.js?v=7"></script>
+<script src="ims-ccsfoc.js?v=8"></script>
 <script src="ims-print.js?v=5"></script>
 <script src="ims-ops.js?v=1"></script>
 <script src="ims-mention.js?v=1"></script>
@@ -263,7 +263,7 @@ const MODS = [
   {id:'visits', name:'Visit History', sub:'Rep routes and check-ins, any date', ic:'VH', ready:true, grp:'Sales Team'},
   {id:'runs', name:'Running Chart', sub:'Start / close meter by photo', ic:'RC', ready:true, grp:'Sales Team'},
   // v15.0: claims to CCS, new (ims-ccsfoc.js, Supabase/110); the old module 'foc' (194 lines, fu_items) left the app, its data is still in the database
-    {id:'ccsfoc', name:'FOC', sub:'Claims to CCS: sent, reimbursed, pending', ic:'FC', ready:true, grp:'FOC', views:[['items','FOC Summary','Pending by category, operation, days','FS'],['discount','Discount','Claims to CCS','DI'],['donation','Donation','Claims to CCS','DO'],['super_margin','Super Margin','Claims to CCS','SM'],['cargills_electricity','Cargills Electricity','Claims to CCS','CE'],['price_difference','Price Difference','Claims to CCS','PD']]},
+    {id:'ccsfoc', name:'FOC', sub:'Claims to CCS: sent, reimbursed, pending', ic:'FC', ready:true, grp:'FOC', views:[['items','FOC Summary','Pending by category, operation, days','FS'],['total','FOC Report','All operations: sent, reimbursed, pending','FR'],['discount','Discount','Claims to CCS','DI'],['donation','Donation','Claims to CCS','DO'],['super_margin','Super Margin','Claims to CCS','SM'],['cargills_electricity','Cargills Electricity','Claims to CCS','CE'],['price_difference','Price Difference','Claims to CCS','PD']]},
   {id:'short_expiry', name:'Short Expiry', sub:'Expired or expiring in 90 days', ic:'SE', ready:true, grp:'Follow-up'},
   {id:'grn', name:'GRN Outstanding', sub:'GRN pending and errors', ic:'GR', ready:false, grp:'Follow-up'},
   {id:'kpi', name:'KPI', sub:'KPI documents', ic:'KP', ready:false, grp:'KPI'},

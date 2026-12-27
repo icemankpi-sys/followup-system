@@ -7,6 +7,7 @@
 // v15.4: Discount page: buttons 9 to 1 / 5 to 1 / 10 to 1 / Buy 10 units / Other (from the words in Customer / subject); Donation: Reference / Invoice is the first column.
 // v15.5 (Supabase/113): Super Margin: "Change the balance" on a claim (Confirm access, foc_set_balance); cancelled claims and their months show only under the status Cancelled.
 // v15.6: the FOC number is not shown in the lists, print and Excel; it stays in the claim's own box and in the search.
+// v15.7: sub item FOC Report (page 'total'): every operation with its categories, then month by month: sent, reimbursed, pending, with %; Excel with formulas.
 (function () {
   const CATS = [['discount', 'Discount', 'DI'], ['donation', 'Donation', 'DO'], ['super_margin', 'Super Margin', 'SM'], ['cargills_electricity', 'Cargills Electricity', 'CE'], ['price_difference', 'Price Difference', 'PD']];
   const OPS = [['MT', 'MT Colombo'], ['MTK', 'MT Kandy'], ['DEP', 'GT Gothatuwa'], ['KDY', 'GT Kandy'], ['MDW', 'GT Madawala'], ['PLT', 'PLT']];
@@ -19,6 +20,8 @@ table.fx{border-collapse:collapse;width:100%}table.fx th{background:var(--head);
 table.fx .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}table.fx tr.tot td{font-weight:700;background:var(--primary-soft)}table.fx tr.pick{cursor:pointer}table.fx tr.pick:hover td{background:var(--surface2)}table.fx small{display:block;color:var(--muted)}
 .fx-late{color:var(--danger);font-weight:700}#panel .fx-row{display:flex;gap:8px}#panel .fx-row>div{flex:1;min-width:0}#panel .fx-row .btn{flex:none}.fx-log{border-left:3px solid var(--line2);padding:2px 0 8px 10px}.fx-log.off{opacity:.55}.fx-log small{color:var(--muted);display:block}
 #panel .fx-box{border:1px solid var(--line2);border-radius:10px;padding:10px 12px;margin-top:12px}
+.fx-bar{display:flex;height:12px;min-width:120px;border-radius:3px;overflow:hidden;background:var(--line);print-color-adjust:exact;-webkit-print-color-adjust:exact}.fx-bar i{display:block;height:100%}.fx-bar .g,.fx-key .g{background:#1f9d6b}.fx-bar .p,.fx-key .p{background:#e08a1e}.fx-bar .r,.fx-key .r{background:#c93a3a}
+.fx-key{display:flex;gap:14px;flex-wrap:wrap;margin:6px 0}.fx-key i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;print-color-adjust:exact;-webkit-print-color-adjust:exact}table.fx tr.grp td{font-weight:700;background:var(--surface2)}table.fx td.in{padding-left:24px}
 @media print{table.fx{font-size:8.5pt}table.fx th{background:#e9e9e9!important;color:#000!important}table.fx td{color:#000!important;padding:3px 5px}.wrap{overflow:visible!important}}`;
   document.head.appendChild(css);
 
@@ -81,6 +84,40 @@ table.fx .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowra
       + '<tr class="tot"><td>Total</td>' + AGE.map(d => '<td class="n">' + z(cell(pend, d)) + '</td>').join('') + '<td class="n">' + z(add(pend, bal)) + '</td></tr></tbody></table></div>'
       + '<div class="hint">Sent to CCS = Reimbursed + Not reimbursed + Pending. A part reimbursed claim shows the part that came under Reimbursed and the rest under Pending. Cancelled claims are left out.</div>';
   }
+
+  // ---------- FOC Report: all operations ----------
+  const agg = l => { const s = l.filter(r => !['to_send', 'cancelled'].includes(r.status)); return {n: s.length, sent: add(s, amt), got: add(s, got), ref: add(s.filter(r => r.status === 'refused'), bal), pend: add(s.filter(isPend), bal), ts: add(l.filter(r => r.status === 'to_send'), amt)}; };
+  const pc = (v, t) => t ? (v / t * 100).toFixed(1) + '%' : '-';
+  function repData() {
+    const L = X.rows.filter(r => r.status !== 'cancelled' && inOp(r) && (!X.f.month || r.claim_month === X.f.month)), ops = [];
+    myOps().filter(o => !X.op || o[0] === X.op).forEach(o => { const l = L.filter(r => r.operation === o[0]); ops.push({k: 'grp', op: o[0], name: o[1], a: agg(l), sub: CATS.map(c => ({k: 'sub', op: o[0], cat: c[0], name: c[1], l: l.filter(r => r.category === c[0])})).filter(c => c.l.length).map(c => ({...c, a: agg(c.l)}))}); });
+    return {ops, mon: [...new Set(L.map(r => r.claim_month))].sort().reverse().map(m => ({k: 'mon', name: my(m), a: agg(L.filter(r => r.claim_month === m))})), tot: {k: 'tot', name: 'Total', a: agg(L)}, L};
+  }
+  const repScope = () => (X.op ? opN(X.op) : myOps().length === OPS.length ? 'all ice cream operations' : 'my operations') + ', ' + (X.f.month ? 'claim month ' + my(X.f.month) : 'all claim months');
+  function report() {
+    if (X.f.month && !months().includes(X.f.month)) X.f.month = '';
+    const D = repData(), t = D.tot.a, T = (c, v, s) => '<div class="tile ' + c + '"><b>' + v + '</b><span>' + s + '</span></div>';
+    const bar = a => a.sent ? '<div class="fx-bar" role="img" aria-label="Reimbursed ' + pc(a.got, a.sent) + ', pending ' + pc(a.pend, a.sent) + '">' + [['g', a.got], ['p', a.pend], ['r', a.ref]].map(x => x[1] ? '<i class="' + x[0] + '" style="width:' + (x[1] / a.sent * 100) + '%"></i>' : '').join('') + '</div>' : '';
+    const row = r => '<tr class="' + (r.k === 'grp' ? 'grp' : r.k === 'tot' ? 'tot' : r.k === 'sub' ? 'pick' : '') + '"' + (r.k === 'sub' ? ' data-fx="repcat" data-o="' + r.op + '" data-c="' + r.cat + '" tabindex="0"' : '') + '><td' + (r.k === 'sub' ? ' class="in"' : '') + '>' + r.name + '</td><td class="n">' + (r.a.n || '-') + '</td><td class="n">' + z(r.a.sent) + '</td><td class="n">' + z(r.a.got) + '</td><td class="n">' + pc(r.a.got, r.a.sent) + '</td><td class="n">' + z(r.a.pend) + '</td><td class="n">' + pc(r.a.pend, r.a.sent) + '</td><td class="n">' + z(r.a.ref) + '</td><td>' + bar(r.a) + '</td><td class="n">' + z(r.a.ts) + '</td></tr>';
+    const tbl = (h, rows) => '<div class="wrap"><table class="fx" style="min-width:900px"><thead><tr><th>' + h + '</th><th class="n">Claims sent</th><th class="n">Sent to CCS</th><th class="n">Reimbursed</th><th class="n">%</th><th class="n">Pending</th><th class="n">%</th><th class="n">Not reimbursed</th><th>Share of sent</th><th class="n">Still to send</th></tr></thead><tbody>' + rows + row(D.tot) + '</tbody></table></div>';
+    $('page').innerHTML = '<div class="row2" style="justify-content:space-between"><div><h2 class="pt">FOC Report: all operations</h2><div class="hint">Claims to CCS, as at ' + dm(today()) + ' · ' + repScope() + ' · amounts in Rs</div></div><div class="row2 noprint">' + monSel() + '<button class="btn" data-fx="repxls"' + (D.L.length ? '' : ' disabled') + '>&#11015; Excel</button><button class="btn" data-fx="print">Print</button></div></div>' + opBar()
+      + '<div class="grid">' + T('', money(t.sent), 'Sent to CCS (' + t.n + ' claims)') + T('g', money(t.got), 'Reimbursed (' + pc(t.got, t.sent) + ' of sent)') + T('a', money(t.pend), 'Pending (' + pc(t.pend, t.sent) + ' of sent)') + T('r', money(t.ref), 'Not reimbursed (' + pc(t.ref, t.sent) + ' of sent)') + T('', money(t.ts), 'Still to send') + '</div>'
+      + '<div class="fx-key hint"><span><i class="g"></i>Reimbursed</span><span><i class="p"></i>Pending</span><span><i class="r"></i>Not reimbursed</span></div>'
+      + '<h3 style="margin:10px 0 6px">By operation and category</h3>' + tbl('Operation / category', D.ops.map(o => row(o) + o.sub.map(row).join('')).join(''))
+      + '<h3 style="margin:14px 0 6px">By claim month</h3>' + tbl('Claim month', D.mon.map(row).join(''))
+      + '<div class="hint">Sent to CCS = Reimbursed + Pending + Not reimbursed. Still to send is not in Sent. Cancelled claims are left out. Click a category to see its claims.</div>';
+  }
+  function repXls() {
+    const D = repData(), T = (t, s) => ({t, s}), g = [[T('FOC Report: claims to CCS', 1)], [T('As at ' + dm(today()) + '. ' + repScope() + '. Amounts in Rs.', 2)], []], H = ['Claims sent', 'Sent to CCS', 'Reimbursed', 'Reimbursed %', 'Pending', 'Pending %', 'Not reimbursed', 'Still to send'];
+    const S = {grp: [17, 18, 19], sub: [4, 5, 12], mon: [4, 5, 12], tot: [10, 11, 15]};
+    // sum = the row numbers that this row adds up, or null for a row of figures
+    const put = (r, sum) => { const n = g.length + 1, [a, b, p] = S[r.k], x = r.a, f = (c, v, s) => sum && sum.length ? {f: sum.map(q => c + q).join('+'), v, s} : {v, s}, q = (c, v) => ({f: 'IF(C' + n + '=0,0,' + c + n + '/C' + n + ')', v: x.sent ? v / x.sent : 0, s: p}); g.push([T((r.k === 'sub' ? '    ' : '') + r.name, a), f('B', x.n, a), f('C', x.sent, b), f('D', x.got, b), q('D', x.got), {f: 'C' + n + '-D' + n + '-H' + n, v: x.pend, s: b}, q('F', x.pend), f('H', x.ref, b), f('I', x.ts, b)]); return n; };
+    g.push([T('Operation / category', 3), ...H.map(h => T(h, 3))]);
+    const tops = D.ops.map(o => { const n = g.length + 1; put(o, o.sub.map((_, i) => n + 1 + i)); o.sub.forEach(s => put(s)); return n; }); put(D.tot, tops);
+    g.push([]); g.push([T('Claim month', 3), ...H.map(h => T(h, 3))]); const ms = D.mon.map(m => put(m)); put(D.tot, ms);
+    return ccXlsx('FOC Report' + (X.op ? ' ' + opN(X.op) : ' all operations') + (X.f.month ? ' ' + my(X.f.month) : '') + ' ' + today() + '.xlsx', 'FOC Report', g, [], [30, 12, 18, 18, 13, 18, 12, 18, 18], 4);
+  }
+  const again = () => (page === 'items' ? summary : page === 'total' ? report : list)();
 
   // ---------- One category ----------
   const FS = [['open', 'Open (to send + pending)', isOpen], ['to_send', 'To send', r => r.status === 'to_send'], ['pending', 'Sent, pending', isPend], ['late', 'Pending over 60 days', r => days(r) > 60], ['reimbursed', 'Reimbursed', r => r.status === 'reimbursed'], ['refused', 'Not reimbursed', r => r.status === 'refused'], ['cancelled', 'Cancelled', r => r.status === 'cancelled'], ['all', 'All claims (without cancelled)', r => r.status !== 'cancelled']];
@@ -209,19 +246,19 @@ table.fx .n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowra
 
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-fx]'); if (!b || b.disabled) return; const k = b.dataset.fx;
-    if (k === 'close') { X.id = 0; closeDrawer(); } else if (k === 'op') { X.op = b.dataset.o; (page === 'items' ? summary : list)(); } else if (k === 'dg') { X.dg = b.dataset.g; list(); } else if (k === 'cat') { go(b.dataset.c); window.scrollTo(0, 0); }
+    if (k === 'close') { X.id = 0; closeDrawer(); } else if (k === 'op') { X.op = b.dataset.o; again(); } else if (k === 'repcat') { X.op = b.dataset.o; X.dg = ''; X.f.status = 'all'; X.f.text = ''; go(b.dataset.c); window.scrollTo(0, 0); } else if (k === 'repxls') repXls(); else if (k === 'dg') { X.dg = b.dataset.g; list(); } else if (k === 'cat') { go(b.dataset.c); window.scrollTo(0, 0); }
     else if (k === 'add') form(null); else if (k === 'edit') form(X.rows.find(r => r.id === X.id)); else if (k === 'open') open(b.dataset.id); else if (k === 'save') guard(() => save(false)); else if (k === 'savenew') guard(() => save(true));
     else if (k === 'act') guard(() => act(b)); else if (k === 'del') guard(() => del(b)); else if (k === 'bal') guard(setBal); else if (k === 'mon') monForm(); else if (k === 'monsave') guard(monSave); else if (k === 'xls') excel(); else if (k === 'print') window.print();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches && e.target.matches('tr[data-fx]')) e.target.click(); });
-  document.addEventListener('change', e => { const t = e.target; if (t.id === 'fxStatus') { X.f.status = t.value; list(); $('fxStatus').focus(); } else if (t.id === 'fxMonth') { X.f.month = t.value; cat() ? rowsH() : summary(); } else if (t.id === 'fxMo') monForm(t.value); else if (t.id === 'fxMm') monPick(); });
+  document.addEventListener('change', e => { const t = e.target; if (t.id === 'fxStatus') { X.f.status = t.value; list(); $('fxStatus').focus(); } else if (t.id === 'fxMonth') { X.f.month = t.value; cat() ? rowsH() : again(); } else if (t.id === 'fxMo') monForm(t.value); else if (t.id === 'fxMm') monPick(); });
   document.addEventListener('input', e => { if (e.target.id === 'fxText') { X.f.text = e.target.value; rowsH(); } else if (e.target.id === 'fxMa') monView(); else if (X.dup && ['fxR', 'fxI', 'fxC', 'fxO'].includes(e.target.id)) { X.dup = false; $('fxSave').textContent = 'Save'; say(''); } });
 
   function card(m) {
     setTimeout(async () => { try { await load(); const el = $('card-ccsfoc'), p = X.rows.filter(isPend); if (el) el.innerHTML = '<b>' + esc(m.name) + '</b> <span class="badge b-live">Live</span><div class="hint">' + esc(m.sub) + '</div><div style="font-size:20px;font-weight:700;margin-top:6px">' + money0(add(p, bal)) + '</div><div class="hint">pending from CCS · ' + p.length + ' claims · ' + p.filter(r => days(r) > 60).length + ' over 60 days · ' + X.rows.filter(r => r.status === 'to_send').length + ' to send</div>'; } catch (e) {} }, 0);
     return '<div class="card mcard" data-mod="ccsfoc" data-go="items" id="card-ccsfoc"><b>' + esc(m.name) + '</b> <span class="badge b-live">Live</span><div class="hint">' + esc(m.sub) + '</div></div>';
   }
-  const MP = {items: () => show(summary), dash: () => go('items'), report: () => go('items'), card};
+  const MP = {items: () => show(summary), total: () => show(report), dash: () => go('items'), report: () => go('items'), card};
   CATS.forEach(c => MP[c[0]] = () => show(list));
   window.MODULE_PAGES = window.MODULE_PAGES || {}; window.MODULE_PAGES.ccsfoc = MP;
   window.FOC_CATS = CATS; window.FOC_OPS = OPS;
