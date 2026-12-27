@@ -761,12 +761,14 @@ function gcard(x) {
   c.appendChild(d);
   if ((x.log || []).length) { c.appendChild(mk('span', 'dd-lb', 'පස්සේ ආපු messages')); x.log.forEach(l => c.appendChild(mk('div', 'gr-l', stamp(l.at) + ' · ' + l.by + ': ' + l.text))); }
   if (col && !x.closed_as) { const p = dayIn(x.plan_date, 'Collect කරන්න බලාපොරොත්තු දිනය', v => saveG(x, {plan_date: v || null})), r = mk('div', 'em-row'); r.style.marginTop = '8px'; p.classList.toggle('late', !!x.plan_date && x.plan_date < today()); r.appendChild(label('Collect කරන්න දිනය', p)); c.appendChild(r); }
-  if (x.reply && !x.closed_as) {
-    // suggested reply: changes typed here are only for the copy; a newer reply from the group replaces them. The page sends nothing.
-    if (!G.rep[x.id] || G.rep[x.id].base !== x.reply) G.rep[x.id] = {base: x.reply, v: x.reply};
-    const g = G.rep[x.id], t = mk('textarea', 'gr-note gr-rep'), r = mk('div', 'em-row'); t.value = g.v; t.rows = Math.min(10, 2 + Math.ceil(g.v.length / 90) + g.v.split('\n').length - 1); t.setAttribute('aria-label', 'Suggested reply'); t.addEventListener('input', () => { g.v = t.value; });
-    c.appendChild(mk('span', 'dd-lb', '💬 Suggested reply (යවන්න කලින් කියවලා, ඕන නම් වෙනස් කරන්න)')); c.appendChild(t);
-    r.appendChild(copyBtn('main', '📋 Reply එක copy කරන්න', () => t.value.trim())); c.appendChild(r);
+  if ((x.reply || x.reply_si) && !x.closed_as) {
+    // suggested reply, English and Sinhala: changes typed here are only for the copy; a newer reply from the group replaces them. The page sends nothing.
+    c.appendChild(mk('span', 'dd-lb', '💬 Suggested reply (යවන්න කලින් කියවලා, ඕන නම් වෙනස් කරන්න)'));
+    [['reply', 'English'], ['reply_si', 'සිංහල']].filter(q => x[q[0]]).forEach(([k, nm]) => {
+      const key = x.id + '|' + k; if (!G.rep[key] || G.rep[key].base !== x[k]) G.rep[key] = {base: x[k], v: x[k]};
+      const g = G.rep[key], t = mk('textarea', 'gr-note gr-rep'), r = mk('div', 'em-row'); t.value = g.v; t.rows = Math.min(12, 2 + Math.ceil(g.v.length / 90) + g.v.split('\n').length - 1); t.setAttribute('aria-label', 'Suggested reply ' + nm); t.addEventListener('input', () => { g.v = t.value; });
+      r.appendChild(copyBtn('main', '📋 ' + nm + ' reply එක copy කරන්න', () => t.value.trim())); c.append(t, r);
+    });
   }
   const n = mk('textarea', 'gr-note'); n.value = x.my_note || ''; n.placeholder = 'ඔයාගේ සටහන (කාටද කතා කළේ, මොකද කිව්වේ)'; n.addEventListener('change', () => saveG(x, {my_note: n.value}, true)); c.appendChild(n);
   const b = mk('div', 'rt-btns');
