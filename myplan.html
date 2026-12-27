@@ -8,7 +8,8 @@
 <!-- Iceman IMS v8.9 (2026-12-16): My Daily Plan. Opens inside the IMS (ims-myplan.js) with the same sign-in.
      No plan text, names, e-mail addresses or figures are in this file: everything is read from the database, which gives
      it to one login only (Supabase/70, my_is_owner). Tabs: Daily Plan, Discuss with Director, New RTN Cheques,
-     Emails to Send (v12.0, 2026-12-24, Supabase/91: drafts and addresses only; this page never sends an email). -->
+     Emails to Send (v12.0, 2026-12-24, Supabase/91: drafts and addresses only; this page never sends an email),
+     CBL Orders (v14.7, 2026-12-27, Supabase/107: highlights of a WhatsApp group and what is ready to collect). -->
 <style>
 @page { size: A4; margin: 10mm 10mm 12mm; }
 :root{
@@ -194,6 +195,13 @@ body{padding:10px 12px}
 .em-head .em-ar{flex:none;width:12px;color:var(--muted);transition:transform .15s} .em-item.open .em-ar{transform:rotate(90deg)}
 .em-head .em-ht{flex:1;min-width:0;font-weight:700;overflow-wrap:anywhere}
 @media print{.em-row,.em-lang,.em-book{display:none!important}}
+.gr-h{font-weight:700;font-size:12pt;color:var(--navy);margin:14px 0 4px} .gr-h.red{color:var(--p1)}
+.em button.em-head.gr-red{background:var(--p1s);border-color:#f5c2bd;border-left-color:var(--p1)} .em-head{flex-wrap:wrap} .em-head .em-ht{min-width:180px}
+.gr-amt{font-weight:700;color:var(--p1);white-space:nowrap} .em-head.sent .gr-amt{color:var(--p3)} .gr-t{color:var(--muted);font-size:9pt} .pill.gr-n{background:var(--gray)}
+.gr-d{display:grid;grid-template-columns:110px minmax(0,1fr);gap:4px 10px;font-size:9.8pt;overflow-wrap:anywhere} .gr-d>b{color:var(--muted);font-size:8.8pt;padding-top:1px}
+.gr-q{white-space:pre-wrap;background:var(--grays);border-radius:8px;padding:5px 9px} .gr-l{font-size:9.2pt;padding:3px 0;border-bottom:1px dashed var(--line);overflow-wrap:anywhere}
+.em .gr-note{margin-top:8px;min-height:40px} .gr-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center} .gr-form input:not([type=date]){min-width:240px}
+@media screen and (max-width:760px){.dd-tabs{overflow-x:auto}.dd-tabs button{flex:none}}
 </style>
 </head>
 <body>
@@ -207,6 +215,7 @@ body{padding:10px 12px}
 <div id="tab-director" class="dd dd-hide"></div>
 <div id="tab-rtn" class="rt dd-hide"></div>
 <div id="tab-emails" class="rt em dd-hide"></div>
+<div id="tab-group" class="rt em dd-hide"></div>
 <script>
 'use strict';
 const URL_ = 'https://wsskyomrvhcfpsdukwaw.supabase.co';
@@ -715,22 +724,111 @@ function book() {
   return b;
 }
 
+// ---------- tab 5: CBL Orders (v14.7, Supabase/107): highlights of the WhatsApp group and what is ready to collect ----------
+// The cards are written by the scheduled reading. A collect card stays open until it is closed here by hand; nothing closes it by itself.
+const G = {rows: [], read: null, ready: false, err: '', open: {}, fold: {}, kind: '', form: {}, msg: ['', false]};
+const gnote = (t, bad) => { G.msg = [t, !!bad]; note(t, bad); };
+const gbox = $('tab-group');
+const GK = {collect: ['💰 Collect', 'over'], payment: ['Payment', 'p2'], block: ['Credit block', 'p1'], order: ['Order / PO', 'wait'], delivery: ['Delivery', 'p3'], complaint: ['Damage / complaint', 'p2'], notice: ['දැනගන්න', 'gr-n']};
+const stamp = s => { const d = new Date(s); return dmy(ymd(d)) + ' ' + d.toTimeString().slice(0, 5); };
+const daysOpen = s => Math.max(0, Math.round((dobj(today()) - dobj(ymd(new Date(s)))) / 864e5));
+const openC = () => G.rows.filter(x => x.kind === 'collect' && !x.closed_as);
+async function pullGroup() {
+  const [r, l] = await Promise.all([api('/rest/v1/my_group_cards?select=*&order=msg_at.desc&limit=1000&or=(closed_as.is.null,msg_at.gte.' + ymd(new Date(Date.now() - 60 * 864e5)) + ')'), api('/rest/v1/my_group_reads?select=read_at,upto&order=id.desc&limit=1')]);
+  G.err = ''; G.rows = r; G.read = l[0] || null; G.ready = true; count();
+  if (view === 'group' && !gbox.contains(document.activeElement)) renderG();
+}
+// saved at once; when the save fails the card goes back to what it was, so a cheque never looks collected when it is not saved
+async function saveG(x, o, quiet) {
+  const old = {}; Object.keys(o).forEach(k => { old[k] = x[k]; }); Object.assign(x, o); count(); if (!quiet) renderG(); gnote('Save වෙනවා...');
+  try { const r = await api('/rest/v1/my_group_cards?id=eq.' + encodeURIComponent(x.id), Object.assign({updated_at: now()}, o), 'PATCH', {Prefer: 'return=representation'}); if (!r || !r.length) throw new Error('card එක හම්බවුණේ නැහැ'); gnote('Save වුණා ' + new Date().toTimeString().slice(0, 5)); return true; }
+  catch (e) { Object.assign(x, old); count(); renderG(); gnote('Save වුණේ නැහැ: ' + e.message, true); return false; }
+}
+const reopen = x => saveG(x, {closed_as: null, closed_on: null, closed_note: '', closed_at: null});
+function gcard(x) {
+  const col = x.kind === 'collect', c = mk('div', 'rt-card ' + (x.closed_as ? 'sent' : col ? 'P1' : 'P2')); c.dataset.id = x.id;
+  if (x.hint && !x.closed_as) {
+    const h = mk('div', 'rt-warn'); h.append('❓ Group එකේ message එකකින් පේන්නේ මේක collect කරලා වගේ (' + stamp(x.hint_at) + '): "' + x.hint + '". හරි නම් "Collected" click කරන්න. ');
+    h.appendChild(btn('', 'නැහැ, තාම නැහැ', () => saveG(x, {hint: '', hint_off: x.hint_at}))); c.appendChild(h);
+  }
+  const d = mk('div', 'gr-d'), row = (k, v, cls) => { d.appendChild(mk('b', '', k)); d.appendChild(mk('div', cls || '', v)); };
+  row('Customer', x.customer || 'not captured'); row('Operation', x.op || 'not captured');
+  if (col || x.amount != null) row('ගාන', x.amount != null ? 'Rs ' + rs(x.amount) : 'not captured');
+  if (col || x.cheque_no) row('Cheque No', x.cheque_no || 'not captured');
+  row('කිව්වේ', (x.sender || 'not captured') + ', ' + stamp(x.msg_at)); if (x.body) row('විස්තරය', x.body);
+  if (x.quote) row('Message එක', x.quote, 'gr-q');
+  if (x.erp) row('ERP' + (x.erp_at ? ' ' + dmy(x.erp_at) : ''), x.erp);
+  c.appendChild(d);
+  if ((x.log || []).length) { c.appendChild(mk('span', 'dd-lb', 'පස්සේ ආපු messages')); x.log.forEach(l => c.appendChild(mk('div', 'gr-l', stamp(l.at) + ' · ' + l.by + ': ' + l.text))); }
+  if (col && !x.closed_as) { const p = dayIn(x.plan_date, 'Collect කරන්න බලාපොරොත්තු දිනය', v => saveG(x, {plan_date: v || null})), r = mk('div', 'em-row'); r.style.marginTop = '8px'; p.classList.toggle('late', !!x.plan_date && x.plan_date < today()); r.appendChild(label('Collect කරන්න දිනය', p)); c.appendChild(r); }
+  const n = mk('textarea', 'gr-note'); n.value = x.my_note || ''; n.placeholder = 'ඔයාගේ සටහන (කාටද කතා කළේ, මොකද කිව්වේ)'; n.addEventListener('change', () => saveG(x, {my_note: n.value}, true)); c.appendChild(n);
+  const b = mk('div', 'rt-btns');
+  if (x.closed_as) {
+    b.appendChild(mk('span', 'rt-msg', (x.closed_as === 'collected' ? '✓ Collect කළා ' + dmy(x.closed_on) : x.closed_as === 'dropped' ? 'Follow up නවත්තලා ' + dmy(x.closed_on) : '✓ බැලුවා') + (x.closed_note ? ' · ' + x.closed_note : '')));
+    b.appendChild(btn('', '↩ ආපහු open කරන්න', () => reopen(x)));
+  } else if (!col) b.appendChild(btn('main', '✓ බැලුවා', () => { delete G.open[x.id]; saveG(x, {closed_as: 'seen', closed_on: today(), closed_at: now()}); }));
+  else if (G.form[x.id]) {
+    const f = G.form[x.id], w = mk('div', 'gr-form'), t = mk('input'); t.placeholder = f.as === 'collected' ? 'සටහන (cheque no, ගාන, කවුද ගත්තේ)' : 'හේතුව'; t.value = f.note; t.addEventListener('input', () => { f.note = t.value; });
+    const dt = dayIn(f.on, 'දිනය', v => { f.on = v; }); dt.max = today(); w.append(mk('b', '', f.as === 'collected' ? 'Collect කළ දිනය' : 'නවත්තන දිනය'), dt, t);
+    w.appendChild(btn('main', f.as === 'collected' ? '✓ Collected කියලා save කරන්න' : 'Follow up නවත්තන්න', async () => { if (!f.on || f.on > today()) { note('හරි දිනයක් දාන්න (අද හෝ කලින්)', true); return; } delete G.form[x.id]; delete G.open[x.id]; if (!await saveG(x, {closed_as: f.as, closed_on: f.on, closed_note: f.note.trim(), closed_at: now()})) { G.form[x.id] = f; G.open[x.id] = 1; renderG(); } }));
+    w.appendChild(btn('', 'Cancel', () => { delete G.form[x.id]; renderG(); })); b.appendChild(w);
+  } else {
+    const go = as => { G.form[x.id] = {as, on: today(), note: ''}; renderG(); };
+    b.appendChild(btn('main', '✓ Collected', () => go('collected'))); b.appendChild(btn('', 'Follow up ඕන නැහැ', () => go('dropped')));
+  }
+  c.appendChild(b); return c;
+}
+function grow(x) {
+  const col = x.kind === 'collect', k = GK[x.kind], it = mk('div', 'em-item' + (G.open[x.id] ? ' open' : '')), h = btn('em-head ' + (x.closed_as ? 'sent' : col ? 'P1 gr-red' : 'P3'), '', () => { if (G.open[x.id]) delete G.open[x.id]; else G.open[x.id] = 1; renderG(); });
+  it.dataset.row = x.id; h.setAttribute('aria-expanded', !!G.open[x.id]);
+  h.append(mk('span', 'em-ar', '▶'), mk('span', 'pill ' + k[1], k[0]), mk('span', 'em-ht', (x.customer ? x.customer + ': ' : '') + x.title));
+  if (col) h.appendChild(mk('span', 'gr-amt', x.amount != null ? 'Rs ' + rs(x.amount) : 'ගාන not captured'));
+  if (x.closed_as) h.appendChild(mk('span', 'pill done', x.closed_as === 'collected' ? '✓ ' + dmy(x.closed_on) : x.closed_as === 'dropped' ? 'නවත්තලා' : '✓'));
+  else if (col) { if (x.hint) h.appendChild(mk('span', 'pill p2', '❓ Collect කළාද?')); const n = daysOpen(x.msg_at); h.appendChild(mk('span', 'pill over', n ? 'දවස් ' + n + 'ක් open' : 'අද ආවේ')); if (x.plan_date) h.appendChild(mk('span', 'pill ' + (x.plan_date < today() ? 'over' : 'wait'), '📅 ' + dmy(x.plan_date))); }
+  else h.appendChild(mk('span', 'gr-t', new Date(x.msg_at).toTimeString().slice(0, 5)));
+  it.appendChild(h); if (G.open[x.id]) it.appendChild(gcard(x)); return it;
+}
+function gfold(key, title, rows) { if (!rows.length) return; const d = mk('details'), s = mk('summary', '', title + ' (' + rows.length + ')'); d.open = !!G.fold[key]; d.appendChild(s); const fill = () => { if (d.open && d.childNodes.length === 1) rows.forEach(x => d.appendChild(grow(x))); }; d.addEventListener('toggle', () => { G.fold[key] = d.open; fill(); }); fill(); gbox.appendChild(d); }
+function renderG() {
+  gbox.textContent = ''; if (G.err) gbox.appendChild(mk('div', 'rt-warn em-bad', 'CBL Orders load වුණේ නැහැ: ' + G.err)); if (!G.ready) { if (!G.err) gbox.appendChild(mk('div', 'mp-empty', 'Loading...')); return; }
+  const top = mk('div', 'rt-top tk-ui'), hi = G.rows.filter(x => x.kind !== 'collect'), fresh = hi.filter(x => !x.closed_as), c = openC().sort((a, b) => (a.plan_date || '').localeCompare(b.plan_date || '') || a.msg_at.localeCompare(b.msg_at));
+  top.appendChild(btn('', '🔄 Refresh', () => pullGroup().then(renderG).catch(e => { note('Refresh වුණේ නැහැ: ' + e.message, true); })));
+  if (fresh.length > 1) top.appendChild(btn('', '✓ Highlights ඔක්කොම බැලුවා', async () => { for (const x of fresh) if (!await saveG(x, {closed_as: 'seen', closed_on: today(), closed_at: now()}, true)) break; renderG(); }));
+  const sh = btn('', 'ඔක්කොම වහන්න', () => { G.open = {}; renderG(); }); if (Object.keys(G.open).length) top.appendChild(sh);
+  top.appendChild(mk('span', 'mp-save' + (G.msg[1] ? ' err' : ''), G.msg[0])); gbox.appendChild(top);
+  const old = G.read && Date.now() - new Date(G.read.read_at) > 26 * 36e5;
+  gbox.appendChild(mk('div', old || !G.read ? 'rt-warn' : 'mp-save', G.read ? 'WhatsApp group එක අන්තිමට කියෙව්වේ ' + stamp(G.read.read_at) + '. ' + stamp(G.read.upto) + ' වෙනකම් ආපු messages මෙතන තියෙනවා.' + (old ? ' ඊට පස්සේ කියවලා නැහැ, PC එකයි Chrome එකයි on ද බලන්න.' : '') : 'Group එක තාම කියවලා නැහැ.'));
+  const amt = c.reduce((a, x) => a + Number(x.amount || 0), 0), sm = mk('div', 'rt-sum');
+  [[c.length, 'Collect කරන්න open ඒවා'], [c.some(x => x.amount != null) ? 'Rs ' + rs(amt) : 'not captured', 'ගාන දන්න ඒවායේ එකතුව (' + c.filter(x => x.amount != null).length + ' / ' + c.length + ')'], [c.length ? Math.max(...c.map(x => daysOpen(x.msg_at))) : 0, 'පරණම එක open දවස්'], [fresh.length, 'බලන්න තියෙන highlights']].forEach(q => { const d = mk('div'); d.appendChild(mk('b', '', q[0])); d.appendChild(mk('span', '', q[1])); sm.appendChild(d); }); gbox.appendChild(sm);
+  gbox.appendChild(mk('div', 'gr-h red', '🔴 Collect කරන්න (ගත්තා කියනකම් මෙතන තියෙනවා)')); c.forEach(x => gbox.appendChild(grow(x))); if (!c.length) gbox.appendChild(mk('div', 'mp-empty', 'Collect කරන්න open ඒවා නැහැ.'));
+  gbox.appendChild(mk('div', 'gr-h', '📌 Highlights'));
+  const ks = Object.keys(GK).filter(k => k !== 'collect' && fresh.some(x => x.kind === k)); if (!ks.includes(G.kind)) G.kind = '';
+  if (ks.length > 1) { const f = mk('div', 'rt-top tk-ui'); [''].concat(ks).forEach(k => f.appendChild(btn(G.kind === k ? 'on' : '', (k ? GK[k][0] : 'ඔක්කොම') + ' ' + fresh.filter(x => !k || x.kind === k).length, () => { G.kind = k; renderG(); }))); gbox.appendChild(f); }
+  const lim = ymd(new Date(Date.now() - 7 * 864e5)), dayG = x => ymd(new Date(x.msg_at)); let last = '';
+  const now7 = fresh.filter(x => dayG(x) >= lim && (!G.kind || x.kind === G.kind)); now7.forEach(x => { const d = dayG(x); if (d !== last) { gbox.appendChild(mk('div', 'subh', dmy(d) + ' ' + DAYS[dobj(d).getDay()])); last = d; } gbox.appendChild(grow(x)); });
+  if (!now7.length) gbox.appendChild(mk('div', 'mp-empty', 'බලන්න තියෙන highlights නැහැ.'));
+  gfold('old', 'දවස් 7කට වඩා පරණ, තාම බලපු නැති ඒවා', fresh.filter(x => dayG(x) < lim));
+  gfold('done', '✓ Collect කළ / නවත්තපු ඒවා', G.rows.filter(x => x.kind === 'collect' && x.closed_as).sort((a, b) => b.closed_at.localeCompare(a.closed_at)));
+  gfold('seen', '✓ බැලුව highlights', hi.filter(x => x.closed_as));
+}
+
 // ---------- tabs ----------
-const V = {plan: ['items', '📋 Daily Plan', 'Daily Plan'], director: ['dash', '🤝 Discuss with Director', 'Discuss with Director'], rtn: ['report', '🏦 New RTN Cheques', 'New RTN Cheques'], emails: ['emails', '✉ Emails to Send', 'Emails to Send']};
+const V = {plan: ['items', '📋 Daily Plan', 'Daily Plan'], director: ['dash', '🤝 Discuss with Director', 'Discuss with Director'], rtn: ['report', '🏦 New RTN Cheques', 'New RTN Cheques'], emails: ['emails', '✉ Emails to Send', 'Emails to Send'], group: ['group', '\ud83d\udce6 CBL Orders', 'CBL Orders']};
 let view = 'plan';
 function count() {
   const n = $('n-director'), r = $('n-rtn'); if (n) n.textContent = live().filter(x => x.status !== 'Done').length;
   if (r) { const k = R.data ? R.data.rows.filter(x => !x.sent_at).length : 0; r.textContent = k; r.style.display = k ? '' : 'none'; }
   const e = $('n-emails'); if (e) { const k = unsent(today()).length; e.textContent = k; e.style.display = k ? '' : 'none'; }
+  const g = $('n-group'); if (g) { const k = openC().length; g.textContent = k; g.style.display = k ? '' : 'none'; }
 }
 function show(v, quiet) {
   view = V[v] ? v : 'plan'; for (const k in V) { $('tab-' + k).classList.toggle('dd-hide', k !== view); $('t-' + k).classList.toggle('on', k === view); }
   $('ttl').textContent = V[view][2]; document.title = V[view][2] + ' ' + (view === 'rtn' && R.data ? R.data.date : P.date); $('dsel').style.display = view === 'plan' ? '' : 'none';
-  if (view === 'director') renderD(); if (view === 'rtn') renderR(); if (view === 'emails') renderM();
+  if (view === 'director') renderD(); if (view === 'rtn') renderR(); if (view === 'emails') renderM(); if (view === 'group') renderG();
   if (!quiet) { try { history.replaceState(null, '', '#' + view); } catch (e) {} try { if (window.parent !== window && parent.IMS_MYPLAN) parent.IMS_MYPLAN(V[view][0]); } catch (e) {} }
 }
 window.showView = v => { for (const k in V) if (V[k][0] === v) show(k, true); };
-async function pull() { if (hasDirty()) await flush(); if (hasDirty()) return; try { await Promise.all([pullPlan(), pullTopics(), pullEmails()]); } catch (e) {} }
+async function pull() { if (hasDirty()) await flush(); if (hasDirty()) return; try { await Promise.all([pullPlan(), pullTopics(), pullEmails(), pullGroup()]); } catch (e) {} }
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (hasDirty()) flush(); } else pull(); });
 setInterval(() => { if (!document.hidden) pull(); }, 90000);
 async function start() {
@@ -748,6 +846,7 @@ async function start() {
   pullTopics().then(() => { if (view === 'director') renderD(); }).catch(() => {});
   loadR().then(() => { if (view === 'rtn') renderR(); if (view === 'emails' && M.showBook) renderM(); }).catch(e => { R.err = e.message; if (view === 'rtn') renderR(); });
   pullEmails().catch(e => { M.err = e.message; }).then(() => { M.ready = true; if (view === 'emails') renderM(); });
+  pullGroup().catch(e => { G.err = e.message; }).then(() => { if (view === 'group') renderG(); });
   rpc('my_address_book').then(b => { M.book = b; if (view === 'emails' && M.showBook) renderM(); }).catch(e => { M.bookErr = e.message; });
   if (hasDirty()) flush();
 }
