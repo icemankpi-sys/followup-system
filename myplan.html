@@ -200,7 +200,7 @@ body{padding:10px 12px}
 .gr-amt{font-weight:700;color:var(--p1);white-space:nowrap} .em-head.sent .gr-amt{color:var(--p3)} .gr-t{color:var(--muted);font-size:9pt} .pill.gr-n{background:var(--gray)}
 .gr-d{display:grid;grid-template-columns:110px minmax(0,1fr);gap:4px 10px;font-size:9.8pt;overflow-wrap:anywhere} .gr-d>b{color:var(--muted);font-size:8.8pt;padding-top:1px}
 .gr-q{white-space:pre-wrap;background:var(--grays);border-radius:8px;padding:5px 9px} .gr-l{font-size:9.2pt;padding:3px 0;border-bottom:1px dashed var(--line);overflow-wrap:anywhere}
-.em .gr-note{margin-top:8px;min-height:40px} .gr-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center} .gr-form input:not([type=date]){min-width:240px}
+.em .gr-note{margin-top:8px;min-height:40px} .em .gr-rep{background:var(--grays);margin:4px 0 6px} .gr-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center} .gr-form input:not([type=date]){min-width:240px}
 @media screen and (max-width:760px){.dd-tabs{overflow-x:auto}.dd-tabs button{flex:none}}
 </style>
 </head>
@@ -726,7 +726,7 @@ function book() {
 
 // ---------- tab 5: CBL Orders (v14.7, Supabase/107): highlights of the WhatsApp group and what is ready to collect ----------
 // The cards are written by the scheduled reading. A collect card stays open until it is closed here by hand; nothing closes it by itself.
-const G = {rows: [], read: null, ready: false, err: '', open: {}, fold: {}, kind: '', form: {}, msg: ['', false]};
+const G = {rows: [], read: null, ready: false, err: '', open: {}, fold: {}, kind: '', form: {}, rep: {}, msg: ['', false]};
 const gnote = (t, bad) => { G.msg = [t, !!bad]; note(t, bad); };
 const gbox = $('tab-group');
 const GK = {collect: ['💰 Collect', 'over'], payment: ['Payment', 'p2'], block: ['Credit block', 'p1'], order: ['Order / PO', 'wait'], delivery: ['Delivery', 'p3'], complaint: ['Damage / complaint', 'p2'], notice: ['දැනගන්න', 'gr-n']};
@@ -761,6 +761,13 @@ function gcard(x) {
   c.appendChild(d);
   if ((x.log || []).length) { c.appendChild(mk('span', 'dd-lb', 'පස්සේ ආපු messages')); x.log.forEach(l => c.appendChild(mk('div', 'gr-l', stamp(l.at) + ' · ' + l.by + ': ' + l.text))); }
   if (col && !x.closed_as) { const p = dayIn(x.plan_date, 'Collect කරන්න බලාපොරොත්තු දිනය', v => saveG(x, {plan_date: v || null})), r = mk('div', 'em-row'); r.style.marginTop = '8px'; p.classList.toggle('late', !!x.plan_date && x.plan_date < today()); r.appendChild(label('Collect කරන්න දිනය', p)); c.appendChild(r); }
+  if (x.reply && !x.closed_as) {
+    // suggested reply: changes typed here are only for the copy; a newer reply from the group replaces them. The page sends nothing.
+    if (!G.rep[x.id] || G.rep[x.id].base !== x.reply) G.rep[x.id] = {base: x.reply, v: x.reply};
+    const g = G.rep[x.id], t = mk('textarea', 'gr-note gr-rep'), r = mk('div', 'em-row'); t.value = g.v; t.rows = Math.min(10, 2 + Math.ceil(g.v.length / 90) + g.v.split('\n').length - 1); t.setAttribute('aria-label', 'Suggested reply'); t.addEventListener('input', () => { g.v = t.value; });
+    c.appendChild(mk('span', 'dd-lb', '💬 Suggested reply (යවන්න කලින් කියවලා, ඕන නම් වෙනස් කරන්න)')); c.appendChild(t);
+    r.appendChild(copyBtn('main', '📋 Reply එක copy කරන්න', () => t.value.trim())); c.appendChild(r);
+  }
   const n = mk('textarea', 'gr-note'); n.value = x.my_note || ''; n.placeholder = 'ඔයාගේ සටහන (කාටද කතා කළේ, මොකද කිව්වේ)'; n.addEventListener('change', () => saveG(x, {my_note: n.value}, true)); c.appendChild(n);
   const b = mk('div', 'rt-btns');
   if (x.closed_as) {
