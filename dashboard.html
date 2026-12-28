@@ -212,6 +212,10 @@ td.up,.lwt.up{color:#c62828} td.dn,.lwt.dn{color:#2e7d32}
 @media print{#csum{display:none!important}}
 tr.total td{background:var(--tot);font-weight:800;font-size:19px;border-top:3px double var(--ink)}
 tr.sub td{background:var(--tot);font-weight:700;font-style:italic}
+/* v16.3: Cargills rows under the Total */
+tr.cgr td{font-weight:700;font-size:17px;background:var(--card)} tr.cgr.w td{border-top:2px solid var(--ink)} tr.cgr td:first-child{text-align:left}
+tr.cgr.w td:first-child{color:#1565c0} tr.cgr.n td:first-child{color:#2e7d32} tr.cgr.g td{background:#f3e5f5;color:#6a1b9a}
+:root[data-theme="dark"] tr.cgr.w td:first-child{color:#90caf9} :root[data-theme="dark"] tr.cgr.n td:first-child{color:#a5d6a7} :root[data-theme="dark"] tr.cgr.g td{background:#38234a;color:#e1bee7}
 .foot{display:flex;justify-content:space-between;gap:16px;margin-top:10px;font-size:13px;color:var(--mute)}
 .lg{display:flex;gap:14px;align-items:center}
 .lg i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:4px;vertical-align:-1px}
@@ -305,6 +309,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <label><input type="checkbox" id="oCur" onchange="render()">Current column</label>
   <label><input type="checkbox" id="oMcc" onchange="render()">MCC Colombo</label>
   <label title="Leave out all Cargills customers (every report)"><input type="checkbox" id="oNoCg" onchange="load()">Without Cargills</label>
+  <label id="cgCtl" style="display:none" title="Three rows under the Total: Total with Cargills, Total without Cargills, Difference (Cargills only)"><input type="checkbox" id="oCgR" onchange="render()">Cargills rows</label>
   <label id="parCtl" style="display:none" title="All outlets of one chain (Cargills, Keells, Arpico, Barista ...) as one line; click the line for its outlets"><input type="checkbox" id="oPar" onchange="DRX.clear(); DRN = 30; render()">Outlet Parent</label>
   <label><input type="checkbox" id="oSub" onchange="render()">CCS / DIS subtotals</label>
   <label><input type="checkbox" id="oTiles" checked onchange="render()">Tiles</label>
@@ -456,7 +461,7 @@ async function checkNew(force) {   // true = the figures were loaded again
   } catch (e) { return false; }   // no signal: the next look tries again
   finally { DBUSY = false; }
 }
-async function refreshNow() { if (!await checkNew(true)) load(); }
+async function refreshNow() { CGE = ''; if (!await checkNew(true)) load(); }
 function showNewest() {
   if (NEWWAIT) { DRE = null; refreshNow(); return; }
   $('trMon').value = ''; DDM = null; if (TVW && TVW.length) { $('tvWeek').value = TVW[0].w; store('c40d_tvWeek', ''); }
@@ -524,7 +529,7 @@ async function load() {
     ]);
     if (tk !== LT) return;   // another date or report was opened meanwhile
     [rows, ups, fulls, cg, prev, jl, sm, bx] = R;
-    JNL = jl; JND = tot ? d : ''; if (tot) rows = withJournal(rows, sm, bx, nc, d);
+    JNL = jl; SMR = sm; JND = tot ? d : ''; if (tot) rows = withJournal(rows, sm, bx, nc, d);
     ups.forEach(x => { if (x.src === 'b2011') x.as_of = ''; });   // B2011 carries a period, not "DATE AS OF"
   } catch (e) { $('msg').textContent = 'Could not load: ' + e.message; return; }
   if (DR) return loadDrill();
@@ -581,6 +586,7 @@ const sum = (list, k) => Math.round(list.reduce((a, r) => a + Number(r[k] || 0),
 
 function render() {
   parCtl.style.display = DR && (curReport === 'total' || curReport === 'lw') ? '' : 'none';
+  cgCtl.style.display = curReport === 'total' && !DR ? '' : 'none';
   document.body.classList.toggle('trend', curReport === 'trend');
   document.body.classList.toggle('rtn', curReport === 'rtn');
   document.body.classList.toggle('tva', curReport === 'tva');
@@ -661,6 +667,16 @@ function render() {
     if (subs) body += totRow(c === 'CCS' ? 'CCS total' : 'DIS total', l, 'sub', prev.filter(p => okC(p) && p.company === c));
   });
   body += totRow('Total', list, 'total', prev.filter(okC));
+  // v16.3: Cargills rows (tick): the shown total with Cargills, without Cargills, and the difference between the two
+  const cgOn = !LW && $('oCgR').checked; let cgNote = '';
+  if (cgOn) {
+    const d = $('dsel').value, C = cgPart(d, okC), kk = [...cols.map(b => b[0]), ...(JC ? ['inv', 'jn'] : []), 'total'], ncT = $('oNoCg').checked;
+    if (C) [['w', 'Total with Cargills', k => sum(list, k) + (ncT ? C[k] : 0)], ['n', 'Total without Cargills', k => sum(list, k) - (ncT ? 0 : C[k])], ['g', 'Difference (Cargills only)', k => C[k]]].forEach(([c, label, v]) => {
+      body += `<tr class="cgr ${c}"><td>${label}</td>${kk.map(k => { const x = Math.round(v(k) * 100) / 100 || 0; return `<td class="n${csc('#' + label, k)}"${cd('#' + label, k, x)}>${money(x)}</td>`; }).join('')}</tr>`; });
+    if (C && ncT && SMR.length && SMR.every(r => r.src === 'summary')) { const b = sum(SMR.filter(okC), 'total'), x = sum(list, 'total') + C.total - b;   // the classes come from B2011 now, which can differ a little from B2001
+      if (Math.abs(x) >= 1) cgNote = `With the tick Without Cargills on, the totals come from B2011: Total with Cargills is Rs ${Math.round(Math.abs(x)).toLocaleString('en-US')} ${x > 0 ? 'more' : 'less'} than C40 B2001 (Rs ${Math.round(b).toLocaleString('en-US')})`; }
+    if (!C) { cgNote = CGE === d ? '<b style="color:#c62828">The Cargills rows could not be read: press Refresh</b>' : '<b>Reading the Cargills figures…</b>'; cgLoad(d); }
+  }
 
   const o = k => sum(list, k);
   // tiles: the selected (clicked) operations only; all rows when nothing is selected
@@ -686,7 +702,7 @@ function render() {
     ${tile('Over 90 days', o90, '#d84315', pct(o90), PT.o90)}
     ${tile('Over 120 days', o120, '#c62828', pct(o120), PT.o120)}</div>`;
 
-  const notes = [];
+  const notes = cgNote ? [cgNote] : [];
   if (!showCur && o('cur')) notes.push(`Total includes Current Rs ${Math.round(o('cur')).toLocaleString('en-US')} (column hidden, as in C40 sheet)`);
   const mccRow = rows.find(r => /^MCC\b/i.test(r.class));
   if (mccRow && !mcc) notes.push(`MCC Colombo Rs ${Math.round(Number(mccRow.total)).toLocaleString('en-US')} not in this table`);
@@ -740,6 +756,22 @@ function render() {
 const TC = new Map();
 let TROPS = [], TRWANT = null;   // operation list (value, label, indent) and a pick made in the Reports bar
 const trView = () => $('oNoCg').checked ? 'c40_class_no_cargills' : 'c40_class_b2011';
+// v16.3 (Oshan 2026-12-28): tick "Cargills rows" in All Operation Total = three rows under the Total. The Cargills figure of each band = class
+// totals of that day's B2011 with Cargills less the same without (c40_day_totals), plus the Cargills journals when that day's total has journals.
+let CGE = '', CGW = '', SMR = [];   // the date whose read failed / is being read
+const cgKeys = d => ['c40_class_b2011|' + d, 'c40_class_no_cargills|' + d];
+async function cgLoad(d) {
+  if (CGW === d || CGE === d) return; CGW = d;
+  try { await getDays(cgKeys(d)); } catch (e) { CGE = d; }
+  finally { CGW = ''; }
+  if (curReport === 'total' && !DR && $('dsel').value === d) render();
+}
+function cgPart(d, okC) {   // column -> Cargills outstanding of the day, or null while it is not read yet
+  const [w, n] = cgKeys(d).map(k => TC.get(k)); if (!w || !n) return null;
+  const o = {}; DTK.forEach(k => { o[k] = sum(w.filter(okC), k) - sum(n.filter(okC), k); });
+  o.inv = o.total; o.jn = JND === d ? sum(JNL.filter(r => JIN[r.company] && okC(r) && CGRX.test(r.customer || '')), 'remaining') : 0; o.total += o.jn;
+  return o;
+}
 // v16.2: day totals come from table c40_day_totals (filled when an upload is finished, both with and without Cargills), one request per month.
 // A day that is not complete there (or a user without all operations: MMT / Horeca split) is read from the view as before, 6 at a time.
 const DTK = ['total', 'cur', 'd1_30', 'd31_60', 'd61_90', 'd91_120', 'over120'];
@@ -2440,13 +2472,17 @@ function xlsxBuild(cv) {   // cv = Current View
           if (p) { const n = g(i - 1), d = n == null ? undefined : [i - 2, i - 4, first].find(j => g(j) != null && j < i - 1 && Math.abs(g(j)) >= 0.5 && Math.abs(n / g(j) - v) <= 0.5 * Math.pow(10, -dp - 2) + 1e-9); if (d !== undefined) F(i, `IF(${a(d)}=0,0,${a(i - 1)}/${a(d)})`, n / g(d)); }
           else if (curReport === 'lw' && i % 4 === 3 && g(i - 2) != null && g(i - 1) != null && Math.abs(g(i - 2) - g(i - 1) - v) < 0.011) F(i, `${a(i - 2)}-${a(i - 1)}`);
           else if (curReport === 'dg' && (A.get(i - 1) || [])[1] && g(i - 2) != null && i - 2 > first && Math.abs(Math.max(0, g(first) - g(i - 2)) - v) < 0.011) F(i, `MAX(0,${a(first)}-${a(i - 2)})`); }); }
-      if (lv) lvl[rr] = lv; else { const k = rw.classList; T.push({r: rr, k: k.contains('total') ? 't' : k.contains('sub') ? 's' : k.contains('subl') ? 'x' : k.contains('rpo') ? 'g' : 'i', c: nums}); }
+      if (lv) lvl[rr] = lv; else { const k = rw.classList; T.push({r: rr, cg: k.contains('cgr') ? (k.contains('w') ? 'w' : k.contains('n') ? 'n' : 'g') : '', k: k.contains('cgr') ? 'x' : k.contains('total') ? 't' : k.contains('sub') ? 's' : k.contains('subl') ? 'x' : k.contains('rpo') ? 'g' : 'i', c: nums}); }
       rr++; };
     const walk = (tb, c0, lv) => [...tb.rows].filter(rw => rw.offsetParent !== null && !rw.classList.contains('ice')).forEach(rw => {
       const ins = [...rw.cells].flatMap(c => [...c.querySelectorAll('table')]).filter(n => n.parentElement.closest('table') === tb); const kd = !lv && rw.classList.contains('kid') ? 1 : 0; if (ins.length) ins.forEach(n => walk(n, 1, lv + 1 + kd)); else emit(rw, c0, lv + kd); });
     walk(t, 0, 0); r = rr;
     if (!TR) TR = T.find(x => x.k === 't') || null;
-    cvFormulas(T.filter(x => x.c.length), (row, c, f) => { rows[row][c].f = f; }, curReport === 'total'); };
+    cvFormulas(T.filter(x => x.c.length), (row, c, f) => { rows[row][c].f = f; }, curReport === 'total');
+    const G = Object.fromEntries(T.filter(x => x.cg).map(x => [x.cg, x]));   // Cargills rows: one follows the Total row, Difference = with - without
+    if (G.w && G.n && G.g && TR) { const same = $('oNoCg').checked ? G.n : G.w;
+      same.c.forEach(([c, v]) => { const y = TR.c.find(z => z[0] === c); if (y && Math.abs(y[1] - v) < 0.011) rows[same.r][c].f = cvCol(c) + (TR.r + 1); });
+      G.g.c.forEach(([c]) => { rows[G.g.r][c].f = cvCol(c) + (G.w.r + 1) + '-' + cvCol(c) + (G.n.r + 1); }); } };
   tables.forEach(t => {
     r++;
     const pe = t.caption || (t.previousElementSibling && /^H\d$|^DIV$/.test(t.previousElementSibling.tagName) && !t.previousElementSibling.classList.contains('tiles') && t.previousElementSibling.innerText.length < (cv ? 300 : 160) ? t.previousElementSibling : null);
@@ -2829,7 +2865,7 @@ document.addEventListener('mousemove', e => {
 document.addEventListener('mouseleave', () => document.body.classList.remove('bar-show'));
 function toggleTheme() { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = t; store('c40d_theme', t); }
 document.documentElement.dataset.theme = store('c40d_theme') || 'light';
-['oCur', 'oMcc', 'oNoCg', 'oSub', 'oTiles', 'oHeat'].forEach(id => { const v = store('c40d_' + id); if (v != null) $(id).checked = v === '1'; $(id).addEventListener('change', () => store('c40d_' + id, $(id).checked ? '1' : '0')); });
+['oCur', 'oMcc', 'oNoCg', 'oCgR', 'oSub', 'oTiles', 'oHeat'].forEach(id => { const v = store('c40d_' + id); if (v != null) $(id).checked = v === '1'; $(id).addEventListener('change', () => store('c40d_' + id, $(id).checked ? '1' : '0')); });
 { const v = store('c40d_units'); if (v) $('units').value = v; $('units').addEventListener('change', () => store('c40d_units', $('units').value)); }
 
 if (sess) start(); else showLogin();
