@@ -75,10 +75,9 @@ table.ddt tr.new td{font-weight:700;border-bottom:2px solid var(--ink)} table.dd
 /* v17.1 Truck Shortages (ts) and its Day Summary (tsd) */
 body.ts label:has(#oCur),body.ts label:has(#oMcc),body.ts label:has(#oNoCg),body.ts label:has(#oSub),body.ts #cmXl{display:none} body.tsd label:has(#oHeat){display:none}
 table.tst td.g1,table.tst th.g1{border-left:2px solid var(--ink)} table.tst td.b{font-weight:700} table.tst td.pc{font-size:.92em} table.tst td.chg{font-weight:700} table.tst td.lwp{color:var(--mute)} table.tst th{line-height:1.15}
-table.tst tr[data-tso],table.tst tr[data-tsp]{cursor:pointer} table.tst tr[data-tso]:hover td,table.tst tr[data-tsp]:hover td{filter:brightness(.96)} table.tst td .dra{font-size:12px;color:var(--mute)} table.tst td.c{--co:#1565c0}
-.tsg svg.tc rect.tsHit:hover{fill:var(--mute);fill-opacity:.12}
+table.tst tr[data-tso],table.tst tr[data-tsp]{cursor:pointer} table.tst tr[data-tso]:hover td,table.tst tr[data-tsp]:hover td{filter:brightness(.96)} table.tst td .dra{font-size:12px;color:var(--mute)} body.tsd table.tst td.c{--co:#1565c0} .tsh{margin:20px 0 6px;font-size:20px} .tsh+table.ddt{margin-top:0} .tsh+.ddw{margin-top:4px}
 .ts3{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:18px;margin-top:16px;align-items:start} .ts3 h3{margin:0 0 6px;font-size:18px} table.tsl th{font-size:14px;padding:4px 8px} table.tsl td{font-size:15px;padding:4px 8px} table.tsl td.l{white-space:normal} table.tsl td.l:nth-child(2):not([colspan]){white-space:nowrap;font-size:13px} table.tsl tr.total td{font-size:15px}
-@media print{body.ts .tpanel{break-inside:avoid;padding:4px 10px 2px} body.ts table.tst tr{break-inside:avoid} body.ts:not(.tsd) table.tst td{padding-top:3px;padding-bottom:3px} body.ts .tiles{margin:10px 0} body.tsd .ts3{gap:10px;margin-top:8px;grid-template-columns:repeat(3,1fr)} body.tsd .tiles{margin:8px 0;gap:8px} body.tsd .foot{font-size:9.5px;margin-top:6px}}
+@media print{body.ts .ddw{break-before:auto} .tsh{font-size:13px;margin:8px 0 4px} .tsh.p{break-before:page;margin-top:0} body.ts .dd4{gap:8px;margin-top:8px} body.ts table.ddt td{padding-top:1px;padding-bottom:1px} body.ts table.ddt th{padding-top:2px;padding-bottom:2px} body.ts table.ddt~.tpanel{margin-top:10px} body.ts:not(.tsd) .foot{font-size:10px;margin-top:5px} body.ts .tpanel{break-inside:avoid;padding:4px 10px 2px} body.ts table.tst tr{break-inside:avoid} body.ts:not(.tsd) table.tst td{padding-top:3px;padding-bottom:3px} body.ts .tiles{margin:10px 0} body.tsd .ts3{gap:10px;margin-top:8px;grid-template-columns:repeat(3,1fr)} body.tsd .tiles{margin:8px 0;gap:8px} body.tsd .foot{font-size:9.5px;margin-top:6px}}
 /* RTN Cheque report: operation rows open a breakdown of their cheques */
 body.rtn #units,body.rtn label:has(#oCur){display:none} body:not(.rtn) #rtCtl{display:none} #rtCtl{display:inline-flex;gap:6px}
 tbody tr[data-rk],tbody tr[data-rm]{cursor:pointer} tbody tr[data-rk]:hover td,tbody tr[data-rm]:hover td{filter:brightness(.96)}
@@ -1035,7 +1034,7 @@ function renderDd() {
   showSum(); fit();
 }
 document.addEventListener('mousemove', e => {   // hover: the same day is marked on every chart, with its five figures
-  if (!DDD || curReport !== 'dd') return;
+  if (!DDD || (curReport !== 'dd' && curReport !== 'ts')) return;
   const hit = e.target.closest && e.target.closest('rect.ddHit'), xs = document.querySelectorAll('#board .ddX');
   if (!hit) { xs.forEach(x => x.setAttribute('visibility', 'hidden')); tip(e, null); return; }
   const W = +hit.dataset.w, r = hit.ownerSVGElement.getBoundingClientRect(), vx = (e.clientX - r.left) / r.width * W, X = DDD.X[W];
@@ -1053,7 +1052,7 @@ const TSOPS = [['CCS', 'MODERN TRADE COLOMBO', 'MMT', 'MT Colombo - MMT'], ['CCS
   ['CCS', 'CBL COLOMBO', '', 'CBL Colombo'], ['CCS', 'CBL KANDY', '', 'CBL Kandy'], ['CCS', 'CBL GALLE', '', 'CBL Galle'], ['DIS', 'GT-Gothotuwa', '', 'Gothatuwa Depot'], ['DIS', 'GT-Kandy', '', 'GT Kandy'], ['DIS', 'GT - MADAWELA', '', 'GT Medawala'], ['DIS', 'PLT - COLOMBO', '', 'PLT']];
 const TSB = [['d0_30', '0-30'], ['d31_60', '31-60'], ['d61_90', '61-90'], ['d91_120', '91-120'], ['over120', 'Over 120']];
 const TSC = new Map(), TSX = new Set();   // lines per date; opened persons
-let TSM = null, TSO = null, TSQ = '', TSH = null;   // TSM = {k, rows} movement per upload day; TSO = opened operation (class|channel); TSH = chart data for the hover
+let TSM = null, TSO = null, TSQ = '';   // TSM = {k, rows} movement per upload day; TSO = opened operation (class|channel)
 const tsKey = r => String(r.class || 'No class').toUpperCase() + '|' + (r.channel || '');
 const tsOpName = k => (TSOPS.find(o => o[1].toUpperCase() + '|' + o[2] === k) || [])[3] || k.split('|').filter(Boolean).join(' - ');
 const tsBand = d => { d = Number(d || 0); return d <= 30 ? 'd0_30' : d <= 60 ? 'd31_60' : d <= 90 ? 'd61_90' : d <= 120 ? 'd91_120' : 'over120'; };
@@ -1066,7 +1065,7 @@ function tsName(c) {   // the ERP account name without its "Shortages From Reps 
 }
 async function loadTs() {
   const tk = LT, d = $('dsel').value; if (!d) return;
-  const lo = day0(d); lo.setDate(lo.getDate() - 62); const mk = d + '|' + (DSIG.get(d) || '');
+  const lo = day0(d); lo.setDate(1); lo.setMonth(lo.getMonth() - 5); const mk = d + '|' + (DSIG.get(d) || '');
   $('msg').textContent = 'Loading the truck shortages…';
   try {
     if (!TSM || TSM.k !== mk) { const R = await apiAll('/rest/v1/rpc/c40_short_moves?p_from=' + iso(lo) + '&p_to=' + d); TSM = {k: mk, rows: R.map(r => ({...r, op: tsKey(r)}))}; }
@@ -1082,7 +1081,7 @@ function tsClass(k) {   // operation key -> [company, class as C40 writes it]
   for (const L of TSC.values()) { const r = L.find(x => x.op === k); if (r) return [r.company, r.class]; }
   const o = TSOPS.find(x => x[1].toUpperCase() + '|' + x[2] === k); return o ? [o[0], o[1]] : ['', ''];
 }
-function tsOpen(k) { TSO = k; TSX.clear(); TSQ = ''; DRE = null; load(); }
+function tsOpen(k) { TSO = k; TSX.clear(); TSQ = ''; TSB1 = new Set(); TSS = 'total'; DRE = null; load(); }
 function tsClose() { TSO = null; TSX.clear(); TSQ = ''; DRE = null; render(); }
 function tsSearch(v) { TSQ = v; render(); const i = $('tsq'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }
 function tsAll(on) { TSX.clear(); if (on) document.querySelectorAll('#board tr[data-tsp]').forEach(t => TSX.add(t.dataset.tsp)); render(); }
@@ -1093,36 +1092,8 @@ function tsData(d) {   // everything both reports need for one date
   const L = TSC.get(d) || [], P = (prev && TSC.get(prev)) || [], W = (lw && TSC.get(lw)) || [];
   const S = (R, k) => tsR2(R.reduce((a, r) => a + Number(r[k] || 0), 0)), tk = R => R.filter(r => r.kind === 'truck');
   const days = [...new Set(M.map(r => r.report_date))].sort();
-  const series = f => days.map(x => { const R = tk(M).filter(r => r.report_date === x && (!f || r.op === f)), o = {d: x, total: S(R, 'remaining'), added: S(R, 'added'), cleared: S(R, 'cleared'), cash: S(R, 'cash'), an: S(R, 'added_n'), cn: S(R, 'cleared_n'), first: !R.some(r => r.prev)}; o.o30 = tsR2(o.total - S(R, 'd0_30')); return o; });
+  const series = f => days.map(x => { const R = tk(M).filter(r => r.report_date === x && (!f || r.op === f)), o = {d: x, total: S(R, 'remaining'), added: S(R, 'added'), cleared: S(R, 'cleared'), cash: S(R, 'cash'), an: S(R, 'added_n'), cn: S(R, 'cleared_n'), first: !R.some(r => r.prev)}; TSB.forEach(b => { o[b[0]] = S(R, b[0]); }); return {...o, ...tsCum(o)}; });
   return {M, now, prev, lw, L, P, W, S, tk, series, wk: R => R.filter(r => (!lw || r.report_date > lw))};
-}
-function tsBars(pts, W, MH) {   // new shortages up, cleared down, per upload day
-  const L = 78, R = 20, MT = 34, MB = 26, pw = W - L - R, ph = MH - MT - MB, Q = pts.filter(p => !p.first), up = Math.max(1, ...Q.map(p => p.added)), dn = Math.max(1, ...Q.map(p => p.cleared)), st = gridStep(up + dn);
-  const hi = Math.ceil(up / st) * st, lo = -Math.ceil(dn / st) * st, Y = v => MT + (hi - v) / (hi - lo) * ph, sl = pw / Math.max(1, Q.length), bw = Math.min(26, sl * 0.66), n = Math.round((hi - lo) / st), ks = Math.max(1, Math.ceil(20 / (ph / n)));
-  let g = '<rect x="' + L + '" y="6" width="13" height="13" rx="3" fill="#d84315"/><text class="lbl" x="' + (L + 20) + '" y="17">New shortages</text><rect x="' + (L + 150) + '" y="6" width="13" height="13" rx="3" fill="#2e7d32"/><text class="lbl" x="' + (L + 170) + '" y="17">Cleared</text>';
-  for (let i = 0; i <= n; i++) { const v = lo + st * i; g += '<line class="' + (Math.abs(v) < 1 ? 'ax' : 'gl') + '" x1="' + L + '" x2="' + (L + pw) + '" y1="' + Y(v) + '" y2="' + Y(v) + '"/>' + (i % ks === 0 || i === n || Math.abs(v) < 1 ? '<text x="' + (L - 8) + '" y="' + (Y(v) + 4) + '" text-anchor="end">' + axTxt(Math.abs(v), st) + '</text>' : ''); }
-  const ev = Math.max(1, Math.ceil(46 / sl));
-  Q.forEach((p, i) => { const x = L + sl * i + (sl - bw) / 2; if (p.added > 0) g += '<rect x="' + x.toFixed(1) + '" y="' + Y(p.added).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (Y(0) - Y(p.added)).toFixed(1) + '" rx="2" fill="#d84315"/>'; if (p.cleared > 0) g += '<rect x="' + x.toFixed(1) + '" y="' + Y(0).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + (Y(-p.cleared) - Y(0)).toFixed(1) + '" rx="2" fill="#2e7d32"/>';
-    if ((Q.length - 1 - i) % ev === 0) g += '<text x="' + (x + bw / 2).toFixed(1) + '" y="' + (MT + ph + 18) + '" text-anchor="middle">' + fmtD(p.d).slice(0, 5) + '</text>';
-    g += '<rect class="tsHit" data-d="' + p.d + '" x="' + (L + sl * i).toFixed(1) + '" y="' + MT + '" width="' + sl.toFixed(1) + '" height="' + ph + '" fill="transparent"/>'; });
-  return '<svg class="tc" viewBox="0 0 ' + W + ' ' + MH + '" role="img" aria-label="New and cleared shortages by day">' + g + '</svg>';
-}
-function tsHBars(rows, W) {   // remaining per operation, last week behind it
-  const RH = 30, L = 170, R = 190, MT = 30, mx = Math.max(1, ...rows.map(r => Math.max(r.v, r.w))), pw = W - L - R;
-  let g = '<rect x="' + L + '" y="6" width="13" height="13" rx="3" fill="#1565c0"/><text class="lbl" x="' + (L + 20) + '" y="17">This date</text><rect x="' + (L + 120) + '" y="6" width="13" height="13" rx="3" fill="#b0bec5"/><text class="lbl" x="' + (L + 140) + '" y="17">Last week</text>';
-  rows.forEach((r, i) => { const y = MT + i * RH; g += '<text class="lbl" x="' + (L - 10) + '" y="' + (y + 18) + '" text-anchor="end" style="font-weight:600">' + esc(r.n) + '</text><rect x="' + L + '" y="' + (y + 3) + '" width="' + Math.max(1, r.v / mx * pw).toFixed(1) + '" height="13" rx="2" fill="#1565c0"/><rect x="' + L + '" y="' + (y + 17) + '" width="' + Math.max(1, r.w / mx * pw).toFixed(1) + '" height="7" rx="2" fill="#b0bec5"/><text x="' + (L + Math.max(r.v, r.w) / mx * pw + 8).toFixed(1) + '" y="' + (y + 17) + '">' + '<tspan class="lbl">' + Math.round(r.v).toLocaleString('en-US') + '</tspan>' + chgSvg(r.v, r.w).replace(/ \([^)]*\)/, '') + '</text>'; });
-  return '<svg class="tc" viewBox="0 0 ' + W + ' ' + (MT + rows.length * RH + 6) + '" role="img" aria-label="Remaining by operation">' + g + '</svg>';
-}
-const TSL = [['total', 'Remaining', '#1565c0'], ['o30', 'Over 30 days', '#ef6c00']];
-function tsCharts(pts, name, extra, xCHX) {
-  const a = ddChart(TSL[0], pts, 760, 300, false, TSL), leg = '<div class="tlg">' + TSL.map(s => '<span><i style="background:' + s[2] + '"></i>' + s[1] + '</span>').join('') + '</div>';
-  const cats = pts.map(p => fmtD(p.d).slice(0, 5));
-  CHX = [{k: 'line', t: name + ' · remaining day by day (Rs)', cats, side: 0, ser: TSL.map(s => ({n: s[1], c: s[2], v: pts.map(p => p[s[0]])}))},
-    {k: 'col', t: name + ' · new and cleared per upload day (Rs)', cats, side: 1, ser: [{n: 'New shortages', c: '#d84315', v: pts.map(p => p.added)}, {n: 'Cleared', c: '#2e7d32', v: pts.map(p => p.cleared)}]}, ...(xCHX || [])];
-  CSVX = [{title: 'Daily figures · ' + name, head: ['Date', 'Remaining', 'Over 30', 'New', 'Cleared'], rows: pts.map(p => [p.d, p.total, p.o30, p.added, p.cleared])}];
-  TSH = {pts, X: a.X};
-  return '<div class="dd4 tsg"><div class="tpanel"><h3>Remaining, day by day</h3><div class="sub">Each point is one ERP upload; one background colour per week (Tue to Mon)</div>' + leg + a.h + '</div>'
-    + '<div class="tpanel"><h3>New and cleared per day</h3><div class="sub">Since the upload before it: up = new shortages, down = cleared</div>' + tsBars(pts, 760, 322) + '</div>' + (extra || '') + '</div>';
 }
 function tsTiles(T) { return $('oTiles').checked ? '<div class="tiles">' + T.map(t => '<div class="tile" style="--c:' + t[1] + '"><div class="k">' + t[0] + '</div><div class="v">Rs ' + money(t[2]) + ($('units').value === 'mn' ? ' Mn' : '') + '</div><div class="p">' + t[3] + '</div>' + (t[4] || '') + '</div>').join('') + '</div>' : ''; }
 function tsDone() {
@@ -1143,28 +1114,6 @@ function tsOps(D, d) {   // one line per operation, in a fixed order; operations
   return keys.map(k => { const R = on.filter(r => r.op === k), pi = tsCount(L, k), o = {k, n: tsOpName(k), persons: pi[0], items: pi[1], total: S(R, 'remaining'), before: S(R, 'before'), added: S(R, 'added'), an: S(R, 'added_n'), cleared: S(R, 'cleared'), cn: S(R, 'cleared_n'), cash: S(R, 'cash'), lw: S(lwR.filter(r => r.op === k), 'remaining'), cr: credit(k)};
     TSB.forEach(b => { o[b[0]] = S(R, b[0]); }); o.known = TSOPS.some(x => x[1].toUpperCase() + '|' + x[2] === k); return o; }).filter(o => o.known || Math.abs(o.total) + Math.abs(o.lw) + Math.abs(o.cr) > 0.004);
 }
-function renderTs() {
-  const d = $('dsel').value; if (!TSM || !TSC.has(d) || !TSM.rows.some(r => r.report_date === d)) { $('board').innerHTML = tsHead('TRUCK SHORTAGES', '', TSM && TSC.has(d) ? 'No shortage account is open on ' + fmtD(d) : 'Loading…'); fit(); return; }
-  const D = tsData(d); if (TSO) return renderTsOp(D, d);
-  const O = tsOps(D, d), {S, lw, prev, now, wk, tk, M} = D, T = k => tsR2(O.reduce((a, o) => a + o[k], 0)), tot = T('total'), was = T('lw'), W = wk(tk(M)), o30 = tsR2(tot - T('d0_30')), heat = $('oHeat').checked, h = {d31_60: 'h1', d61_90: 'h2', d91_120: 'h3', over120: 'h3'};
-  const cool = now.filter(r => r.kind === 'cool'), coolLw = M.filter(r => r.kind === 'cool' && r.report_date === lw), ls = lw ? fmtD(lw).slice(0, 5) : '';
-  const tiles = tsTiles([['Remaining', '#1565c0', tot, T('persons') + ' persons · ' + T('items') + ' items · as at ' + fmtD(d)], ['Change from last week', '#6a1b9a', lw ? tot - was : 0, lw ? 'was Rs ' + money(was) + ' on ' + ls : 'no upload of last week', lw ? '<div class="lwt' + tsCl(tot - was) + '">' + tsPc(tot - was, was) + '</div>' : ''],
-    ['New since last week', '#d84315', lw ? S(W, 'added') : 0, S(W, 'added_n') + tsIt(S(W, 'added_n')) + ' · ' + ls + ' to ' + fmtD(d).slice(0, 5)], ['Cleared since last week', '#2e7d32', lw ? S(W, 'cleared') : 0, S(W, 'cleared_n') + tsIt(S(W, 'cleared_n')) + ' cleared or part paid'], ['Over 30 days', '#ef6c00', o30, (tot ? (o30 / tot * 100).toFixed(1) : 0) + '% of the remaining balance · Over 60: Rs ' + money(o30 - T('d31_60'))]]);
-  const row = o => '<tr class="' + (o.k ? '' : 'total') + '"' + (o.k ? ' data-tso="' + esc(o.k) + '"' : '') + '><td class="c">' + esc(o.n) + (o.k && (o.total || o.lw) ? ' <span class="dra">▸</span>' : '') + '</td>' + tsCell(o.n + 'p', o.persons, '', o.persons || '-')
-    + TSB.map(b => tsCell(o.n + b[0], o[b[0]], o.k && heat && o[b[0]] >= 0.5 ? h[b[0]] : '')).join('') + tsCell(o.n + 't', o.total, 'g1 b') + (lw ? tsCell(o.n + 'w', o.lw, 'g1 lwp') + tsCell(o.n + 'c', o.total - o.lw, 'chg' + tsCl(o.total - o.lw), Math.abs(o.total - o.lw) < 0.5 ? '-' : tsSg(o.total - o.lw)) + '<td class="n pc' + tsCl(o.total - o.lw) + '">' + (Math.abs(o.total - o.lw) < 0.5 ? '' : tsPc(o.total - o.lw, o.lw)) + '</td>' : '')
-    + (prev ? tsCell(o.n + 'a', o.added, 'g1') + tsCell(o.n + 'x', o.cleared, '') : '') + tsCell(o.n + 'r', o.cr, 'g1 z') + '</tr>';
-  const all = {n: 'Total'}; ['persons', 'total', 'lw', 'added', 'cleared', 'cr', ...TSB.map(b => b[0])].forEach(k => { all[k] = T(k); });
-  const cl = S(cool, 'remaining'), clW = S(coolLw, 'remaining');
-  const coolRow = cool.length || coolLw.length ? row({n: 'Cool room shortages (not in the total)', persons: 0, total: cl, lw: clW, added: S(cool, 'added'), cleared: S(cool, 'cleared'), cr: 0, ...Object.fromEntries(TSB.map(b => [b[0], S(cool, b[0])]))}).replace('class="total"', 'class="cgr w"') : '';
-  const tab = '<table class="lw tst"><thead><tr><th rowspan="2">Operation</th><th rowspan="2">Persons</th><th colspan="5">Remaining by age (days from the invoice date)</th><th rowspan="2" class="g1">Total remaining</th>' + (lw ? '<th colspan="3" class="g1">Last week (' + ls + ')</th>' : '') + (prev ? '<th colspan="2" class="g1">Since ' + fmtD(prev).slice(0, 5) + '</th>' : '') + '<th rowspan="2" class="g1">Credits not<br>set off</th></tr><tr>'
-    + TSB.map(b => '<th class="s">' + b[1] + '</th>').join('') + (lw ? '<th class="s g1">Remaining</th><th class="s">Change</th><th class="s">%</th>' : '') + (prev ? '<th class="s g1">New</th><th class="s">Cleared</th>' : '') + '</tr></thead><tbody>' + O.map(row).join('') + row(all) + coolRow + '</tbody></table>';
-  const HB = O.filter(o => o.total > 0.5 || o.lw > 0.5).map(o => ({n: o.n, v: o.total, w: o.lw})).sort((a, b) => b.v - a.v);
-  const pts = D.series();
-  const ch = tsCharts(pts, 'All operations', '<div class="tpanel" style="grid-column:1/-1"><h3>Remaining by operation</h3>' + tsHBars(HB, 1560) + '</div>', [{k: 'col', t: 'Remaining by operation (Rs)', cats: HB.map(x => x.n), side: 2, ser: [{n: 'This date', c: '#1565c0', v: HB.map(x => x.v)}, {n: 'Last week', c: '#b0bec5', v: HB.map(x => x.w)}]}]);
-  $('board').innerHTML = tsHead('TRUCK SHORTAGES · ALL OPERATIONS', 'Shortages still to be recovered as at ' + fmtD(d), 'ERP open balances of the shortage accounts' + ($('units').value === 'mn' ? ' · figures in Rs Mn' : '')) + tiles + tab + ch
-    + '<div class="foot"><div></div><div>' + ['Click an operation to see its persons and every shortage', ...TSN, 'Red = up, green = down', 'Source: C40 B2011 of the day'].join(' · ') + ' · IMS</div></div>';
-  tsDone();
-}
 function tsPersons(D, k) {   // persons of one operation: today, day before, last week
   const m = new Map(), g = r => { const x = r.company + '|' + r.customer; if (!m.has(x)) m.set(x, {id: x, cu: r.customer, co: r.company, l: [], total: 0, lw: 0, cr: 0, added: 0, cleared: 0, old: 0, ...Object.fromEntries(TSB.map(b => [b[0], 0]))}); return m.get(x); }, ik = r => r.company + '|' + r.customer + '|' + r.txn_type + '|' + r.ref_no, ok = r => r.kind === 'truck' && r.op === k;
   const B = new Map(D.P.filter(r => r.is_open).map(r => [ik(r), r])), N = new Set(D.L.filter(r => r.is_open).map(ik));
@@ -1173,24 +1122,69 @@ function tsPersons(D, k) {   // persons of one operation: today, day before, las
   D.W.filter(r => ok(r) && r.is_open).forEach(r => { g(r).lw += r.remaining; });
   return [...m.values()].map(o => { ['total', 'lw', 'cr', 'added', 'cleared', ...TSB.map(b => b[0])].forEach(x => { o[x] = tsR2(o[x]); }); return o; }).sort((a, b) => b.total - a.total || b.lw - a.lw || a.cu.localeCompare(b.cu));
 }
+// v17.2 (Oshan 2026-12-29): the same layout as the Outstanding reports: tiles Over 30 / 60 / 90 / 120, age band columns, then month by month and day by day; inside an operation the persons, then the single shortages
+let TSB1 = new Set(), TSS = 'total', TSMO = null;   // age bands chosen inside an operation (empty = all); sort column; month of the day by day table (null = the newest, '' = all)
+const TSG = [['o30', 'Over 30', ['d31_60', 'd61_90', 'd91_120', 'over120']], ['o60', 'Over 60', ['d61_90', 'd91_120', 'over120']], ['o90', 'Over 90', ['d91_120', 'over120']]];
+const tsgIs = a => TSB1.size === a.length && a.every(k => TSB1.has(k)), TSH1 = {d61_90: 'h1', d91_120: 'h2', over120: 'h3'};
+function tsBandSet(k) { const g = TSG.find(x => x[0] === k); if (!k || (g && tsgIs(g[2]))) TSB1 = new Set(); else if (g) TSB1 = new Set(g[2]); else if (TSB1.has(k)) TSB1.delete(k); else TSB1.add(k); render(); }
+function tsSort(k) { TSS = k; render(); }
+function tsMonth(m) { TSMO = m; render(); }
+const tsCum = o => ({total: o.total, o30: tsR2(o.d31_60 + o.d61_90 + o.d91_120 + o.over120), o60: tsR2(o.d61_90 + o.d91_120 + o.over120), o90: tsR2(o.d91_120 + o.over120), over120: o.over120});
+function tsAgeTiles(d, lw, pts, sub, now) {   // Grand Total, Over 30, 60, 90, 120 of the date, each with its change against last week
+  const w = lw && pts.find(p => p.d === lw), ls = lw ? fmtD(lw).slice(0, 5) : '';
+  return tsTiles(DDS.map(([k, n, c]) => [n + (k === 'total' ? '' : ' days'), k === 'total' ? 'var(--head)' : c, now[k], k === 'total' ? sub : (now.total ? (now[k] / now.total * 100).toFixed(1) : 0) + '% of total', w ? '<div class="lwt' + tsCl(now[k] - w[k]) + '">vs ' + ls + ': ' + tsSg(now[k] - w[k]) + (Math.abs(now[k] - w[k]) < 0.5 ? '' : ' (' + (tsPc(now[k] - w[k], w[k]) || 'new') + ')') + '</div>' : '']));
+}
+function tsPeriod(all, name, xCHX) {   // charts and tables over time, as in Day by Day Outstanding
+  all.forEach((p, i) => { p.q = all[i - 1] || null; });
+  const mN = m => day0(m + '-01').toLocaleString('en-US', {month: 'long', year: 'numeric'}), months = [...new Set(all.map(p => p.d.slice(0, 7)))].reverse(), mon = TSMO === null || (TSMO && !months.includes(TSMO)) ? months[0] : TSMO;
+  const pts = all.filter(p => !mon || p.d.startsWith(mon)), first = pts[0], last = pts[pts.length - 1], id = (x, k) => 'pd|' + x + '|' + k;
+  const pair = (x, p, q) => DDS.map(([k]) => tsCell(id(x, k), p[k], 'v g1') + (q ? tsCell(id(x, k + '_c'), p[k] - q[k], 'ch' + tsCl(p[k] - q[k]), Math.abs(p[k] - q[k]) < 0.5 ? '-' : tsSg(p[k] - q[k])) : '<td class="n ch z"></td>')).join('');
+  const mnU = $('units').value === 'mn' ? ' Mn' : '', hd = (a, b) => '<thead><tr><th rowspan="2">' + a + '</th><th rowspan="2">' + b + '</th>' + DDS.map(s => '<th colspan="2" class="g1" style="box-shadow:inset 0 -4px 0 ' + s[2] + '">' + s[1] + '</th>').join('') + '</tr><tr>' + DDS.map(() => '<th class="g1">Rs' + mnU + '</th><th>Change</th>').join('') + '</tr></thead>';
+  const ends = months.map(m => all.filter(p => p.d.startsWith(m)).pop());
+  const mt = '<h3 class="tsh">Month by month</h3><table class="ddt"' + '>' + hd('Month', 'As at') + '<tbody>' + ends.map((p, i) => '<tr><td class="d">' + mN(p.d.slice(0, 7)) + '</td><td>' + fmtD(p.d) + '</td>' + pair('m' + p.d, p, ends[i + 1]) + '</tr>').join('') + '</tbody></table>';
+  const wks = '<div class="ddw"><b>Weeks (Tue to Mon)</b>' + [...new Set(pts.map(p => weekOf(p.d)))].map(w => '<span style="background:var(--w' + wkN(w) + ')">' + fmtD(w).slice(0, 5) + ' to ' + fmtD(weekEnd(w)).slice(0, 5) + '</span>').join(' ') + '</div>';
+  const dt = wks + '<table class="ddt">' + hd('Date', 'Day') + '<tbody>' + pts.map((p, i) => '<tr class="wk' + wkN(p.d) + (i && weekOf(p.d) !== weekOf(pts[i - 1].d) ? ' wks' : '') + (p === last ? ' new' : '') + '"><td class="d">' + fmtD(p.d) + '</td><td>' + day0(p.d).toLocaleString('en-US', {weekday: 'short'}) + '</td>' + pair(p.d, p, p.q) + '</tr>').join('')
+    + (pts.length > 1 ? '<tr class="sub"><td colspan="2">Change in the ' + (mon ? 'month' : 'period') + '</td>' + DDS.map(([k]) => { const v = last[k] - first[k]; return tsCell(id('chg', k), v, 'v g1' + tsCl(v), Math.abs(v) < 0.5 ? '-' : tsSg(v)) + '<td class="n ch' + tsCl(v) + '">' + tsPc(v, first[k]) + '</td>'; }).join('') + '</tr>' : '') + '</tbody></table>';
+  const C = DDS.map((s, i) => ddChart(s, pts, i ? 760 : 1560, i ? 220 : 280, !i)), cats = pts.map(p => fmtD(p.d).slice(0, 5));
+  CHX = [...(xCHX || []), ...DDS.map((s, i) => ({k: 'line', t: name + ' · ' + s[1] + ' · day by day (Rs)', cats, side: i ? (i % 2 ? 0 : 1) : 2, h: 12, ser: [{n: s[1], c: s[2], v: pts.map(p => p[s[0]])}]}))];
+  DDD = {pts, LS: [['total', 'all ages', '#1565c0']], X: {1560: C[0].X, 760: C[1].X}};
+  const bar = '<div class="drbar"><b class="lb">Charts and day by day:</b>' + months.map(m => '<button class="' + (m === mon ? 'on' : '') + '" onclick="tsMonth(\'' + m + '\')">' + mN(m) + '</button>').join('') + '<button class="' + (mon ? '' : 'on') + '" onclick="tsMonth(\'\')">All months</button></div>';
+  return mt + bar + '<div class="tpanel">' + C[0].h + '</div><div class="dd4">' + C.slice(1).map(c => '<div class="tpanel">' + c.h + '</div>').join('') + '</div><h3 class="tsh p">Day by day · ' + (mon ? mN(mon) : 'all months') + '</h3>' + dt;
+}
+function renderTs() {
+  const d = $('dsel').value; if (!TSM || !TSC.has(d) || !TSM.rows.some(r => r.report_date === d)) { $('board').innerHTML = tsHead('TRUCK SHORTAGES', '', TSM && TSC.has(d) ? 'No shortage account is open on ' + fmtD(d) : 'Loading…'); fit(); return; }
+  const D = tsData(d); if (TSO) return renderTsOp(D, d);
+  const O = tsOps(D, d), {S, lw, now} = D, T = k => tsR2(O.reduce((a, o) => a + o[k], 0)), heat = $('oHeat').checked, mx = Math.max(1, ...O.map(o => o.total)), A = {n: 'Total', co: 'total'};
+  [...TSB.map(b => b[0]), 'total'].forEach(k => { A[k] = T(k); });
+  const row = o => '<tr class="' + (o.co || (TSOPS.find(x => x[1].toUpperCase() + '|' + x[2] === o.k) || ['CCS'])[0].toLowerCase()) + '"' + (o.k ? ' data-tso="' + esc(o.k) + '" title="Click: the persons of ' + esc(o.n) + '"' : '') + '><td class="c">' + esc(o.n) + (o.k ? '<span class="dra">▸</span>' : '') + '</td>'
+    + TSB.map(b => tsCell(o.n + b[0], o[b[0]], o.k && heat && o[b[0]] >= 0.5 ? TSH1[b[0]] || '' : '')).join('') + tsCell(o.n + 't', o.total, o.k ? 'tt" style="--w:' + (Math.max(0, o.total) / mx * 100).toFixed(1) + '%' : '') + '</tr>';
+  const cool = now.filter(r => r.kind === 'cool'), pts = D.series();
+  const tab = '<table class="tst"><thead><tr><th>Operation</th>' + TSB.map(b => '<th>' + b[1] + '</th>').join('') + '<th>Total</th></tr></thead><tbody>' + O.filter(o => o.known || Math.abs(o.total) >= 0.5).map(row).join('') + row(A) + (cool.length ? row({n: 'Cool room shortages (not in the total)', co: 'cgr w', total: S(cool, 'remaining'), ...Object.fromEntries(TSB.map(b => [b[0], S(cool, b[0])]))}) : '') + '</tbody></table>';
+  const HB = O.filter(o => o.total > 0.5).sort((a, b) => b.total - a.total);
+  $('board').innerHTML = tsHead('TRUCK SHORTAGES · AGEING SUMMARY', 'All operations · as at ' + fmtD(d), 'Shortages still to be recovered, by age' + ($('units').value === 'mn' ? ' · figures in Rs Mn' : '')) + tsAgeTiles(d, lw, pts, T('persons') + ' persons · ' + T('items') + ' items', tsCum(A)) + tab
+    + tsPeriod(pts, 'All operations', [{k: 'stack', t: 'Remaining by operation and age (Rs)', side: 2, cats: HB.map(o => o.n), ser: TSB.map((b, i) => ({n: b[1], c: ['#90caf9', '#1e88e5', '#f9a825', '#ef6c00', '#b71c1c'][i], v: HB.map(o => o[b[0]])}))}])
+    + '<div class="foot"><div class="lg"><span><i style="background:var(--ccs)"></i>CCS</span><span><i style="background:var(--dis)"></i>DIS</span></div><div>' + ['Click an operation for its persons, then a person for every shortage', 'Over 30 includes Over 60, 90 and 120', ...TSN, ...(Math.abs(T('cr')) >= 1 ? ['Credits not set off: Rs ' + money(T('cr')) + ' (not deducted)'] : []), 'New and cleared of the day: Truck Shortages Day Summary', 'Source: C40 B2011 of the day'].join(' · ') + ' · IMS</div></div>';
+  tsDone();
+}
 function renderTsOp(D, d) {
-  const {S, lw, prev, M, wk, tk} = D, name = tsOpName(TSO), PA = tsPersons(D, TSO), only = PA.filter(p => !p.total && !p.lw && !p.added && !p.cleared), q = TSQ.trim().toUpperCase(), P = PA.filter(p => !only.includes(p) && (!q || p.cu.toUpperCase().includes(q) || p.l.some(r => String(r.ref_no).toUpperCase().includes(q)))), sumP = (L, k) => tsR2(L.reduce((a, p) => a + p[k], 0));
-  const tot = sumP(PA, 'total'), was = sumP(PA, 'lw'), W = wk(tk(M).filter(r => r.op === TSO)), o30 = tsR2(tot - sumP(PA, 'd0_30')), own = PA.filter(p => p.total >= 0.5), n = own.length, heat = $('oHeat').checked, h = {d31_60: 'h1', d61_90: 'h2', d91_120: 'h3', over120: 'h3'}, ls = lw ? fmtD(lw).slice(0, 5) : '', cls = tsClass(TSO)[1];
-  const tiles = tsTiles([['Remaining', '#1565c0', tot, n + ' persons · ' + own.reduce((a, p) => a + p.l.length, 0) + ' items'], ['Change from last week', '#6a1b9a', lw ? tot - was : 0, lw ? 'was Rs ' + money(was) + ' on ' + ls : 'no upload of last week', lw ? '<div class="lwt' + tsCl(tot - was) + '">' + tsPc(tot - was, was) + '</div>' : ''],
-    ['New since last week', '#d84315', lw ? S(W, 'added') : 0, S(W, 'added_n') + tsIt(S(W, 'added_n')) + ''], ['Cleared since last week', '#2e7d32', lw ? S(W, 'cleared') : 0, S(W, 'cleared_n') + tsIt(S(W, 'cleared_n')) + ''], ['Over 30 days', '#ef6c00', o30, (tot ? (o30 / tot * 100).toFixed(1) : 0) + '% of the remaining balance']]);
-  const span = 9 + (lw ? 2 : 0) + (prev ? 2 : 0) + 1;
-  const nums = (p, id, t) => TSB.map(b => tsCell(id + b[0], p[b[0]], !t && heat && p[b[0]] >= 0.5 ? h[b[0]] : '')).join('') + tsCell(id + 't', p.total, 'g1 b') + (lw ? tsCell(id + 'w', p.lw, 'g1 lwp') + tsCell(id + 'c', p.total - p.lw, 'chg' + tsCl(p.total - p.lw), Math.abs(p.total - p.lw) < 0.5 ? '-' : tsSg(p.total - p.lw)) : '') + (prev ? tsCell(id + 'a', p.added, 'g1') + tsCell(id + 'x', p.cleared, '') : '');
-  const rows = P.map((p, i) => { const op = TSX.has(p.id), cm = icCount(p.co, p.cu, p.l);
-    let s = '<tr data-tsp="' + esc(p.id) + '" class="' + (op ? 'rx' : '') + '" title="' + esc(p.cu) + '"><td class="rk">' + (i + 1) + '</td><td class="cu"><span class="tw">' + (p.l.length ? (op ? '▼' : '▶') : '') + '</span>' + esc(tsName(p.cu)) + (p.total >= 0.5 ? '' : ' <span class="on1">cleared</span>') + icBadge(cm) + '</td><td class="n">' + (p.l.length || '-') + '</td>' + nums(p, p.id) + '<td class="n g1">' + (p.l.length ? p.old : '-') + '</td>' + tsCell(p.id + 'r', p.cr, 'z') + '</tr>';
-    if (op && p.l.length) s += '<tr class="bd"><td colspan="' + (span + 1) + '"><table class="bdt"><thead><tr><th>Ref No</th><th>Type</th><th>Date</th><th>Days</th><th>Shortage (Rs)</th><th>Paid / credited</th><th>Remaining</th><th>Comment</th></tr></thead><tbody>' + p.l.slice().sort((a, b) => (b.days || 0) - (a.days || 0) || String(a.ref_no).localeCompare(String(b.ref_no))).map(r => { const x = icRow(p.co, cls, p.cu, r.ref_no || '', 8); return '<tr' + x.attrs + '><td class="l">' + esc(r.ref_no || '') + '</td><td class="l">' + esc(r.txn_type || '') + '</td><td>' + (r.txn_date ? fmtD(r.txn_date) : '') + '</td><td class="n">' + (r.days || 0) + '</td><td class="n" data-v="' + r.amount + '">' + money(r.amount) + '</td><td class="n" data-v="' + tsR2(r.amount - r.remaining) + '">' + money(r.amount - r.remaining) + '</td><td class="n" data-v="' + r.remaining + '"><b>' + money(r.remaining) + '</b></td>' + x.cell + '</tr>' + x.box; }).join('') + '</tbody></table></td></tr>';
+  const {lw} = D, name = tsOpName(TSO), PA = tsPersons(D, TSO), sumP = (L, k) => tsR2(L.reduce((a, p) => a + p[k], 0)), bf = TSB1.size > 0, gl = TSG.find(g => tsgIs(g[2])), bl = !bf ? '' : gl ? gl[1] : TSB.filter(b => TSB1.has(b[0])).map(b => b[1]).join(' + ');
+  const own = PA.filter(p => p.total >= 0.5), heat = $('oHeat').checked, cls = tsClass(TSO)[1], q = TSQ.trim().toUpperCase(), cols = bf ? (TSB1.size > 1 ? TSB.filter(b => TSB1.has(b[0])) : []) : TSB;
+  const all = Object.fromEntries([...TSB.map(b => b[0]), 'total'].map(k => [k, sumP(own, k)]));
+  const FA = own.map(p => { if (!bf) return p; const l = p.l.filter(r => TSB1.has(tsBand(r.days))), o = {...p, l, total: tsR2(l.reduce((a, r) => a + r.remaining, 0)), old: Math.max(0, ...l.map(r => r.days || 0))}; TSB.forEach(b => { if (!TSB1.has(b[0])) o[b[0]] = 0; }); return o; }).filter(p => p.l.length && p.total > 0.004);
+  const val = p => TSS === 'n' ? p.l.length : p[TSS === 'old' ? 'old' : TSS], P = FA.filter(p => !q || p.cu.toUpperCase().includes(q) || p.l.some(r => String(r.ref_no).toUpperCase().includes(q))).sort((a, b) => TSS === 'name' ? tsName(a.cu).localeCompare(tsName(b.cu)) : val(b) - val(a) || b.total - a.total);
+  const mx = Math.max(1, ...P.map(p => p.total)), span = cols.length + 5, th = (k, t, x) => '<th class="' + (TSS === k ? 'on' : '') + '" style="cursor:pointer' + (x || '') + '" title="Click: sort by ' + t + '" onclick="tsSort(\'' + k + '\')">' + t + (TSS === k ? ' ▼' : '') + '</th>';
+  const nums = (p, id, t) => cols.map(b => tsCell(id + b[0], p[b[0]], !t && heat && p[b[0]] >= 0.5 ? TSH1[b[0]] || '' : '')).join('') + tsCell(id + 't', p.total, t ? '' : 'tt" style="--w:' + (p.total / mx * 100).toFixed(1) + '%');
+  const rows = P.map((p, i) => { const op = TSX.has(p.id);
+    let s = '<tr data-tsp="' + esc(p.id) + '" class="' + (op ? 'rx' : '') + '" title="' + esc(p.cu) + '"><td class="rk">' + (i + 1) + '</td><td class="cu"><span class="tw">' + (op ? '▼' : '▶') + '</span>' + esc(tsName(p.cu)) + icBadge(icCount(p.co, p.cu, p.l)) + '</td>' + nums(p, p.id) + '<td class="n">' + p.l.length + '</td><td class="n' + (heat ? ' ' + (TSH1[tsBand(p.old)] || '') : '') + '">' + p.old + '</td></tr>';
+    if (op) s += '<tr class="bd"><td colspan="' + span + '"><table class="bdt"><thead><tr><th>Ref No</th><th>Type</th><th>Date</th><th>Days</th><th>Age band</th><th>Shortage (Rs)</th><th>Paid / credited</th><th>Remaining</th><th>Comment</th></tr></thead><tbody>' + p.l.slice().sort((a, b) => (b.days || 0) - (a.days || 0) || String(a.ref_no).localeCompare(String(b.ref_no))).map(r => { const x = icRow(p.co, cls, p.cu, r.ref_no || '', 9), k = tsBand(r.days); return '<tr' + x.attrs + '><td class="l">' + esc(r.ref_no || '') + '</td><td class="l">' + esc(r.txn_type || '') + '</td><td>' + (r.txn_date ? fmtD(r.txn_date) : '') + '</td><td class="n' + (heat ? ' ' + (TSH1[k] || '') : '') + '">' + (r.days || 0) + '</td><td>' + TSB.find(b => b[0] === k)[1] + '</td><td class="n" data-v="' + r.amount + '">' + money(r.amount) + '</td><td class="n" data-v="' + tsR2(r.amount - r.remaining) + '">' + money(r.amount - r.remaining) + '</td><td class="n" data-v="' + r.remaining + '"><b>' + money(r.remaining) + '</b></td>' + x.cell + '</tr>' + x.box; }).join('') + '</tbody></table></td></tr>';
     return s; }).join('');
-  const t = Object.fromEntries(['total', 'lw', 'added', 'cleared', 'cr', ...TSB.map(b => b[0])].map(k => [k, sumP(P, k)]));
-  const tab = '<table class="drt tst"><thead><tr><th>#</th><th>Person (ERP shortage account)</th><th>Items</th>' + TSB.map(b => '<th>' + b[1] + '</th>').join('') + '<th class="g1">Remaining</th>' + (lw ? '<th class="g1">Last week</th><th>Change</th>' : '') + (prev ? '<th class="g1">New since ' + fmtD(prev).slice(0, 5) + '</th><th>Cleared</th>' : '') + '<th class="g1">Oldest days</th><th>Credits not set off</th></tr></thead><tbody>' + (rows || '<tr><td colspan="' + (span + 1) + '" style="text-align:center">No shortages here</td></tr>')
-    + (P.length ? '<tr class="total"><td></td><td>' + (q ? 'Shown' : 'Total') + ' · ' + P.filter(p => p.total >= 0.5).length + ' persons</td><td class="n">' + P.filter(p => p.total >= 0.5).reduce((a, p) => a + p.l.length, 0) + '</td>' + nums(t, 'T', 1) + '<td class="g1"></td>' + tsCell('Tr', t.cr, '') + '</tr>' : '') + '</tbody></table>';
-  const crO = sumP(only, 'cr'), notes = [...(only.length ? [only.length + ' more person' + (only.length > 1 ? 's have' : ' has') + ' only credits not set off: Rs ' + money(crO) + ' (not in the table)'] : []), 'Click a person for the single shortages, then a shortage to add a comment or a deadline', ...TSN, 'Source: C40 B2011 of the day'];
-  $('board').innerHTML = tsHead('TRUCK SHORTAGES · ' + esc(name.toUpperCase()), 'Shortages still to be recovered as at ' + fmtD(d), 'by person and by item' + ($('units').value === 'mn' ? ' · figures in Rs Mn' : '')) + tiles
-    + '<div class="drbar"><button class="back" onclick="tsClose()">← All operations</button><input id="tsq" placeholder="Search a person, Emp ID or ref no" value="' + esc(TSQ) + '" oninput="tsSearch(this.value)"><button onclick="tsAll(true)">▾ Open all</button><button onclick="tsAll(false)">▸ Close all</button></div>' + tab
-    + tsCharts(D.series(TSO), name) + '<div class="foot"><div></div><div>' + notes.join(' · ') + ' · IMS</div></div>';
+  const t = Object.fromEntries([...TSB.map(b => b[0]), 'total'].map(k => [k, sumP(P, k)])), n = P.reduce((a, p) => a + p.l.length, 0), cr = sumP(PA, 'cr');
+  const tab = P.length ? '<table class="drt tst"><thead><tr><th>#</th>' + th('name', 'Person (ERP shortage account)', ';text-align:left') + cols.map(b => th(b[0], b[1])).join('') + th('total', bf ? bl : 'Total') + th('n', 'Items') + th('old', 'Oldest (days)') + '</tr></thead><tbody>' + rows + '<tr class="total"><td></td><td>' + (q ? 'Shown' : 'Total') + (bf ? ' · ' + bl : '') + ' · ' + P.length + ' person' + (P.length === 1 ? '' : 's') + '</td>' + nums(t, 'T', 1) + '<td class="n">' + n + '</td><td></td></tr></tbody></table>' : '<div style="text-align:center;padding:30px;color:var(--mute);font-size:18px">' + (q ? 'No person matches the search.' : bf ? 'No shortage in this age band.' : 'No open shortage here.') + '</div>';
+  const notes = ['Click a person for the single shortages, then a shortage to add a comment or a deadline', ...(bf ? ['<b>Age band filter: ' + bl + '</b> (the tiles show the whole operation)'] : []), ...(Math.abs(cr) >= 1 ? ['Credits not set off: Rs ' + money(cr) + ' (not deducted)'] : []), ...TSN, 'Source: C40 B2011 of the day'], pts = D.series(TSO);
+  $('board').innerHTML = tsHead('TRUCK SHORTAGES · ' + esc(name.toUpperCase()) + (bf ? ' · ' + bl.toUpperCase() + ' DAYS' : ''), 'Persons and their shortages as at ' + fmtD(d), 'Shortages still to be recovered, by age' + ($('units').value === 'mn' ? ' · figures in Rs Mn' : ''))
+    + '<div class="drbar"><button class="back" onclick="tsClose()">← All operations</button><input id="tsq" placeholder="Search a person, Emp ID or ref no" value="' + esc(TSQ) + '" oninput="tsSearch(this.value)"><button onclick="tsAll(true)">Open all</button><button onclick="tsAll(false)">Close all</button><span>click a person for the single shortages · click a heading to sort</span></div>'
+    + '<div class="drbar"><b class="lb">Age band (days):</b><button class="' + (bf ? '' : 'on') + '" onclick="tsBandSet(\'\')">All</button>' + TSB.map(b => '<button class="' + (TSB1.has(b[0]) ? 'on' : '') + '" onclick="tsBandSet(\'' + b[0] + '\')">' + b[1] + '</button>').join('') + '<i class="sep"></i>' + TSG.map(g => '<button class="' + (tsgIs(g[2]) ? 'on' : '') + '" onclick="tsBandSet(\'' + g[0] + '\')">' + g[1] + '</button>').join('') + '</div>'
+    + tsAgeTiles(d, lw, pts, own.length + ' persons · ' + own.reduce((a, p) => a + p.l.length, 0) + ' items', tsCum(all)) + tab + tsPeriod(pts, name) + '<div class="foot"><div></div><div>' + notes.join(' · ') + ' · IMS</div></div>';
   tsDone();
 }
 function renderTsd() {   // one page for the day
@@ -1216,16 +1210,6 @@ document.addEventListener('click', e => {
   const o = e.target.closest('#board tr[data-tso]'); if (o) { tsOpen(o.dataset.tso); return; }
   const p = e.target.closest('#board tr[data-tsp]'); if (p) { const k = p.dataset.tsp; if (TSX.has(k)) TSX.delete(k); else TSX.add(k); render(); }
 });
-document.addEventListener('mousemove', e => {   // hover on the two charts: the day's figures
-  if (!TSH || curReport !== 'ts' || !e.target.closest) return;
-  const a = e.target.closest('rect.ddHit'), b = e.target.closest('rect.tsHit'), xs = document.querySelectorAll('#board .ddX');
-  if (!a && !b) { xs.forEach(x => x.setAttribute('visibility', 'hidden')); tip(e, null); return; }
-  let p; if (b) p = TSH.pts.find(x => x.d === b.dataset.d); else { const r = a.ownerSVGElement.getBoundingClientRect(), vx = (e.clientX - r.left) / r.width * 760; p = TSH.pts.reduce((x, y) => Math.abs(TSH.X(y.d) - vx) < Math.abs(TSH.X(x.d) - vx) ? y : x); }
-  xs.forEach(x => { x.setAttribute('x1', TSH.X(p.d)); x.setAttribute('x2', TSH.X(p.d)); x.setAttribute('visibility', 'visible'); });
-  const q = TSH.pts[TSH.pts.indexOf(p) - 1], l = (c, n, v) => '<div class="r"><span><i style="background:' + c + '"></i>' + n + '</span><span>' + v + '</span></div>';
-  tip(e, '<b>' + fmtD(p.d) + ' ' + day0(p.d).toLocaleString('en-US', {weekday: 'short'}) + '</b>' + TSL.map(s => l(s[2], s[1], rs(p[s[0]]) + (q ? chgTxt(p[s[0]], q[s[0]]) : ''))).join('') + (p.first ? '' : l('#d84315', 'New (' + p.an + ')', rs(p.added)) + l('#2e7d32', 'Cleared (' + p.cn + ')', rs(p.cleared))));
-});
-
 // ---------- All Operation RTN Cheque report ----------
 // Open returned cheques as at the selected export date: the "Returned Cheque" lines of that day's B2011 (Open Invoice) export,
 // one line per cheque with Amount, Payment/Credit and Remaining. Days = days since the cheque was returned.
@@ -3043,7 +3027,7 @@ const REPORTS = [['total', 'All Operation Total', 'C40 ageing summary by class, 
   ['dg', 'Daily Growth', 'Collection day by day in the target week vs the weekly target, by operation', 'DG'],
   ['rep', 'Rep Breakdown', 'Each operation\'s outstanding by sales rep: ageing, Over 60 vs last week, click a rep for customers', 'RB'],
   ['dd', 'Day by Day Outstanding', 'Every day of the month: Grand Total, Over 30, Over 60, Over 90, Over 120 as charts and a summary table', 'DD'],
-  ['ts', 'Truck Shortages', 'Shortages still to be recovered by operation: ageing, last week, charts; click an operation for persons and items', 'TS'],
+  ['ts', 'Truck Shortages', 'Shortages still to be recovered by operation and age (Over 30 / 60 / 90 / 120), month by month and day by day; click an operation for persons and items', 'TS'],
   ['tsd', 'Truck Shortages Day Summary', 'One page for the day: before, new, cleared, remaining', 'SD']];
 let curReport = REPORTS.some(r => r[0] === store('c40d_report')) ? store('c40d_report') : 'total';
 function listReports() {
