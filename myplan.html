@@ -9,7 +9,8 @@
      No plan text, names, e-mail addresses or figures are in this file: everything is read from the database, which gives
      it to one login only (Supabase/70, my_is_owner). Tabs: Daily Plan, Discuss with Director, New RTN Cheques,
      Emails to Send (v12.0, 2026-12-24, Supabase/91: drafts and addresses only; this page never sends an email),
-     CBL Orders (v14.7, 2026-12-27, Supabase/107: highlights of a WhatsApp group and what is ready to collect). -->
+     CBL Orders (v14.7, 2026-12-27, Supabase/107: highlights of a WhatsApp group and what is ready to collect),
+     One View (v17.0, 2026-12-29, Supabase/119: what the ERP, emails, WhatsApp and IMS remarks say about one matter). -->
 <style>
 @page { size: A4; margin: 10mm 10mm 12mm; }
 :root{
@@ -197,7 +198,7 @@ body{padding:10px 12px}
 @media print{.em-row,.em-lang,.em-book{display:none!important}}
 .gr-read{font-size:8.5pt;color:var(--muted)} .gr-h{font-weight:700;font-size:12pt;color:var(--navy);margin:14px 0 4px} .gr-h.red{color:var(--p1)}
 .em button.em-head.gr-red{background:var(--p1s);border-color:#f5c2bd;border-left-color:var(--p1)} .em-head{flex-wrap:wrap} .em-head .em-ht{min-width:180px}
-.gr-amt{font-weight:700;color:var(--p1);white-space:nowrap} .em-head.sent .gr-amt{color:var(--p3)} .gr-t{color:var(--muted);font-size:9pt} .pill.gr-n{background:var(--gray)}
+.gr-amt{font-weight:700;color:var(--p1);white-space:nowrap} .em-head.sent .gr-amt{color:var(--p3)} .gr-t{color:var(--muted);font-size:9pt} .pill.gr-n{background:var(--gray)} .pill.ov-erp{background:#1d4ed8} .pill.ov-email,.pill.ov-sent{background:#6d28d9} .pill.ov-whatsapp{background:#15803d} .pill.ov-ims{background:#0f766e} .ov-gap{color:var(--p1);font-weight:700}
 .gr-d{display:grid;grid-template-columns:110px minmax(0,1fr);gap:4px 10px;font-size:9.8pt;overflow-wrap:anywhere} .gr-d>b{color:var(--muted);font-size:8.8pt;padding-top:1px}
 .gr-q{white-space:pre-wrap;background:var(--grays);border-radius:8px;padding:5px 9px} .gr-l{font-size:9.2pt;padding:3px 0;border-bottom:1px dashed var(--line);overflow-wrap:anywhere}
 .em .gr-note{margin-top:8px;min-height:40px} .em .gr-rep{background:var(--grays);margin:4px 0 6px} .gr-form{display:flex;flex-wrap:wrap;gap:8px;align-items:center} .gr-form input:not([type=date]){min-width:240px}
@@ -215,7 +216,7 @@ body{padding:10px 12px}
 <div id="tab-director" class="dd dd-hide"></div>
 <div id="tab-rtn" class="rt dd-hide"></div>
 <div id="tab-emails" class="rt em dd-hide"></div>
-<div id="tab-group" class="rt em dd-hide"></div>
+<div id="tab-group" class="rt em dd-hide"></div><div id="tab-one" class="rt em dd-hide"></div>
 <script>
 'use strict';
 const URL_ = 'https://wsskyomrvhcfpsdukwaw.supabase.co';
@@ -821,23 +822,70 @@ function renderG() {
   gfold('seen', '✓ බැලුව highlights', hi.filter(x => x.closed_as));
 }
 
+// ---------- tab 6: One View (v17.0, Supabase/119): one matter = one row, with what every source says about it ----------
+// Written by the scheduled check. Here Oshan only reads, types a note and closes a matter.
+const O = {rows: [], ready: false, err: '', open: {}, show: '', q: '', done: false, msg: ['', false]};
+const obox = $('tab-one');
+const OS = {conflict: ['ගැළපෙන්නේ නැහැ', 'over', 'P1 gr-red'], gap: ['අඩුපාඩුවක්', 'p2', 'P2'], one: ['එක තැනක විතරයි', 'gr-n', 'P2'], agree: ['ගැළපෙනවා', 'done', 'P3']};
+const OSRC = {erp: 'ERP', email: 'Email', sent: 'ඔයාගේ email', whatsapp: 'WhatsApp', ims: 'IMS remark'};
+const openO = () => O.rows.filter(x => !x.closed_at);
+async function pullOne() {
+  const r = await api('/rest/v1/my_matters?select=*&order=created_at.desc&limit=1000'); O.err = ''; O.rows = r; O.ready = true; count();
+  if (view === 'one' && !obox.contains(document.activeElement)) renderO();
+}
+async function saveO(x, o, quiet) {
+  const old = {}; Object.keys(o).forEach(k => { old[k] = x[k]; }); Object.assign(x, o); count(); O.msg = ['Save වෙනවා...', false]; if (!quiet) renderO();
+  try { const r = await api('/rest/v1/my_matters?id=eq.' + encodeURIComponent(x.id), o, 'PATCH', {Prefer: 'return=representation'}); if (!r || !r.length) throw new Error('matter එක හම්බවුණේ නැහැ'); O.msg = ['Save වුණා ' + new Date().toTimeString().slice(0, 5), false]; note(O.msg[0]); }
+  catch (e) { Object.assign(x, old); count(); O.msg = ['Save වුණේ නැහැ: ' + e.message, true]; note(O.msg[0], true); }
+  if (!quiet || O.msg[1]) renderO();
+}
+function ocard(x) {
+  const c = mk('div', 'rt-card ' + (x.state === 'conflict' ? 'P1' : x.state === 'agree' ? 'P3' : 'P2')), d = mk('div', 'gr-d'), row = (k, v, cls) => { if (v) { d.appendChild(mk('b', '', k)); d.appendChild(mk('div', cls || '', v)); } };
+  row('දැන් තත්ත්වය', x.summary); row('අඩුපාඩුව', x.gap, 'ov-gap'); row('කරන්න ඕන දේ', x.action); row('කවුද', x.owner); row('දිනය', dmy(x.due)); row('Operation', x.op); row('Invoice / Cheque', x.ref); c.appendChild(d);
+  c.appendChild(mk('span', 'dd-lb', 'හැම තැනකින්ම ආපු updates'));
+  (x.updates || []).slice().sort((a, b) => new Date(a.at) - new Date(b.at)).forEach(u => { const l = mk('div', 'gr-l'); l.append(mk('span', 'pill ov-' + u.src, OSRC[u.src] || u.src), ' ' + stamp(u.at) + (u.by ? ' · ' + u.by : '') + ': ' + u.text); c.appendChild(l); });
+  const n = mk('textarea', 'gr-note'); n.value = x.my_note || ''; n.placeholder = 'ඔයාගේ සටහන'; n.setAttribute('aria-label', 'ඔයාගේ සටහන'); n.addEventListener('change', () => saveO(x, {my_note: n.value}, true)); c.appendChild(n);
+  const b = mk('div', 'rt-btns'); b.appendChild(x.closed_at ? btn('', '↩ ආපහු open කරන්න', () => saveO(x, {closed_at: null})) : btn('main', '✓ මේක ඉවරයි', () => { delete O.open[x.id]; saveO(x, {closed_at: now()}); })); c.appendChild(b); return c;
+}
+function orow(x) {
+  const s = OS[x.state], it = mk('div', 'em-item' + (O.open[x.id] ? ' open' : '')), h = btn('em-head ' + (x.closed_at ? 'sent' : s[2]), '', () => { if (O.open[x.id]) delete O.open[x.id]; else O.open[x.id] = 1; renderO(); });
+  h.setAttribute('aria-expanded', !!O.open[x.id]); h.append(mk('span', 'em-ar', '▶'), mk('span', 'pill ' + s[1], s[0]), mk('span', 'em-ht', (x.customer ? x.customer + ': ' : '') + x.topic), mk('span', 'gr-amt', x.amount != null ? 'Rs ' + rs(x.amount) : 'ගාන not captured'));
+  uniq((x.updates || []).map(u => u.src === 'sent' ? 'email' : u.src)).forEach(k => h.appendChild(mk('span', 'pill ov-' + k, OSRC[k] || k)));
+  if (x.due) h.appendChild(mk('span', 'pill ' + (!x.closed_at && x.due < today() ? 'over' : 'wait'), '📅 ' + dmy(x.due)));
+  it.appendChild(h); if (O.open[x.id]) it.appendChild(ocard(x)); return it;
+}
+function renderO() {
+  obox.textContent = ''; if (O.err) obox.appendChild(mk('div', 'rt-warn em-bad', 'One View load වුණේ නැහැ: ' + O.err)); if (!O.ready) { if (!O.err) obox.appendChild(mk('div', 'mp-empty', 'Loading...')); return; }
+  const op = openO(), top = mk('div', 'rt-top tk-ui'), q = mk('input'), list = mk('div'), last = O.rows.map(x => x.checked_at).sort().pop();
+  top.appendChild(btn('', '🔄 Refresh', () => pullOne().then(renderO).catch(e => note('Refresh වුණේ නැහැ: ' + e.message, true))));
+  [''].concat(Object.keys(OS)).forEach(k => top.appendChild(btn(O.show === k ? 'on' : '', (k ? OS[k][0] : 'ඔක්කොම') + ' ' + op.filter(x => !k || x.state === k).length, () => { O.show = k; renderO(); })));
+  q.type = 'search'; q.placeholder = 'Shop, invoice, cheque, ගාන'; q.setAttribute('aria-label', 'හොයන්න'); q.value = O.q; top.appendChild(q); top.appendChild(mk('span', 'mp-save' + (O.msg[1] ? ' err' : ''), O.msg[0])); obox.appendChild(top);
+  const old = last && Date.now() - new Date(last) > 50 * 36e5; obox.appendChild(mk('div', !last || old ? 'rt-warn' : 'gr-read', last ? 'අන්තිමට ගැළපුවේ ' + stamp(last) + '.' + (old ? ' ඊට පස්සේ check එකක් වෙලා නැහැ, PC එකයි Chrome එකයි on ද බලන්න.' : '') : 'තාම ගළපලා නැහැ.'));
+  const hit = x => { const s = O.q.trim().toLowerCase().replace(/,/g, ''); return !s || [x.customer, x.topic, x.ref, x.op, x.owner, x.amount == null ? '' : Number(x.amount).toFixed(2), ...(x.updates || []).map(u => u.text)].join(' ').toLowerCase().replace(/,/g, '').includes(s); };
+  const ord = Object.keys(OS), srt = (a, b) => ord.indexOf(a.state) - ord.indexOf(b.state) || (a.due || '9').localeCompare(b.due || '9') || Number(b.amount || 0) - Number(a.amount || 0);
+  const fill = () => { list.textContent = ''; const r = op.filter(x => (!O.show || x.state === O.show) && hit(x)).sort(srt); r.forEach(x => list.appendChild(orow(x))); if (!r.length) list.appendChild(mk('div', 'mp-empty', 'පෙන්නන්න matters නැහැ.'));
+    const dn = O.rows.filter(x => x.closed_at && hit(x)); if (dn.length) { const d = mk('details'); d.open = O.done; d.appendChild(mk('summary', '', '✓ ඉවර කරපු ඒවා (' + dn.length + ')')); dn.forEach(x => d.appendChild(orow(x))); d.addEventListener('toggle', () => { O.done = d.open; }); list.appendChild(d); } };
+  q.addEventListener('input', () => { O.q = q.value; fill(); }); fill(); obox.appendChild(list);
+}
+
 // ---------- tabs ----------
-const V = {plan: ['items', '📋 Daily Plan', 'Daily Plan'], director: ['dash', '🤝 Discuss with Director', 'Discuss with Director'], rtn: ['report', '🏦 New RTN Cheques', 'New RTN Cheques'], emails: ['emails', '✉ Emails to Send', 'Emails to Send'], group: ['group', '\ud83d\udce6 CBL Orders', 'CBL Orders']};
+const V = {plan: ['items', '📋 Daily Plan', 'Daily Plan'], director: ['dash', '🤝 Discuss with Director', 'Discuss with Director'], rtn: ['report', '🏦 New RTN Cheques', 'New RTN Cheques'], emails: ['emails', '✉ Emails to Send', 'Emails to Send'], group: ['group', '\ud83d\udce6 CBL Orders', 'CBL Orders'], one: ['one', '\ud83d\udd0e One View', 'One View']};
 let view = 'plan';
 function count() {
   const n = $('n-director'), r = $('n-rtn'); if (n) n.textContent = live().filter(x => x.status !== 'Done').length;
   if (r) { const k = R.data ? R.data.rows.filter(x => !x.sent_at).length : 0; r.textContent = k; r.style.display = k ? '' : 'none'; }
   const e = $('n-emails'); if (e) { const k = unsent(today()).length; e.textContent = k; e.style.display = k ? '' : 'none'; }
   const g = $('n-group'); if (g) { const k = openC().length; g.textContent = k; g.style.display = k ? '' : 'none'; }
+  const w = $('n-one'); if (w) { const k = openO().filter(x => x.state === 'conflict' || x.state === 'gap').length; w.textContent = k; w.style.display = k ? '' : 'none'; }
 }
 function show(v, quiet) {
   view = V[v] ? v : 'plan'; for (const k in V) { $('tab-' + k).classList.toggle('dd-hide', k !== view); $('t-' + k).classList.toggle('on', k === view); }
   $('ttl').textContent = V[view][2]; document.title = V[view][2] + ' ' + (view === 'rtn' && R.data ? R.data.date : P.date); $('dsel').style.display = view === 'plan' ? '' : 'none';
-  if (view === 'director') renderD(); if (view === 'rtn') renderR(); if (view === 'emails') renderM(); if (view === 'group') renderG();
+  if (view === 'director') renderD(); if (view === 'rtn') renderR(); if (view === 'emails') renderM(); if (view === 'group') renderG(); if (view === 'one') renderO();
   if (!quiet) { try { history.replaceState(null, '', '#' + view); } catch (e) {} try { if (window.parent !== window && parent.IMS_MYPLAN) parent.IMS_MYPLAN(V[view][0]); } catch (e) {} }
 }
 window.showView = v => { for (const k in V) if (V[k][0] === v) show(k, true); };
-async function pull() { if (hasDirty()) await flush(); if (hasDirty()) return; try { await Promise.all([pullPlan(), pullTopics(), pullEmails(), pullGroup()]); } catch (e) {} }
+async function pull() { if (hasDirty()) await flush(); if (hasDirty()) return; try { await Promise.all([pullPlan(), pullTopics(), pullEmails(), pullGroup(), pullOne()]); } catch (e) {} }
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (hasDirty()) flush(); } else pull(); });
 setInterval(() => { if (!document.hidden) pull(); }, 90000);
 async function start() {
@@ -856,6 +904,7 @@ async function start() {
   loadR().then(() => { if (view === 'rtn') renderR(); if (view === 'emails' && M.showBook) renderM(); }).catch(e => { R.err = e.message; if (view === 'rtn') renderR(); });
   pullEmails().catch(e => { M.err = e.message; }).then(() => { M.ready = true; if (view === 'emails') renderM(); });
   pullGroup().catch(e => { G.err = e.message; }).then(() => { if (view === 'group') renderG(); });
+  pullOne().catch(e => { O.err = e.message; }).then(() => { if (view === 'one') renderO(); });
   rpc('my_address_book').then(b => { M.book = b; if (view === 'emails' && M.showBook) renderM(); }).catch(e => { M.bookErr = e.message; });
   if (hasDirty()) flush();
 }
