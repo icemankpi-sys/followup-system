@@ -13,5 +13,5 @@
   window.IMS_REFRESH = () => refresh();
   const card = m => '<div class="card mcard" data-mod="myplan" data-go="items"><b>' + esc(m.name) + '</b> <span class="badge b-live">Private</span><div class="hint">' + esc(m.sub) + '</div></div>';
   window.MODULE_PAGES = window.MODULE_PAGES || {};
-  MODULE_PAGES.myplan = {items: () => page_('items'), dash: () => page_('dash'), report: () => page_('report'), emails: () => page_('emails'), group: () => page_('group'), one: () => page_('one'), card};
+  MODULE_PAGES.myplan = {items: () => page_('items'), dash: () => page_('dash'), report: () => page_('report'), emails: () => page_('emails'), group: () => page_('group'), one: () => page_(window.ONE_OFF ? 'items' : 'one'), card};
 })();

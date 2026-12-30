@@ -824,12 +824,14 @@ function renderG() {
 
 // ---------- tab 6: One View (v17.0, Supabase/119): one matter = one row, with what every source says about it ----------
 // Written by the scheduled check. Here Oshan only reads, types a note and closes a matter.
+const ONE_OFF = true;   // v17.8 (Oshan, 2026-12-30): One View is temporarily closed (tab hidden, nothing read); false here and in index.html brings it back
 const O = {rows: [], ready: false, err: '', open: {}, show: '', q: '', done: false, msg: ['', false]};
 const obox = $('tab-one');
 const OS = {conflict: ['ගැළපෙන්නේ නැහැ', 'over', 'P1 gr-red'], gap: ['අඩුපාඩුවක්', 'p2', 'P2'], one: ['එක තැනක විතරයි', 'gr-n', 'P2'], agree: ['ගැළපෙනවා', 'done', 'P3']};
 const OSRC = {erp: 'ERP', email: 'Email', sent: 'ඔයාගේ email', whatsapp: 'WhatsApp', ims: 'IMS remark'};
 const openO = () => O.rows.filter(x => !x.closed_at);
 async function pullOne() {
+  if (ONE_OFF) return;
   const r = await api('/rest/v1/my_matters?select=*&order=created_at.desc&limit=1000'); O.err = ''; O.rows = r; O.ready = true; count();
   if (view === 'one' && !obox.contains(document.activeElement)) renderO();
 }
@@ -870,6 +872,7 @@ function renderO() {
 
 // ---------- tabs ----------
 const V = {plan: ['items', '📋 Daily Plan', 'Daily Plan'], director: ['dash', '🤝 Discuss with Director', 'Discuss with Director'], rtn: ['report', '🏦 New RTN Cheques', 'New RTN Cheques'], emails: ['emails', '✉ Emails to Send', 'Emails to Send'], group: ['group', '\ud83d\udce6 CBL Orders', 'CBL Orders'], one: ['one', '\ud83d\udd0e One View', 'One View']};
+if (ONE_OFF) delete V.one;
 let view = 'plan';
 function count() {
   const n = $('n-director'), r = $('n-rtn'); if (n) n.textContent = live().filter(x => x.status !== 'Done').length;
