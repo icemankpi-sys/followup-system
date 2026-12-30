@@ -29,12 +29,12 @@ table.mst td.wa{background:#fff1c2}table.mst .sm{display:block;font-size:11px;fo
       d.S = {}; d.sys.forEach(([k, day, v]) => d.S[k + day] = Number(v)); d.R = {}; d.rd.forEach(x => d.R[x.key + x.day] = x); S.D = d; paint();
     } catch (e) { if (my === S.seq) $('page').innerHTML = '<div class="card err">Could not load Monthly Sales: ' + esc(e.message) + '</div>'; }
   }
-  // one day of one operation: {v, src: 'erp' | 'wa' | 'part', wa}. ERP when the last ERP export was made two days or more after that day, else the WhatsApp figure
+  // one day of one operation: {v, src: 'erp' | 'wa' | 'part', wa}. v17.7 (Oshan): once the ERP export is two days or more after that day, only the ERP figure counts (nothing in the ERP = no sale); until then the WhatsApp figure is a draft
   function cell(l, k) {
     if (k >= today()) return {v: null};
     const e = S.D.S[l.key + k], w = S.D.R[l.key + k], a = S.D.asof[l.co] || '', ready = a >= add(k, 2);
-    if (ready && e != null) return {v: e, src: 'erp', wa: w ? Number(w.val) : null};
-    if (w) return {v: Number(w.val), src: 'wa', by: w.by, note: w.note, late: ready};
+    if (ready) return {v: e == null ? null : e, src: 'erp', wa: w ? Number(w.val) : null};
+    if (w) return {v: Number(w.val), src: 'wa', by: w.by, note: w.note};
     return !ready && e > 0 ? {v: e, src: 'part'} : {v: null};
   }
   function calc() {
@@ -61,8 +61,7 @@ table.mst td.wa{background:#fff1c2}table.mst .sm{display:block;font-size:11px;fo
   const balTd = (f, rs) => { if (f.bal == null) return '<td class="n key"' + rs + '>-</td>'; const b = Math.round(f.bal); return '<td class="n key"' + rs + '>' + (b > 0 ? '<span class="dn">' + money0(b) + '</span>' : '<span class="up">' + (b < 0 ? '+' + money0(-b) : '0') + '</span><span class="sm">month target done</span>') + '</td>'; };
   function cTd(c) {
     if (c.v == null) return '<td class="n">' + (c.out ? '' : '-') + '</td>';
-    const gap = c.src === 'erp' && c.wa ? (c.v - c.wa) / c.wa : 0, big = Math.abs(gap) > .1;
-    return '<td class="n' + (c.src === 'erp' ? '' : ' wa') + '" title="' + (c.src === 'erp' ? 'ERP' + (c.wa != null ? '. WhatsApp said ' + n0(c.wa) : '') : c.src === 'part' ? 'ERP, posting may not be finished' : 'WhatsApp group' + (c.note ? ': ' + esc(c.note) : '')) + '">' + n0(c.v) + (c.src === 'part' ? '<span class="sm">ERP so far</span>' : c.late ? '<span class="sm">not in ERP</span>' : big ? '<span class="sm">WhatsApp ' + n0(c.wa) + '</span>' : '') + '</td>';
+    return '<td class="n' + (c.src === 'erp' ? '' : ' wa') + '" title="' + (c.src === 'erp' ? 'ERP' + (c.wa != null ? '. WhatsApp said ' + n0(c.wa) : '') : c.src === 'part' ? 'ERP, posting may not be finished' : 'WhatsApp group' + (c.note ? ': ' + esc(c.note) : '')) + '">' + n0(c.v) + (c.src === 'part' ? '<span class="sm">ERP so far</span>' : c.src === 'wa' ? '<span class="sm">WhatsApp draft</span>' : '') + '</td>';
   }
   function doc(X) {
     const tail = (f, rs) => '<td class="n"' + rs + '>' + (f.cT == null ? '-' : n0(f.cT)) + '</td><td class="n"' + rs + '>' + n0(f.mtd) + '<span class="sm">' + (f.T ? pct(f.mtd, f.T) : '') + '</span></td>' + balTd(f, rs) + '<td class="n key"' + rs + '>' + (f.day == null ? '-' : n0(f.day)) + '</td>';
@@ -72,7 +71,7 @@ table.mst td.wa{background:#fff1c2}table.mst .sm{display:block;font-size:11px;fo
         return '<tr><td class="' + r.l.co.toLowerCase() + '">' + esc(r.l.name) + '</td>' + (f ? '<td class="n"' + rs + '>' + n0(f.ly) + '</td><td class="n"' + rs + '>' + (f.T == null ? '-' : n0(f.T)) + '</td>' : '') + r.c.map(cTd).join('') + (f ? tail(f, rs) : '') + '</tr>'; }).join('')
         + '<tr class="tot"><td>' + g.name + ' TOTAL <span class="sm" style="display:inline">' + g.unit + '</span></td><td class="n">' + n0(g.t.ly) + '</td><td class="n">' + n0(g.t.T) + '</td>' + g.t.c.map(v => '<td class="n">' + (v == null ? '-' : n0(v)) + '</td>').join('') + tail(g.t, '') + '</tr>').join('')
       + '</tbody></table></div><div class="adoc-n"><b>Notes</b><ol>'
-      + '<li><span class="ms-leg"></span>Yellow = not the final ERP figure: yesterday\'s sale from the WhatsApp group (or the ERP so far). It is replaced by the ERP figure the next morning.</li>'
+      + '<li><span class="ms-leg"></span>Yellow = draft: the latest day only, from the WhatsApp group (or the ERP so far), until the ERP is updated. All the days before it are ERP figures only.</li>'
       + '<li>Working days = ' + RTXT[rule()] + '. Cumulative Target = month target / ' + X.wAll + ' working days x ' + X.mGone + ' days passed. Cumulative Sales = sold from the 1st to ' + dm(X.last) + ', with the % of the month target. Balance = Monthly Target less Cumulative Sales. Per Day = Balance / ' + X.mRest + ' working days left.</li>'
       + '<li>Ice cream in litres, ice tube in KG, Ambewela and CBL in Rs net without tax; returns taken off. Ice Tube Colombo and Galle have one target. Last Year Sale = the whole month, from the monthly sales summary; Ice Tube Colombo has the CCS (Ceylon Cold Stores) sale in it, as the ERP has. The ERP litres leave out multi packs and POPS, whose size is not in the item name.</li>'
       + (X.miss.length ? '<li><b>Not received for ' + dm(X.yd) + ': ' + X.miss.join(', ') + '.</b></li>' : '') + '</ol></div></div>';
@@ -117,7 +116,7 @@ table.mst td.wa{background:#fff1c2}table.mst .sm{display:block;font-size:11px;fo
     const ext = {fmts: [[170, '#,##0;[Red](#,##0);"-"'], [171, '#,##0;(#,##0);"-"'], [172, '[Red]#,##0;[Color10]"+"#,##0;"-"'], [173, '0.0%']], fills: ['<fill><patternFill patternType="solid"><fgColor rgb="FFFFF1C2"/><bgColor indexed="64"/></patternFill></fill>'],
       xs: [[170, 0, 0, 1, 'right'], [170, 0, 6, 1, 'right'], [171, 1, 5, 1, 'right'], [172, 1, 3, 1, 'right'], [172, 1, 5, 1, 'right'], [173, 0, 0, 1, 'right'], [173, 1, 5, 1, 'right'], [170, 1, 3, 1, 'right']]};   // 23 number, 24 yellow, 25 total, 26 balance, 27 total balance, 28 %, 29 total %, 30 weekly target
     const T = (t, s) => ({t, s}), V = (v, s) => v == null ? {t: '', s} : {v: r2(v), s}, F = (f, v, s) => ({f, v: r2(v || 0), s}), L = 'ABCDEFGHIJKLMNOP', mg = [], perDay = (f, n, s) => f.day == null ? T('', s) : F(X.mRest ? 'MAX(0,N' + n + ')/' + X.mRest : '0', f.day, s);
-    const g = [[T('Monthly Sales: target, sales and balance of the month', 1)], [T(mName(X.a) + ', week ' + dm(X.inM[0]) + ' to ' + dm(X.inM[X.inM.length - 1]) + ', sales up to ' + dm(X.last) + '. Yellow = WhatsApp group or ERP so far, not final.', 2)], [],
+    const g = [[T('Monthly Sales: target, sales and balance of the month', 1)], [T(mName(X.a) + ', week ' + dm(X.inM[0]) + ' to ' + dm(X.inM[X.inM.length - 1]) + ', sales up to ' + dm(X.last) + '. Yellow = draft from the WhatsApp group (or the ERP so far), the other days are ERP figures.', 2)], [],
       [T('Operation', 3), T('Last Year Sale ' + mName(lyM(X.a)), 3), T('Unit', 3), T('Monthly Target', 3), ...X.all.map(k => T(k.slice(8) + '.' + k.slice(5, 7) + '.' + k.slice(2, 4), 3)), T('Cumulative Target 01.' + X.a.slice(5, 7) + ' to ' + X.last.slice(8) + '.' + X.last.slice(5, 7), 3), T('Cumulative Sales', 3), T('Balance of the month', 3), T('Per Day (' + X.mRest + ' days left)', 3), T('% of month target', 3)]];
     X.G.forEach(G => { const a = g.length + 1;
       G.R.forEach(r => { const n = g.length + 1, e = n + r.span - 1, f = r.f, one = !f; if (f && r.span > 1) 'BDLMNOP'.split('').forEach(c => mg.push(c + n + ':' + c + e));
