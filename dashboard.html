@@ -176,6 +176,15 @@ table.tva td.pc{font-weight:700}
 body.dvc label:has(#oCur),body.dvc label:has(#oMcc),body.dvc label:has(#oSub),body.dvc label:has(#oHeat){display:none} body:not(.dvc) #dvCtl{display:none}
 table.dvt td.c small,table.dvt th small{font-weight:400;color:var(--mute);font-size:.8em} table.dvt th small{color:inherit} table.dvt th.on{box-shadow:inset 0 -4px 0 #f9a825} table.dvt td.pc{font-weight:600}
 @media print{table.dvt.p2{margin-top:0;break-before:page} table.dvt tr,.dvch .tpanel{break-inside:avoid} .dvch{margin-top:8px;gap:10px} body.dvc .tiles{margin:8px 0;gap:8px} body.dvc .tile{padding:4px 10px} body.dvc .tile .p{font-size:11px} body.dvc .foot{font-size:10px;margin-top:6px} table.dvt th,table.dvt td{padding:2.5px 6px}}
+/* v18.1 Police Entries */
+body.pe label:has(#oCur),body.pe label:has(#oMcc),body.pe label:has(#oSub),body.pe label:has(#oHeat),body.pe label:has(#oNoCg){display:none} #peCtl{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap} body:not(.pe) #peCtl{display:none}
+body.pe .tc text{font-size:15px} body.pe .tc text.on{font-weight:600;fill:var(--ink)} body.pe .tc text.ob{font-weight:700;fill:var(--ink)}
+.pek{display:flex;gap:20px;flex-wrap:wrap;font-size:16px;margin:2px 0 6px} .pek i{display:inline-block;width:18px;height:14px;border-radius:3px;margin-right:6px;vertical-align:-2px}
+table.pet{margin-top:16px} table.pet td{white-space:normal;vertical-align:top} table.pet td.n{white-space:nowrap} table.pet tr[data-pe]{cursor:pointer} table.pet tr[data-pe]:hover td{background:rgba(37,125,224,.09)}
+table.pet tr.peg td{font-weight:700;background:rgba(37,125,224,.14)} .pes{display:inline-block;color:#fff;border-radius:10px;padding:1px 9px;font-size:13px;font-weight:700;white-space:nowrap} .pel{color:#c62828;font-weight:700}
+[data-theme="dark"] .pel{color:#ff8a80} .peok{color:#2e7d32;font-weight:700} [data-theme="dark"] .peok{color:#81c784}
+.pef{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;font-size:14px} .pef label{display:flex;flex-direction:column;gap:3px;font-weight:600} .pef input,.pef select{font:inherit;font-weight:400;font-size:15px;padding:5px 8px;border:1px solid #c9b46a;border-radius:6px;background:#fff;color:#1a1a1a;color-scheme:light}
+@media print{.pef{display:none} table.pet tr{break-inside:avoid} table.pet tr.peg{break-after:avoid}}
 /* v18.0 Two Months Sales and Outstanding */
 body.s2o label:has(#oCur),body.s2o label:has(#oMcc),body.s2o label:has(#oSub),body.s2o label:has(#oHeat),body.s2o label:has(#oNoCg){display:none} body:not(.s2o) #soCtl{display:none}
 .sok{display:flex;gap:22px;flex-wrap:wrap;font-size:16px;margin:2px 0 6px} .sok i{display:inline-block;width:22px;height:14px;border-radius:3px;margin-right:7px;vertical-align:-2px}
@@ -325,6 +334,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
     <select id="rtMon" onchange="store('c40d_rtMon', this.value); render()" title="Month the cheque was returned"></select>
     <select id="rtOp" onchange="rtnPick(this.value)" title="Operation"></select></span>
   <span id="dvCtl"><select id="dvSel" onchange="store('c40d_dvSel', this.value); render()" title="Which collection is compared with the target"><option value="over">Collection: bills over the credit period</option><option value="all">Collection: all bills</option></select></span>
+  <span id="peCtl"><select id="peOp" onchange="PE = null; render()" title="Operation"></select><select id="peSt" onchange="PE = null; render()" title="Which cases"><option value="open">Open cases</option><option value="none">No police entry yet</option><option value="late">Update date passed</option><option value="Closed">Closed</option><option value="all">All cases</option></select><label title="Show every step of every case on the list"><input type="checkbox" id="peAll" onchange="render()">All steps</label><button id="peNew" onclick="peEdit(0)" hidden title="Add a police case">+ New case</button></span>
   <span id="soCtl"><select id="soMon" onchange="SOM = this.value; load()" title="The two months of sales"></select></span>
   <span id="tvCtl"><select id="tvWeek" onchange="store('c40d_tvWeek', this.value + '|' + tvToday()); load()" title="Week: Tuesday to Tuesday (ERP of the Tuesday, collections in the exports Wed to next Tue)"></select></span>
   <select id="units" onchange="render()"><option value="rs">Rs (as C40)</option><option value="mn">Rs Mn</option></select>
@@ -473,7 +483,7 @@ async function checkNew(force) {   // true = the figures were loaded again
     const ch = L.dates.filter(d => L.sig.get(d) !== DSIG.get(d)), moved = L.dates[0] !== was;
     const go = (moved && cur === was) || (newDay && cur !== L.dates[0]);
     if (!ch.length && !go && !newDay) { NEWWAIT = false; return false; }
-    if (DRE) { NEWWAIT = true; oldBar(); return false; }   // a remark is being typed: wait, only say so
+    if (DRE || (PE && (PE.edit || PEF.situation))) { NEWWAIT = true; oldBar(); return false; }   // a remark is being typed: wait, only say so
     NEWWAIT = false; ch.forEach(dropDay); dates = L.dates; DSIG = L.sig; DDAY = day;
     if (newDay) DDM = null;
     if (newDay) ['trMon', 'rtYear', 'rtMon'].forEach(id => { $(id).value = ''; });
@@ -485,7 +495,7 @@ async function checkNew(force) {   // true = the figures were loaded again
 }
 async function refreshNow() { CGE = ''; TSM = null; if (!await checkNew(true)) load(); }
 function showNewest() {
-  if (NEWWAIT) { DRE = null; refreshNow(); return; }
+  if (NEWWAIT) { DRE = null; PE = null; refreshNow(); return; }
   $('trMon').value = ''; DDM = null; if (TVW && TVW.length) { $('tvWeek').value = TVW[0].w; store('c40d_tvWeek', ''); }
   pickDate(dates[0], $('wsel').value === ''); load();
 }
@@ -532,6 +542,7 @@ async function load() {
   if (curReport === 'rep') return loadRep();
   if (curReport === 'dvc') return loadDv();
   if (curReport === 's2o') return loadSo();
+  if (curReport === 'pe') return loadPe();
   const d = $('dsel').value; $('msg').textContent = '';
   // Without Cargills: every class rebuilt from that day's B2011 with the Cargills customers left out (view c40_class_no_cargills)
   // Last Week Compare: both dates from B2011 by one rule (c40_class_b2011), because the 30-11 C40 class summary was
@@ -618,12 +629,12 @@ function render() {
   document.body.classList.toggle('ws', curReport === 'ws');
   document.body.classList.toggle('dd', curReport === 'dd');
   document.body.classList.toggle('ts', tsRep()); document.body.classList.toggle('tsd', curReport === 'tsd');
-  document.body.classList.toggle('drill', curReport === 'dd' || curReport === 'ts' || (!!DR && (curReport === 'total' || curReport === 'lw')) || curReport === 'o60' || curReport === 'rep' || (curReport === 'rtn' && !!RO));   // long lists: fit the width and scroll
+  document.body.classList.toggle('drill', curReport === 'dd' || curReport === 'ts' || curReport === 'pe' || (!!DR && (curReport === 'total' || curReport === 'lw')) || curReport === 'o60' || curReport === 'rep' || (curReport === 'rtn' && !!RO));   // long lists: fit the width and scroll
   document.body.classList.toggle('o60', curReport === 'o60');
-  document.body.classList.toggle('dg', curReport === 'dg'); document.body.classList.toggle('dvc', curReport === 'dvc'); document.body.classList.toggle('s2o', curReport === 's2o');
+  document.body.classList.toggle('dg', curReport === 'dg'); document.body.classList.toggle('dvc', curReport === 'dvc'); document.body.classList.toggle('s2o', curReport === 's2o'); document.body.classList.toggle('pe', curReport === 'pe');
   document.body.classList.toggle('rep', curReport === 'rep');
   document.body.classList.toggle('rpf', curReport === 'rep' && !!$('rpOp').value);   // one operation picked: alone and larger
-  if (curReport !== 'ws' && curReport !== 'trend' && curReport !== 'dd' && curReport !== 'o60' && curReport !== 'dg' && curReport !== 'rep' && curReport !== 'ts' && curReport !== 'dvc' && curReport !== 's2o') $('ttip').hidden = true;
+  if (curReport !== 'ws' && curReport !== 'trend' && curReport !== 'dd' && curReport !== 'o60' && curReport !== 'dg' && curReport !== 'rep' && curReport !== 'ts' && curReport !== 'dvc' && curReport !== 's2o' && curReport !== 'pe') $('ttip').hidden = true;
   CHX = null;   // charts for Current View
   CSVX = null;   // extra CSV sections a report adds (e.g. the trend's daily figures, which are only drawn as charts)
   if (curReport === 'trend') return renderTrend();
@@ -638,6 +649,7 @@ function render() {
   if (curReport === 'rep') return renderRep();
   if (curReport === 'dvc') return renderDv();
   if (curReport === 's2o') return renderSo();
+  if (curReport === 'pe') return renderPe();
   if (DR) return renderDrill();
   const showCur = $('oCur').checked, mcc = $('oMcc').checked, subs = $('oSub').checked, heat = $('oHeat').checked;
   const cols = BANDS.filter(b => showCur || b[0] !== 'cur');
@@ -2091,7 +2103,7 @@ function renderWs() {
 function niceStep(x) { const p = Math.pow(10, Math.floor(Math.log10(x || 1))), f = x / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; }
 // hover tooltip for Week Summary charts (data-tip = "title|line|line")
 document.addEventListener('mousemove', e => {
-  if (curReport !== 'ws' && curReport !== 'dg' && curReport !== 'rep' && curReport !== 'dvc' && curReport !== 's2o') return;
+  if (curReport !== 'ws' && curReport !== 'dg' && curReport !== 'rep' && curReport !== 'dvc' && curReport !== 's2o' && curReport !== 'pe') return;
   const el = e.target.closest && e.target.closest('#board [data-tip]'), t = $('ttip');
   if (!el) { t.hidden = true; return; }
   const p = el.dataset.tip.split('|'); t.innerHTML = `<b>${p[0]}</b>` + p.slice(1).map(s => `<div>${s}</div>`).join('');
@@ -2424,6 +2436,112 @@ function renderSo() {
   [...CS.keys()].forEach(k => { if (live.has(k)) CS.set(k, live.get(k)); else CS.delete(k); });
   showSum(); fit();
 }
+// ---------- Police Entries (v18.1, Oshan 2027-01-02: "operation-wise, step by step comments: at which location and in what situation is it now") ----------
+// Tables police_cases / police_steps (Supabase/125), read with police_board(date). The newest step = where the case is now. Outstanding Edit on
+// the operation adds steps; HR staff cases, new cases, changing a case and deleting a step = admins. ERP now = open bills and cheques of the
+// customer + its journals in the "Police Entry" account of the chosen export.
+const PEST = [['To submit', '#c62828'], ['With legal officer', '#b45309'], ['Police entry made', '#1d6fc4'], ['Court case', '#6a4ce2'], ['Paying', '#2e7d32'], ['Closed', '#616161']];
+const PEG = [['MT Colombo', ['MT']], ['MT Colombo Horeca', ['MTH']], ['MT Kandy', ['MTK', 'MTKH']], ['CBL Colombo', ['CBL']], ['CBL Kandy', ['CBK']], ['CBL Galle', ['CBG']], ['Ambewela Colombo', ['AMB']], ['Ambewela Kandy', ['AMBK']], ['Ambewela Jaffna', ['JFN']],
+  ['Ice Tube', ['ICE', 'ICEK']], ['GT Gothatuwa', ['DEP']], ['GT Kandy', ['KDY']], ['GT Madawala', ['MDW']], ['PLT', ['PLT']], ['HR', []]];
+let PED = null, PE = null, PEF = {}, PEX = null, PEM = '';   // data; open box {id, edit}; what is typed in it; step waiting for a second Delete click; message
+const peCol = s => (PEST.find(x => x[0] === s) || PEST[0])[1], peNow = c => c.steps[0] || {stage: 'To submit', situation: ''}, peShut = c => peNow(c).stage === 'Closed';
+const peNone = c => ['To submit', 'With legal officer'].includes(peNow(c).stage), peLate = c => !peShut(c) && peNow(c).next_date && peNow(c).next_date < tvToday();
+async function loadPe() {
+  $('msg').textContent = ''; const d = $('dsel').value, tk = LT;
+  try { const r = await api('/rest/v1/rpc/police_board?p_date=' + d); if (tk !== LT) return; PED = {...r, d}; } catch (x) { $('msg').textContent = 'Could not load: ' + x.message; return; }
+  render();
+}
+function peOpen(id) {   // open a case: the form starts from its newest step
+  PEX = null; PEM = ''; if (PE && PE.id === id && !PE.edit) { PE = null; return render(); }
+  const c = PED.cases.find(x => x.id === id), n = peNow(c); PE = {id}; PEF = {stage: n.stage, place: n.place || '', case_no: n.case_no || '', situation: '', next_date: ''}; render(); const t = $('peTxt'); if (t) t.focus();
+}
+function peEdit(id) {
+  const c = PED.cases.find(x => x.id === id) || {}; PEX = null; PEM = ''; PE = {id, edit: true};
+  PEF = {grp: c.grp || ($('peOp').value !== 'ALL' ? $('peOp').value : ''), title: c.title || '', kind: c.kind || 'Customer', amount: c.amount == null ? '' : String(c.amount), officer: c.officer || '', submitted: c.submitted || '', entry_date: c.entry_date || '', erp_customers: (c.erp_customers || []).join('; '), erp_refs: (c.erp_refs || []).join('; '), situation: ''}; render();
+}
+const peIn = (k, label, type, extra) => `<label>${label}<input ${type ? `type="${type}"` : ''} value="${esc(PEF[k] || '')}" oninput="PEF['${k}'] = this.value" ${extra || ''}></label>`;
+const peSel = (k, label, O) => `<label>${label}<select onchange="PEF['${k}'] = this.value">${O.map(o => `<option${o === PEF[k] ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
+function peSteps(c, del) {
+  const S = [...c.steps].reverse();
+  return S.map((s, i) => `<div class="ici"><b>Step ${i + 1}</b> <em class="pes" style="background:${peCol(s.stage)};font-style:normal">${esc(s.stage)}</em> <b>${esc(s.place || '')}</b> ${esc(s.case_no || '')} <span>${esc(s.by_name || '')} · ${fmtT(s.at)}</span>${s.next_date ? ` <span>· next update ${fmtD(s.next_date)}</span>` : ''}<div>${esc(s.situation)}</div>` +
+    (del && PED.admin && S.length > 1 ? `<button data-ped="${s.id}">${PEX === s.id ? 'Click again to delete' : 'Delete'}</button>` : '') + '</div>').join('');
+}
+function peForm(c) {   // new case (c = null) or changed case, admins only
+  return `<div class="icbox"><div class="ich">${c ? 'Change case · ' + esc(c.title) : 'New police case'}</div><div class="pef">${peSel('grp', 'Operation', PEF.grp && PEG.some(g => g[0] === PEF.grp) ? PEG.map(g => g[0]) : ['', ...PEG.map(g => g[0])])}${peIn('title', 'Customer / person and issue', '', 'maxlength="150" size="38"')}${peSel('kind', 'Type', ['Customer', 'Staff'])}${peIn('amount', 'Amount (Rs)', '', 'inputmode="decimal" size="14"')}${peIn('officer', 'Officer', '', 'maxlength="60" size="16"')}
+    ${peIn('submitted', 'Submitted date', 'date')}${peIn('entry_date', 'Police entry date', 'date')}${peIn('erp_customers', 'Customer name in the ERP (; between names)', '', 'size="38"')}${peIn('erp_refs', 'Police Entry journal nos (; between)', '', 'size="30"')}</div>
+    ${c ? '' : `<textarea maxlength="1000" placeholder="Situation now" oninput="PEF.situation = this.value">${esc(PEF.situation)}</textarea>`}
+    <div class="icb"><button class="sv" data-pec="1">Save</button><button data-pex="1">Close</button><span id="peMsg">${esc(PEM)}</span></div></div>`;
+}
+function peBox(c) {
+  if (PE.edit) return peForm(c);
+  return `<div class="icbox"><div class="ich">${esc(c.title)} · ${esc(c.grp)}</div>${peSteps(c, true)}` + (!c.edit ? `<div class="icb"><button data-pex="1">Close</button><span>View only: you can read the steps of this operation, not add them</span></div></div>` :
+    `<div class="pef">${peSel('stage', 'Stage now', PEST.map(x => x[0]))}${peIn('place', 'Location (police station / court)', '', 'maxlength="120" size="30"')}${peIn('case_no', 'Entry / case no', '', 'maxlength="80" size="24"')}${peIn('next_date', 'Next update date', 'date', `min="${tvToday()}"`)}</div>
+    <textarea id="peTxt" maxlength="1000" placeholder="What is the situation now? (Ctrl+Enter = Save)" oninput="PEF.situation = this.value">${esc(PEF.situation)}</textarea>
+    <div class="icb"><button class="sv" data-pes="1">Save step ${c.steps.length + 1}</button><button data-pex="1">Close</button>${PED.admin ? `<button data-pee="${c.id}">Change case details</button>` : ''}<span id="peMsg">${esc(PEM)}</span></div></div>`);
+}
+const peSay = t => { PEM = t; const m = $('peMsg'); if (m) m.textContent = t; };
+const peErr = e => /row-level security/i.test(e.message) ? 'you have view only access to this operation' : e.message;
+async function peSaveStep() {
+  const s = (PEF.situation || '').trim(), nd = PEF.next_date || null; if (!s) return peSay('Type the situation first');
+  if (nd && (nd < tvToday() || +nd.slice(0, 4) > +tvToday().slice(0, 4) + 3)) return peSay('Check the next update date');
+  if (peSaveStep.busy) return; peSaveStep.busy = true; peSay('Saving…');
+  try { const id = PE.id; await apiSend('POST', '/rest/v1/police_steps', {case_id: id, stage: PEF.stage, place: PEF.place || null, case_no: PEF.case_no || null, situation: s, next_date: nd}); PEF.situation = ''; PEF.next_date = ''; PEM = 'Saved ✓'; await loadPe(); }
+  catch (e) { peSay('Could not save: ' + peErr(e)); } finally { peSaveStep.busy = false; }
+}
+async function peSaveCase() {
+  const list = s => (s || '').split(';').map(x => x.trim()).filter(Boolean), g = PEG.find(x => x[0] === PEF.grp), a = (PEF.amount || '').replace(/[,\s]/g, ''), id = PE.id;
+  if (!g) return peSay('Choose the operation'); if (!PEF.title.trim()) return peSay('Type the name'); if (a && !/^\d+(\.\d{1,2})?$/.test(a)) return peSay('The amount is not a number'); if (!id && !PEF.situation.trim()) return peSay('Type the situation now');
+  if (peSaveCase.busy) return; peSaveCase.busy = true; peSay('Saving…');
+  const o = {grp: g[0], ops: g[1], title: PEF.title.trim(), kind: PEF.kind, amount: a ? Number(a) : null, officer: PEF.officer.trim() || null, submitted: PEF.submitted || null, entry_date: PEF.entry_date || null, erp_customers: list(PEF.erp_customers), erp_refs: list(PEF.erp_refs)};
+  try {
+    if (id) await apiSend('PATCH', '/rest/v1/police_cases?id=eq.' + id, o);
+    else { const r = await apiSend('POST', '/rest/v1/police_cases', {...o, no: Math.max(0, ...PED.cases.map(c => c.no || 0)) + 1}); PE = {id: r[0].id, edit: true};
+      await apiSend('POST', '/rest/v1/police_steps', {case_id: r[0].id, stage: o.entry_date ? 'Police entry made' : o.submitted ? 'With legal officer' : 'To submit', situation: PEF.situation.trim()}); }
+    PE = null; await loadPe();
+  } catch (e) { peSay('Could not save: ' + peErr(e)); } finally { peSaveCase.busy = false; }
+}
+async function peDel(id) {
+  if (PEX !== id) { PEX = id; return render(); } PEX = null;
+  try { const r = await apiSend('DELETE', '/rest/v1/police_steps?id=eq.' + id); if (!r.length) throw new Error('only an admin can delete it'); PEM = 'Deleted'; await loadPe(); } catch (e) { PEM = 'Could not delete: ' + peErr(e); render(); }
+}
+document.addEventListener('click', e => {
+  if (curReport !== 'pe' || !e.target.closest) return;
+  if (e.target.closest('#board .icbox')) { const b = e.target.closest('button'), s = b && b.dataset; if (!b) return;
+    if (s.pes) peSaveStep(); else if (s.pec) peSaveCase(); else if (s.pex) { PE = null; render(); } else if (s.ped) peDel(+s.ped); else if (s.pee) peEdit(+s.pee); return; }
+  const r = e.target.closest('#board tr[data-pe]'); if (r) peOpen(+r.dataset.pe);
+});
+document.addEventListener('keydown', e => { if (curReport === 'pe' && e.ctrlKey && e.key === 'Enter' && e.target.id === 'peTxt') { e.preventDefault(); peSaveStep(); } });
+function renderPe() {
+  if (!PED) { $('board').innerHTML = '<div class="ttl"><div class="t1">POLICE ENTRIES</div><div class="t3">Loading…</div></div>'; fit(); return; }
+  const C = PED.cases, d = PED.d, gs = PEG.map(g => g[0]).filter(g => C.some(c => c.grp === g)), sel = $('peOp'), was = sel.value || 'ALL', sh = $('peSt').value;
+  sel.innerHTML = [['ALL', 'All operations'], ...gs.map(g => [g, g])].map(o => `<option value="${esc(o[0])}">${esc(o[1])}</option>`).join(''); sel.value = gs.includes(was) ? was : 'ALL'; $('peNew').hidden = !PED.admin;
+  const op = sel.value, inOp = C.filter(c => op === 'ALL' || c.grp === op), open = inOp.filter(c => !peShut(c)), amt = L => Math.round(L.reduce((a, c) => a + Number(c.amount || 0), 0) * 100) / 100;
+  const L = inOp.filter(c => sh === 'all' || (sh === 'Closed' ? peShut(c) : !peShut(c) && (sh === 'open' || (sh === 'none' && peNone(c)) || (sh === 'late' && peLate(c))))), G = gs.filter(g => L.some(c => c.grp === g)), S5 = PEST.slice(0, 5);
+  // chart: open cases by operation, the bar split by the stage the case is in
+  const B = gs.map(g => ({g, L: open.filter(c => c.grp === g)})).filter(x => x.L.length).map(x => ({...x, t: amt(x.L)})).sort((a, b) => b.t - a.t), rh = 40, W0 = 1700, l0 = 190, t0 = 30, pw = W0 - l0 - 330, H0 = t0 + B.length * rh + 8;
+  const mx = Math.max(1, ...B.map(x => x.t)), st = niceStep(mx / 5), top = Math.ceil(mx / st) * st, X = v => v / top * pw; let g = '';
+  for (let v = 0; v <= top + 1; v += st) g += `<line class="${v ? 'gl' : 'ax'}" x1="${l0 + X(v)}" x2="${l0 + X(v)}" y1="${t0}" y2="${H0 - 8}"/><text x="${l0 + X(v)}" y="20" text-anchor="middle">${+(v / 1e6).toFixed(2)} Mn</text>`;
+  B.forEach((x, i) => { const y = t0 + i * rh + 6; let u = 0; g += `<text class="on" x="${l0 - 12}" y="${y + 18}" text-anchor="end">${esc(x.g)}</text>`;
+    S5.forEach(s => { const K = x.L.filter(c => peNow(c).stage === s[0]), v = amt(K); if (v > 0) g += `<rect data-tip="${esc(x.g)}|${s[0]}|${K.length} case${K.length > 1 ? 's' : ''}|Rs ${money(v)}" x="${l0 + X(u)}" y="${y}" width="${Math.max(1, X(v) - 2)}" height="26" rx="3" fill="${s[1]}"/>`; u += v; });
+    g += `<text class="ob" x="${l0 + X(x.t) + 10}" y="${y + 18}">${(x.t / 1e6).toFixed(2)} Mn · ${x.L.length} case${x.L.length > 1 ? 's' : ''}</text>`; });
+  const chart = B.length ? `<div class="tpanel" style="margin-top:14px"><div class="pek">${S5.map(s => `<span><i style="background:${s[1]}"></i>${s[0]}</span>`).join('')}</div><svg class="tc" viewBox="0 0 ${W0} ${H0}" role="img" aria-label="Open police cases by operation and stage">${g}</svg></div>` : '';
+  CHX = B.length ? [{k: 'stack', t: 'Open police cases by operation and stage (Rs)', side: 2, cats: B.map(x => x.g), ser: S5.map(s => ({n: s[0], c: s[1], v: B.map(x => amt(x.L.filter(c => peNow(c).stage === s[0])))}))}] : null;
+  const dt = x => x ? fmtD(x) : '-', num = v => v == null ? '<td class="n z">-</td>' : `<td class="n${Math.abs(v) < 0.5 ? ' z' : ''}">${money(Number(v))}</td>`, SP = 11, all = $('peAll').checked;
+  const row = c => { const n = peNow(c), on = PE && PE.id === c.id, paid = c.erp != null && Math.abs(c.erp) < 0.5 && !peShut(c);
+    return `<tr data-pe="${c.id}" title="Click: see every step and add a new one"><td class="n">${c.no || ''}</td><td class="c">${esc(c.title)} <small>${c.kind}</small></td>${num(c.amount)}${paid ? '<td class="n"><span class="peok">0 · cleared</span></td>' : num(c.erp)}<td><span class="pes" style="background:${peCol(n.stage)}">${esc(n.stage)}</span></td><td>${esc(n.place || '-')}</td><td>${esc(n.case_no || '-')}</td><td>${dt(c.entry_date)}</td><td>${esc(c.officer || '-')}</td><td>${n.next_date ? `<span${peLate(c) ? ' class="pel"' : ''}>${fmtD(n.next_date)}${peLate(c) ? ' passed' : ''}</span>` : '-'}</td><td>${esc(n.situation)} <small>💬 ${c.steps.length}</small></td></tr>` +
+      (on ? `<tr class="ice"><td colspan="${SP}">${peBox(c)}</td></tr>` : all ? `<tr class="ice"><td colspan="${SP}"><div class="icbox">${peSteps(c)}</div></td></tr>` : ''); };
+  const table = `<table class="tva pet"><thead><tr><th>No</th><th style="text-align:left">Customer / person</th><th>Amount</th><th>ERP now</th><th>Stage now</th><th>Location</th><th>Entry / case no</th><th>Police entry date</th><th>Officer</th><th>Next update</th><th style="text-align:left">Situation now</th></tr></thead><tbody>${G.map(x => { const K = L.filter(c => c.grp === x);
+      return `<tr class="peg"><td></td><td class="c">${esc(x)} · ${K.length} case${K.length > 1 ? 's' : ''}</td>${num(amt(K))}<td colspan="8"></td></tr>${K.map(row).join('')}`; }).join('')}
+    <tr class="total"><td></td><td class="c">Total · ${L.length} case${L.length === 1 ? '' : 's'}</td>${num(amt(L))}<td colspan="8"></td></tr></tbody></table>`;
+  const A = op === 'ALL' ? PED.acc : [], acc = !A.length ? '' : `<table class="tva" style="margin-top:16px;width:auto"><thead><tr><th style="text-align:left">"Police Entry" account in the ERP</th><th>Balance</th><th>Of a case above</th><th>No case named yet</th></tr></thead><tbody>${A.map(a => `<tr><td class="c">${esc(a.customer)} <small>${esc(a.class)}</small></td>${num(a.total)}${num(a.linked)}${num(a.total - a.linked)}</tr>`).join('')}
+    <tr class="total"><td class="c">Total</td>${num(A.reduce((s, a) => s + Number(a.total), 0))}${num(A.reduce((s, a) => s + Number(a.linked), 0))}${num(A.reduce((s, a) => s + a.total - a.linked, 0))}</tr></tbody></table>`;
+  const no = open.filter(peNone), late = open.filter(peLate), ct = open.filter(c => peNow(c).stage === 'Court case'), cs = L => L.length + ' case' + (L.length === 1 ? '' : 's'), tile = (c, k, v, p) => `<div class="tile"${c ? ` style="--c:${c}"` : ''}><div class="k">${k}</div><div class="v">${v}</div><div class="p">${p}</div></div>`;
+  const tiles = !$('oTiles').checked ? '' : `<div class="tiles">${tile('', 'Open cases', open.length, 'Rs ' + money(amt(open)))}${tile('#c62828', 'No police entry yet', cs(no), 'Rs ' + money(amt(no)))}${tile('#6a4ce2', 'In court', cs(ct), 'Rs ' + money(amt(ct)))}${tile('#b45309', 'Update date passed', cs(late), late.length ? 'Rs ' + money(amt(late)) : 'none')}${tile('#616161', 'Closed', cs(inOp.filter(peShut)), '')}</div>`;
+  $('board').innerHTML = `<div class="ttl"><div class="t0">Iceman · Main Dashboard</div><div class="t1">POLICE ENTRIES</div><div class="t2">${op === 'ALL' ? 'All operations' : esc(op)} · ERP on ${fmtD(d)}</div><div class="t3">Where each case is now and its situation, step by step</div></div>
+    ${tiles}${PE && PE.edit && !PE.id ? peForm(null) : ''}${chart}${table}${acc}
+    <div class="foot"><div></div><div>Click a case to see its steps and add a new one · Stage, location and situation = the newest step · Amount = as given by the operation · ERP now = open bills and cheques of the customer and its journals in the Police Entry account, - = not linked to an ERP customer · Source: Police Entry Summary, IMS, C40</div></div>`;
+  CS.clear(); showSum(); fit();
+}
 // ---------- Rep Breakdown report (v7.15, Oshan 2026-12-03: "operation-wise rep breakdown") ----------
 // View c40_rep_ageing (Supabase/59, /60 from 2026-12-05): that day's B2011 by class and rep. Rep = the invoice's SalesRep in that
 // day's C40 B2002 (c40_b2002, Push-C40ToIMS.ps1), else the customers.csv MainRep (c40_customer_rep, Push-WeekDataToIMS.ps1);
@@ -2573,7 +2691,7 @@ function fit() {
   oldBar();
   const tl = !ACC.all && document.querySelector('#board .ttl'); if (tl && !tl.querySelector('.accn')) tl.insertAdjacentHTML('beforeend', '<div class="t3 accn" style="font-weight:700">' + esc($('accTag').textContent) + '</div>');   // printed reports say whose operations they hold
   const b = $('board'), pres = document.body.classList.contains('present');
-  const bw = bfOn() ? 1600 : curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : curReport === 'ws' ? 2300 : curReport === 'dg' ? 2000 : curReport === 'dvc' ? 2500 : curReport === 's2o' ? 1800 : curReport === 'rep' ? ($('rpOp').value ? 1300 : 2000) : curReport === 'dd' || curReport === 'ts' ? 1700 : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
+  const bw = bfOn() ? 1600 : curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : curReport === 'ws' ? 2300 : curReport === 'dg' ? 2000 : curReport === 'dvc' ? 2500 : curReport === 's2o' || curReport === 'pe' ? 1800 : curReport === 'rep' ? ($('rpOp').value ? 1300 : 2000) : curReport === 'dd' || curReport === 'ts' ? 1700 : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
   b.style.transform = 'none'; b.style.width = bw + 'px';
   // a wide table (Present mode uses larger fonts) can be wider than the board: widen the board to the content so nothing is cut
   const cw = Math.max(...[...b.querySelectorAll('table, svg, .tiles')].map(e => e.scrollWidth + 44), 0);
@@ -3197,7 +3315,8 @@ const REPORTS = [['total', 'All Operation Total', 'C40 ageing summary by class, 
   ['ts', 'Truck Shortages', 'Shortages still to be recovered by operation and age (Over 30 / 60 / 90 / 120), month by month and day by day; click an operation for persons and items', 'TS'],
   ['tsd', 'Truck Shortages Day Summary', 'One page for the day: before, new, cleared, remaining', 'SD'],
   ['dvc', 'Daily Target vs Collection', 'Outstanding over the credit period against the collection, day by day from Monday to Sunday, by operation', 'DT'],
-  ['s2o', 'Two Months Sales and Outstanding', 'Sales of the previous two months and how much of them is still unpaid, by operation; older bills apart', '2M']];
+  ['s2o', 'Two Months Sales and Outstanding', 'Sales of the previous two months and how much of them is still unpaid, by operation; older bills apart', '2M'],
+  ['pe', 'Police Entries', 'Police and court cases by operation: where each case is, its situation now and every step; click a case to add a step', 'PE']];
 let curReport = REPORTS.some(r => r[0] === store('c40d_report')) ? store('c40d_report') : 'total';
 function listReports() {
   const opNow = curReport === 'trend' ? ($('trOp').value || store('c40d_trOp') || 'ALL') : null;
