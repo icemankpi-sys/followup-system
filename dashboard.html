@@ -327,6 +327,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
   <button class="stp" onclick="step(1)" title="Previous date (←)">◀</button>
   <select id="dsel" onchange="load()"></select>
   <button class="stp" onclick="step(-1)" title="Next date (→)">▶</button>
+  <span id="colCtl"></span>
   <span id="trCtl"><select id="trOp" onchange="store('c40d_trOp', this.value); render()" title="Operation"></select>
     <select id="trMon" onchange="store('c40d_trMon', this.value); render()" title="Month for the trend line"></select></span>
   <span id="ddCtl"><select id="ddOp" onchange="store('c40d_ddOp', this.value); render()" title="Operation"></select><select id="ddMon" onchange="DDM = this.value; render()" title="Month"></select></span>
@@ -365,7 +366,9 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
 <button id="pbtn" onclick="present(false)">Exit (Esc)</button>
 </div>
 
+<script>if (/[?&]set=col\b/.test(location.search)) document.write('<script src="ims-coldash.js?v=1"><\/script>');</script>   <!-- v21.0: Account > Daily Collection with this interface -->
 <script>
+const COL = window.COLD || null;   // v21.0: the Daily Collection reports (ims-coldash.js)
 const URL_ = 'https://wsskyomrvhcfpsdukwaw.supabase.co';
 const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Indzc2t5b21ydmhjZnBzZHVrd2F3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM0NjczNDIsImV4cCI6MjEwOTA0MzM0Mn0.IztfmYjaxoxcNFr8JDc-e6rtidcNeicmjy5pGJBoP0Y';
 const $ = id => document.getElementById(id);
@@ -396,7 +399,7 @@ function showSum() {
   b.innerHTML = `<span>${CS.size} cell${CS.size > 1 ? 's' : ''} selected</span><b>Sum Rs ${money(t)}${$('units').value === 'mn' && curReport !== 'trend' && curReport !== 'rtn' ? ' Mn' : ''}</b><button onclick="clearCells()" title="Clear the selected cells">Clear</button>`;
 }
 try { sess = JSON.parse(localStorage.getItem('fu_session') || 'null'); } catch (e) {}
-const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
+const store = (k, v) => { if (COL && k !== 'c40d_theme') k = k.replace('c40d_', 'c40x_'); try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
 
 // ---------- API (same sign-in as the IMS app) ----------
 // the IMS app (and this page inside it) share one login in localStorage: always take the newest copy first, so the two
@@ -441,7 +444,7 @@ $('lpass').addEventListener('keydown', e => { if (e.key === 'Enter') signIn(); }
 
 // ---------- data ----------
 async function start() {
-  $('login').hidden = true; $('app').hidden = false;
+  $('login').hidden = true; $('app').hidden = false; if (COL) return COL.start();
   try {
     // v8.4 (Supabase/69): Outstanding access is by operation; the database sends only the rows this user may open
     ACC = await api('/rest/v1/rpc/c40_my_access');
@@ -476,7 +479,7 @@ function pickDate(d, all) {   // week list and date list again, on this date
 }
 function dropDay(d) { TSM = null; [TC, RC, DRC, DRR, O6C, RPC, TSC].forEach(M => [...M.keys()].forEach(k => { if (String(k).includes(d)) M.delete(k); })); loadDrReps.k = ''; }
 async function checkNew(force) {   // true = the figures were loaded again
-  if (DBUSY || !dates.length || !sess || (!force && (document.hidden || Date.now() - DLAST < 20000))) return false;
+  if (COL || DBUSY || !dates.length || !sess || (!force && (document.hidden || Date.now() - DLAST < 20000))) return false;
   DBUSY = true; DLAST = Date.now();
   try {
     const L = await dayList(); if (!L.dates.length) return false;
@@ -501,7 +504,7 @@ function showNewest() {
   pickDate(dates[0], $('wsel').value === ''); load();
 }
 function oldBar() {   // called by fit(), so after every render
-  const b = $('oldBar'); if (!dates.length) { b.hidden = true; return; }
+  const b = $('oldBar'); if (COL || !dates.length) { b.hidden = true; return; }
   let t = '', am = false; const n = dates[0], d = $('dsel').value, tv = curReport === 'tva' || curReport === 'dg';
   if (NEWWAIT) t = 'A newer C40 upload is ready. Save your remark first, then load it.';
   else if (tv) { if (TVW && TVW.length && $('tvWeek').value && $('tvWeek').value !== TVW[0].w) t = `OLD WEEK: this is the week from Tue ${fmtD($('tvWeek').value)}. The newest week starts Tue ${fmtD(TVW[0].w)}.`; }
@@ -532,6 +535,7 @@ function fillDates(pick) {
 }
 function weekChange() { fillDates(null); load(); }
 async function load() {
+  if (COL) return COL.load();
   const tk = ++LT;
   if (curReport === 'trend' || curReport === 'dd') return loadTrend();
   if (curReport === 'rtn') return loadRtn();
@@ -608,7 +612,7 @@ function lastWeek(d) {
   const t = day0(d); t.setDate(t.getDate() - 7); const lo = day0(d); lo.setDate(lo.getDate() - 14);
   return dates.find(x => x <= iso(t) && x > iso(lo)) || null;   // dates are newest first
 }
-function step(k) { const l = shown(), i = l.indexOf($('dsel').value) + k; if (i >= 0 && i < l.length) { $('dsel').value = l[i]; load(); } }
+function step(k) { if (COL) return COL.step(k); const l = shown(), i = l.indexOf($('dsel').value) + k; if (i >= 0 && i < l.length) { $('dsel').value = l[i]; load(); } }
 
 // ---------- view ----------
 const fmtD = d => { const [y, m, x] = d.split('-'); return `${x}-${m}-${y}`; };
@@ -622,6 +626,7 @@ function money(v) {
 const sum = (list, k) => Math.round(list.reduce((a, r) => a + Number(r[k] || 0), 0) * 100) / 100;
 
 function render() {
+  if (COL) return COL.render();
   parCtl.style.display = DR && (curReport === 'total' || curReport === 'lw') ? '' : 'none';
   cgCtl.style.display = curReport === 'total' && !DR ? '' : 'none';
   document.body.classList.toggle('trend', curReport === 'trend');
@@ -2697,10 +2702,10 @@ function fit() {
   oldBar();
   const tl = !ACC.all && document.querySelector('#board .ttl'); if (tl && !tl.querySelector('.accn')) tl.insertAdjacentHTML('beforeend', '<div class="t3 accn" style="font-weight:700">' + esc($('accTag').textContent) + '</div>');   // printed reports say whose operations they hold
   const b = $('board'), pres = document.body.classList.contains('present');
-  const bw = bfOn() ? 1600 : curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : curReport === 'ws' ? 2300 : curReport === 'dg' ? 2000 : curReport === 'dvc' ? 2500 : curReport === 's2o' || curReport === 'pe' ? 1800 : curReport === 'rep' ? ($('rpOp').value ? 1300 : 2000) : curReport === 'dd' || curReport === 'ts' ? 1700 : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
+  const bw = COL ? COL.width() : bfOn() ? 1600 : curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : curReport === 'ws' ? 2300 : curReport === 'dg' ? 2000 : curReport === 'dvc' ? 2500 : curReport === 's2o' || curReport === 'pe' ? 1800 : curReport === 'rep' ? ($('rpOp').value ? 1300 : 2000) : curReport === 'dd' || curReport === 'ts' ? 1700 : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
   b.style.transform = 'none'; b.style.width = bw + 'px';
   // a wide table (Present mode uses larger fonts) can be wider than the board: widen the board to the content so nothing is cut
-  const cw = Math.max(...[...b.querySelectorAll('table, svg, .tiles')].map(e => e.scrollWidth + 44), 0);
+  const cw = Math.max(...[...b.querySelectorAll('table, svg, .tiles')].filter(e => !e.closest('.colsc, .colprt, body.colm .colw, body.colm .col2')).map(e => e.scrollWidth + 44), 0);
   if (cw > bw) b.style.width = cw + 'px';
   // operation details (a long customer list): fit the width only and scroll down, also in Present mode (v7.11.1)
   const drill = document.body.classList.contains('drill');
@@ -2924,6 +2929,7 @@ function xlsxBuild(cv) {   // cv = Current View
     r += 3; }
   if (curReport === 'trend' || curReport === 'dd') place();
   const cvCell = (cell, base) => {   // exact figure behind the cell (data-v), in the unit shown; notes inside the cell stay as part of the number format
+    if (cell.dataset.x !== undefined) return {t: cell.dataset.x, s: {...base, wrap: undefined}};   // v21.0: text as given (account numbers keep their zeros)
     let s = cell.innerText; if (cell.tagName === 'TH') s = s.replace(/\s*[▼▲]\s*$/, ''); else if (cell.querySelector('.tw')) s = s.replace(/^\s*[▶▼]\s*/, ''); if (cell.querySelector('.ic0, .roadd')) s = ''; if (cell.querySelector('.rpgo')) s = s.replace(/\s*⤢[\s\S]*$/, '');
     const dm = s.trim().match(/^(\d\d)-(\d\d)-(\d{4})$/); if (dm) return {v: Date.UTC(+dm[3], dm[2] - 1, +dm[1]) / 864e5 + 25569, s: {...base, fmt: 'dd\\-mm\\-yyyy'}};
     const dv = cell.dataset.v !== undefined ? cell.dataset.v : cell.dataset.e; if (dv === undefined) return val(s, base);
@@ -2948,6 +2954,7 @@ function xlsxBuild(cv) {   // cv = Current View
           else if (curReport === 'lw' && i % 4 === 3 && g(i - 2) != null && g(i - 1) != null && Math.abs(g(i - 2) - g(i - 1) - v) < 0.011) F(i, `${a(i - 2)}-${a(i - 1)}`);
           else if (curReport === 'dg' && (A.get(i - 1) || [])[1] && g(i - 2) != null && i - 2 > first && Math.abs(Math.max(0, g(first) - g(i - 2)) - v) < 0.011) F(i, `MAX(0,${a(first)}-${a(i - 2)})`); }); }
       if (!lv && curReport === 'dvc') A.forEach(([v, p], i) => { const c = A.get(i - 1), g = A.get(i - 2); if (p && c && g && !c[1] && !g[1] && g[0]) { const n = cvCol(i - 1) + (rr + 1), m = cvCol(i - 2) + (rr + 1); rows[rr][i].f = `IF(${m}=0,0,(${n}-${m})/${m})`; rows[rr][i].v = (c[0] - g[0]) / g[0]; } });
+      if (COL && !lv) COL.xl(t, rows[rr], rr, cvCol);
       if (lv) lvl[rr] = lv; else { const k = rw.classList; T.push({r: rr, cg: k.contains('cgr') ? (k.contains('w') ? 'w' : k.contains('n') ? 'n' : 'g') : '', k: k.contains('cgr') ? 'x' : k.contains('total') ? 't' : k.contains('sub') ? 's' : k.contains('subl') ? 'x' : k.contains('rpo') ? 'g' : 'i', c: nums}); }
       rr++; };
     const walk = (tb, c0, lv) => [...tb.rows].filter(rw => rw.offsetParent !== null && !rw.classList.contains('ice')).forEach(rw => {
@@ -2972,7 +2979,7 @@ function xlsxBuild(cv) {   // cv = Current View
         while (occ[(r0 + ri) + ',' + c]) c++;
         const cs = cell.colSpan || 1, rs = cell.rowSpan || 1, base = cellStyle(cell); wkEdge(rw, base);
         if (cs === 1 && cell.innerText.replace(/\s+/g, ' ').trim().length > 40) base.wrap = 1;   // long text wraps inside the column
-        const x = val(cell.innerText, base);
+        const x = cell.dataset.x !== undefined ? {t: cell.dataset.x, s: {...base, wrap: undefined}} : val(cell.innerText, base);
         put(r0 + ri, c, {...x, s: styleId(x.s)});
         for (let i = 0; i < rs; i++) for (let j = 0; j < cs; j++) { occ[(r0 + ri + i) + ',' + (c + j)] = 1; if (i || j) put(r0 + ri + i, c + j, {t: '', s: styleId(base)}); }
         if (cs > 1 || rs > 1) merges.push([r0 + ri, c, r0 + ri + rs - 1, c + cs - 1]);
@@ -2990,7 +2997,7 @@ function xlsxBuild(cv) {   // cv = Current View
   if (TR) TL.forEach(([tr, tc, v]) => { const C = TR.c; let hit = null;
     for (let n = 1; n <= 5 && !hit; n++) for (let i = 0; i + n <= C.length && !hit; i++) { const w = C.slice(i, i + n); if (w.every((y, k) => !k || y[0] === w[k - 1][0] + 1) && Math.abs(w.reduce((a, y) => a + y[1], 0) - v) <= 0.51) hit = w; }
     if (hit) { const o = rows[tr][tc], R0 = TR.r + 1; o.v = hit.reduce((a, y) => a + y[1], 0); o.f = hit.length === 1 ? cvCol(hit[0][0]) + R0 : `SUM(${cvCol(hit[0][0])}${R0}:${cvCol(hit[hit.length - 1][0])}${R0})`; } });
-  const ft = b.querySelector('.foot'); if ((cv || curReport === 'dd') && ft && ft.lastElementChild) { r++; FT = r; put(r, 0, {t: ft.lastElementChild.innerText.replace(/\s+/g, ' ').trim().split(' · ').filter(x => !/^Click /.test(x)).join(' · '), s: styleId({sz: 8, color: 'FF7A8A9A', wrap: 1})}); if (tw > 1) merges.push([r, 0, r, tw - 1]); r++; }
+  const ft = b.querySelector('.foot'); if ((cv || COL || curReport === 'dd') && ft && ft.lastElementChild) { r++; FT = r; put(r, 0, {t: ft.lastElementChild.innerText.replace(/\s+/g, ' ').trim().split(' · ').filter(x => !/^Click /.test(x)).join(' · '), s: styleId({sz: 8, color: 'FF7A8A9A', wrap: 1})}); if (tw > 1) merges.push([r, 0, r, tw - 1]); r++; }
   else if (ft) { r++; line(ft.innerText.replace(/\s+/g, ' '), {sz: 8, color: 'FF7A8A9A'}); }
   if (!tables.length && !(CSVX || []).length) { alert('This report has no table to download yet.'); return; }
 
@@ -3039,7 +3046,7 @@ function xlsxBuild(cv) {   // cv = Current View
     + `<cols>${wid.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w.toFixed(1)}" customWidth="1"/>`).join('')}</cols>`
     + `<sheetData>${sd}</sheetData>` + (merges.length ? `<mergeCells count="${merges.length}">${merges.map(([a, c1, a2, c2]) => `<mergeCell ref="${col(c1)}${a + 1}:${col(c2)}${a2 + 1}"/>`).join('')}</mergeCells>` : '')
     + `<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="${!cv && curReport === 'dd' && r <= 60 ? 1 : 0}"/>${CP.length && Math.min(...CP.map(x => x[1])) >= 30 ? `<rowBreaks count="1" manualBreakCount="1"><brk id="${Math.min(...CP.map(x => x[1]))}" max="16383" man="1"/></rowBreaks>` : ''}${CP.length ? '<drawing r:id="rId1"/>' : ''}@@SPK@@</worksheet>`;
-  const title = cv && DR && (curReport === 'total' || curReport === 'lw') ? DR.cls : $('rtitle').innerText.replace(/^Main Dashboard\s*·\s*/, ''), sname = xe(title.replace(/[\[\]:*?\/\\]/g, ' ').slice(0, 31));
+  const title = cv && DR && (curReport === 'total' || curReport === 'lw') ? DR.cls : $('rtitle').innerText.replace(/^(Main Dashboard|Account)\s*·\s*/, ''), sname = xe(title.replace(/[\[\]:*?\/\\]/g, ' ').slice(0, 31));
   const files = [
     ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
     ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
@@ -3259,8 +3266,8 @@ async function cmXlsx(sheets, file) {
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 function csvName(cv) {
-  const when = curReport === 'tva' || curReport === 'dg' ? 'week ' + ($('tvWeek').value || '') : curReport === 'ws' ? new Date().toISOString().slice(0, 10) : curReport === 'dd' ? ($('ddMon').value || 'all months') : ($('dsel').value || '');
-  return ($('rtitle').innerText.replace(/^Main Dashboard\s*·\s*/, '') + ' ' + (curReport === 'rtn' && RO ? RO.split('|')[1] + ' ' : curReport === 'ts' && TSO ? tsOpName(TSO) + ' ' : cv && DR && (curReport === 'total' || curReport === 'lw') ? DR.cls + ' ' : '') + when + (ncOn() ? ' without Cargills' : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const when = COL ? COL.when() : curReport === 'tva' || curReport === 'dg' ? 'week ' + ($('tvWeek').value || '') : curReport === 'ws' ? new Date().toISOString().slice(0, 10) : curReport === 'dd' ? ($('ddMon').value || 'all months') : ($('dsel').value || '');
+  return ($('rtitle').innerText.replace(/^(Main Dashboard|Account)\s*·\s*/, '') + ' ' + (curReport === 'rtn' && RO ? RO.split('|')[1] + ' ' : curReport === 'ts' && TSO ? tsOpName(TSO) + ' ' : cv && DR && (curReport === 'total' || curReport === 'lw') ? DR.cls + ' ' : '') + when + (ncOn() ? ' without Cargills' : '')).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 function downloadCsv() {
   const b = $('board'), L = [], q = s => b.querySelector(s);
@@ -3277,8 +3284,8 @@ function downloadCsv() {
   });
   (CSVX || []).forEach(x => { L.push(''); L.push(csvCell(x.title)); L.push(x.head.map(csvCell).join(',')); x.rows.forEach(r => L.push(r.map(csvCell).join(','))); });
   if (!tabs.length && !(CSVX || []).length) { alert('This report has no table to download yet.'); return; }
-  const when = curReport === 'tva' || curReport === 'dg' ? 'week ' + ($('tvWeek').value || '') : curReport === 'ws' ? new Date().toISOString().slice(0, 10) : curReport === 'dd' ? ($('ddMon').value || 'all months') : ($('dsel').value || '');
-  const name = ($('rtitle').innerText.replace(/^Main Dashboard\s*·\s*/, '') + ' ' + (curReport === 'rtn' && RO ? RO.split('|')[1] + ' ' : curReport === 'ts' && TSO ? tsOpName(TSO) + ' ' : '') + when +(ncOn() ? ' without Cargills' : ''))
+  const when = COL ? COL.when() : curReport === 'tva' || curReport === 'dg' ? 'week ' + ($('tvWeek').value || '') : curReport === 'ws' ? new Date().toISOString().slice(0, 10) : curReport === 'dd' ? ($('ddMon').value || 'all months') : ($('dsel').value || '');
+  const name = ($('rtitle').innerText.replace(/^(Main Dashboard|Account)\s*·\s*/, '') + ' ' + (curReport === 'rtn' && RO ? RO.split('|')[1] + ' ' : curReport === 'ts' && TSO ? tsOpName(TSO) + ' ' : '') + when +(ncOn() ? ' without Cargills' : ''))
     .replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
   const blob = new Blob(['﻿' + L.join('\r\n')], {type: 'text/csv;charset=utf-8'});   // BOM so Excel opens it as UTF-8
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name + '.csv';
@@ -3288,6 +3295,7 @@ function downloadCsv() {
 window.addEventListener('beforeprint', () => {
   // measured against 980 px (narrower than A4's 1062) so Letter paper, other margins or the printer's font rounding still fit;
   // on A4 the table (width 100%) stretches to the full page anyway
+  if (COL) document.body.classList.add('colpr');
   const b = $('board'), pw = 980, st = document.createElement('style');
   // copy of the print rules on a 1062 px stage; zoom is tried, measured and corrected until the board fits
   st.textContent = `#stage{width:${pw}px!important;padding:0!important} #board{border:0!important;padding:0!important;width:auto!important;transform:none!important;zoom:var(--pz,1)}
@@ -3299,11 +3307,11 @@ window.addEventListener('beforeprint', () => {
     const L = b.getBoundingClientRect().left, R = Math.max(...[...b.querySelectorAll('table, svg, .tiles')].map(e => e.getBoundingClientRect().right), L) - L;
     if (R <= pw + 1) break; z *= pw / R;
   }
-  if (curReport === 'tsd') for (let i = 0; i < 6; i++) { b.style.setProperty('--pz', z.toFixed(4)); const H = b.getBoundingClientRect().height; if (H <= 690) break; z *= Math.max(0.8, 690 / H); }   // Day Summary: always one A4 page
+  if (curReport === 'tsd' || curReport === 'wcol' || curReport === 'dcol') for (let i = 0; i < 6; i++) { b.style.setProperty('--pz', z.toFixed(4)); const H = (curReport === 'dcol' ? b.querySelector('.colpg').getBoundingClientRect().bottom - b.getBoundingClientRect().top : b.getBoundingClientRect().height); if (H <= 690) break; z *= Math.max(0.8, 690 / H); }   // Day Summary: always one A4 page
   if (z < 1) z *= 0.98;   // small safety margin for the printer's own rounding
   st.remove(); b.style.setProperty('--pz', z.toFixed(4)); fit();
 });
-window.addEventListener('afterprint', () => { $('board').style.removeProperty('--pz'); fit(); });
+window.addEventListener('afterprint', () => { document.body.classList.remove('colpr'); $('board').style.removeProperty('--pz'); fit(); });
 window.addEventListener('beforeprint', () => { $('board').style.transform = 'none'; $('stage').style.height = ''; });
 window.addEventListener('afterprint', fit);
 // ---------- Reports list (left bar) ----------
@@ -3323,13 +3331,14 @@ const REPORTS = [['total', 'All Operation Total', 'C40 ageing summary by class, 
   ['dvc', 'Daily Target vs Collection', 'Outstanding over the credit period against the collection, day by day from Monday to Sunday, by operation', 'DT'],
   ['s2o', 'Two Months Sales and Outstanding', 'Sales of the previous two months and how much of them is still unpaid, by operation; older bills apart', '2M'],
   ['pe', 'Police Entries', 'Police and court cases by operation: where each case is, its situation now and every step; click a case to add a step', 'PE']];
-let curReport = REPORTS.some(r => r[0] === store('c40d_report')) ? store('c40d_report') : 'total';
+if (COL) REPORTS.splice(0, REPORTS.length, ...COL.REP);
+let curReport = REPORTS.some(r => r[0] === store('c40d_report')) ? store('c40d_report') : REPORTS[0][0];
 function listReports() {
   const opNow = curReport === 'trend' ? ($('trOp').value || store('c40d_trOp') || 'ALL') : null;
   $('rlist').innerHTML = REPORTS.map((r, i) => `<button class="ri${r[0] === curReport ? ' on' : ''}" data-rep="${r[0]}"><i>${r[3]}</i><span>${i + 1}. ${esc(r[1])}<small>${esc(r[2])}</small></span></button>` +
     (r[0] === 'trend' ? `<div class="rsub"><div class="rsh">Operation</div>${(TROPS.length ? TROPS : [['ALL', 'All operations', 0]]).map(o =>
       `<button class="ro${o[2] ? ' in' : ''}${o[0] === opNow ? ' on' : ''}" data-op="${esc(o[0])}">${esc(o[1])}</button>`).join('')}</div>` : '')).join('');
-  $('rtitle').textContent = 'Main Dashboard · ' + REPORTS.find(r => r[0] === curReport)[1];
+  $('rtitle').textContent = (COL ? 'Account · ' : 'Main Dashboard · ') + REPORTS.find(r => r[0] === curReport)[1];
 }
 listReports();
 $('rlist').addEventListener('click', e => {
