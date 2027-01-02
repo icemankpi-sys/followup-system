@@ -1474,10 +1474,15 @@ let DRCF = '';   // v8.6 comment filter (Oshan 2026-12-15): '' = all customers, 
 function drCmSet(k) { DRCF = k; DRE = null; DRT = ''; DRD = null; DRN = 30; render(); }
 let DRB = new Set();   // v7.34 age band filter (Oshan 2026-12-12): bands chosen, empty = all bands
 const DRBG = [['o30', 'Over 30', ['d31_60', 'd61_90', 'd91_120', 'over120']], ['o60', 'Over 60', ['d61_90', 'd91_120', 'over120']], ['o90', 'Over 90', ['d91_120', 'over120']]];
+// v19.5 (Oshan 2027-01-02): the three CBL operations have a 45 day limit, so their age band filter splits 31-60 into 31-45 and 46-60 and has Over 45
+const is45 = () => !!DR && /^CBL (COLOMBO|KANDY|GALLE)$/i.test(DR.cls), B45 = [['d31_45', '31-45'], ['d46_60', '46-60']];
+const drBANDS = () => is45() ? BANDS.flatMap(b => b[0] === 'd31_60' ? B45 : [b]) : BANDS;
+const drGroups = () => is45() ? DRBG.flatMap(g => g[0] === 'o30' ? [[g[0], g[1], ['d31_45', 'd46_60', 'd61_90', 'd91_120', 'over120']], ['o45', 'Over 45', ['d46_60', 'd61_90', 'd91_120', 'over120']]] : [g]) : DRBG;
+const drBandF = d => { const b = drBand(d); return b === 'd31_60' && is45() ? (Number(d) <= 45 ? 'd31_45' : 'd46_60') : b; };   // band of a line for the filter
 const drbIs = a => DRB.size === a.length && a.every(k => DRB.has(k));
-const drbLabel = () => { if (!DRB.size) return ''; const g = DRBG.find(x => drbIs(x[2])); return g ? g[1] : BANDS.filter(b => DRB.has(b[0])).map(b => b[1]).join(' + '); };
+const drbLabel = () => { if (!DRB.size) return ''; const g = drGroups().find(x => drbIs(x[2])); return g ? g[1] : drBANDS().filter(b => DRB.has(b[0])).map(b => b[1]).join(' + '); };
 function drBandSet(k) {   // a band button switches that band on / off (several can be on); Over 30 / 60 / 90 choose their bands together; '' = all
-  const g = DRBG.find(x => x[0] === k);
+  const g = drGroups().find(x => x[0] === k);
   if (!k || (g && drbIs(g[2]))) DRB = new Set(); else if (g) DRB = new Set(g[2]); else if (DRB.has(k)) DRB.delete(k); else DRB.add(k);
   DRE = null; DRT = ''; DRD = null; DRN = 30; render();
 }
@@ -1632,21 +1637,21 @@ function renderDrill() {
   if (!L0) { $('board').innerHTML = `<div class="ttl"><div class="t1">${esc(DR.cls)} · CUSTOMER DETAILS</div><div class="t3">Loading…</div></div>`; fit(); return; }
   const LA0 = L0.filter(r => !nc || !CGRX.test(r.customer || ''));   // the whole operation (check against the main table)
   const rkey = d + '|' + DR.rk, JL = DRREP ? [] : drJournals(d), LA = DRREP ? LA0.filter(r => drRepOf(rkey, r) === DRREP) : JL.length ? LA0.concat(JL) : LA0, who = DRREP || DR.cls;   // the whole operation, or one rep (tiles)
-  const bf = DRB.size > 0, bl = drbLabel(), LB = bf ? LA.filter(r => !isJ(r) && DRB.has(drBand(r.days))) : LA, JC = JL.length > 0 && !bf;   // age band filter: only the invoices in the chosen bands
+  const bf = DRB.size > 0, bl = drbLabel(), LB = bf ? LA.filter(r => !isJ(r) && DRB.has(drBandF(r.days))) : LA, JC = JL.length > 0 && !bf;   // age band filter: only the invoices in the chosen bands
   const dlN = {over: 0, week: 0, later: 0, none: 0}; LB.forEach(r => dlN[drDlOf(r)]++);
   const dll = DRDF ? DRDL_B.find(x => x[0] === DRDF)[1] : '', L = DRDF ? LB.filter(r => drDlOf(r) === DRDF || (DRE && DRE.k === icKey(DR.company, r.customer || '(no name)', r.ref_no || ''))) : LB;   // deadline filter; the invoice being commented stays until its box is closed
   // with a filter: the chosen bands only (one band = just its total column)
-  const BK = BANDS.map(b => b[0]), cols = bf ? (DRB.size > 1 ? BANDS.filter(b => DRB.has(b[0])) : []) : [...BANDS.filter(b => showCur || b[0] !== 'cur'), ...(JC ? [['jn', 'Journal (net)']] : [])];
+  const BK = [...BANDS, ...B45].map(b => b[0]), cols = bf ? (DRB.size > 1 ? drBANDS().filter(b => DRB.has(b[0])) : []) : [...BANDS.filter(b => showCur || b[0] !== 'cur'), ...(JC ? [['jn', 'Journal (net)']] : [])];
   if (!JC && DRSORT === 'jn') DRSORT = 'total';
   if (bf && !['name', 'total', 'n', 'old'].includes(DRSORT) && !cols.some(b => b[0] === DRSORT)) DRSORT = 'total';
   const agg = (name, ls) => { const o = {name, lines: ls, n: ls.length, nj: 0, jn: 0, total: 0, old: 0}; BK.forEach(b => o[b] = 0);
-    ls.forEach(r => { const v = Number(r.remaining); o.total += v; if (isJ(r)) { o.jn += v; o.nj++; return; } o[drBand(r.days)] += v; o.old = Math.max(o.old, Number(r.days || 0)); });
+    ls.forEach(r => { const v = Number(r.remaining); o.total += v; if (isJ(r)) { o.jn += v; o.nj++; return; } o[drBand(r.days)] += v; if (drBandF(r.days) !== drBand(r.days)) o[drBandF(r.days)] += v; o.old = Math.max(o.old, Number(r.days || 0)); });
     if (ls.length && o.nj === ls.length) o.old = Math.max(...ls.map(r => Number(r.days || 0)));   // journals only
     o.o30 = o.d31_60 + o.d61_90 + o.d91_120 + o.over120; o.o60 = o.o30 - o.d31_60; o.o90 = o.o60 - o.d61_90; return o; };
   const byC = new Map(); L.forEach(r => { const c = r.customer || '(no name)'; if (!byC.has(c)) byC.set(c, []); byC.get(c).push(r); });
   const all = [...byC.entries()].map(([c, ls]) => agg(c, ls)), T = agg('Total', L), TA = L === LA ? T : agg('All', LA), nAll = new Set(LA.map(r => r.customer || '(no name)')).size;
   const q = DRQ.trim().toUpperCase();
-  const SK = {name: ['Customer', null], ...Object.fromEntries(BANDS.map(b => [b[0], [b[1]]])), jn: ['Journal (net)'], total: [bf ? bl : 'Total'], n: ['Invoices'], old: ['Oldest (days)']};
+  const SK = {name: ['Customer', null], ...Object.fromEntries([...BANDS, ...B45].map(b => [b[0], [b[1]]])), jn: ['Journal (net)'], total: [bf ? bl : 'Total'], n: ['Invoices'], old: ['Oldest (days)']};
   // comments on the customer's invoices shown here; the customer being commented stays in the list until its box is closed
   all.forEach(c => c.cm = icCount(DR.company, c.name, c.lines)); const nCm = all.filter(c => c.cm > 0).length;
   DRL = all.filter(c => (!q || c.name.toUpperCase().includes(q)) && (!DRCF || (c.cm > 0) === (DRCF === 'yes') || (DRE && DRE.cu === c.name)))
@@ -1681,7 +1686,7 @@ function renderDrill() {
       c.lines.slice().sort((x, y) => Number(y.days || 0) - Number(x.days || 0)).map(r => { const v = Number(r.remaining), a = Number(r.amount || 0), b = drBand(r.days), iid = 'i|' + c.name + '|' + r.ref_no;
         const ic = icRow(DR.company, DR.cls, c.name, r.ref_no || '', 10), cmCell = ic.cell, box = ic.box;
         return `<tr${ic.attrs}><td class="l">${esc(r.ref_no || '')}</td><td class="l">${esc(r.txn_type || '')}</td><td>${r.txn_date ? fmtD(String(r.txn_date)) : ''}</td><td>${r.due_date ? fmtD(String(r.due_date)) : ''}</td>` +
-          `<td class="n${shade(b, 1)}">${Number(r.days || 0)}</td><td>${BANDS.find(x => x[0] === b)[1]}</td><td class="n" data-e="${a}">${rs(a)}</td><td class="n${a - v > 0.5 ? '' : ' z'}" data-e="${Math.round((a - v) * 100) / 100}">${rs(a - v)}</td>` +
+          `<td class="n${shade(b, 1)}">${Number(r.days || 0)}</td><td>${bf ? drBANDS().find(x => x[0] === drBandF(r.days))[1] : BANDS.find(x => x[0] === b)[1]}</td><td class="n" data-e="${a}">${rs(a)}</td><td class="n${a - v > 0.5 ? '' : ' z'}" data-e="${Math.round((a - v) * 100) / 100}">${rs(a - v)}</td>` +
           `<td class="n${CS.has('#dr|' + DR.rk + '|' + iid) ? ' cs' : ''}"${ck(iid, v)}>${rs(v)}</td>${cmCell}</tr>${box}`; }).join('') + '</tbody></table></td></tr>';
   });
   const totRow = (label, o, id) => `<tr class="total"><td></td><td>${label}</td>${cols.map(b => num(id, b[0], o[b[0]])).join('')}` +
@@ -1721,8 +1726,8 @@ function renderDrill() {
       <span>${DRL.length === all.length ? all.length + ' customers' : DRL.length + ' of ' + all.length + ' customers'}${par ? ' in ' + DRV0.length + ' lines (' + nPar + ' parents) · click a parent for its outlets' : ''} · click a customer for its invoices · click a heading to sort</span></div>
     <div class="drbar"><b class="lb">Sales rep:</b><span id="drRepBox" style="display:contents">${drRepHtml()}</span></div>
     <div class="drbar"><b class="lb">Age band (days):</b><button class="${bf ? '' : 'on'}" onclick="drBandSet('')" title="All age bands">All</button>
-      ${BANDS.filter(b => b[0] !== 'cur' || showCur || DRB.has('cur')).map(b => `<button class="${DRB.has(b[0]) ? 'on' : ''}" onclick="drBandSet('${b[0]}')" title="Click: show / hide this band (several can be chosen)">${b[1]}</button>`).join('')}<i class="sep"></i>
-      ${DRBG.map(g => `<button class="${drbIs(g[2]) ? 'on' : ''}" onclick="drBandSet('${g[0]}')" title="Click: only the invoices ${g[1].toLowerCase()} days">${g[1]}</button>`).join('')}
+      ${drBANDS().filter(b => b[0] !== 'cur' || showCur || DRB.has('cur')).map(b => `<button class="${DRB.has(b[0]) ? 'on' : ''}" onclick="drBandSet('${b[0]}')" title="Click: show / hide this band (several can be chosen)">${b[1]}</button>`).join('')}<i class="sep"></i>
+      ${drGroups().map(g => `<button class="${drbIs(g[2]) ? 'on' : ''}" onclick="drBandSet('${g[0]}')" title="Click: only the invoices ${g[1].toLowerCase()} days">${g[1]}</button>`).join('')}
       ${bf ? `<span>${bl}: Rs ${rs(T.total)} · ${all.length} of ${nAll} customers · ${T.n} invoices · ${TA.total ? (T.total / TA.total * 100).toFixed(1) : 0}% of ${esc(who)}</span>` : ''}</div>
     <div class="drbar"><b class="lb">Comments:</b><button class="${DRCF ? '' : 'on'}" onclick="drCmSet('')">All customers</button><button class="${DRCF === 'yes' ? 'on' : ''}" onclick="drCmSet('yes')" title="Every customer with a comment on an open invoice (no top-30 limit)">💬 With comments (${nCm})</button><button class="${DRCF === 'no' ? 'on' : ''}" onclick="drCmSet('no')" title="Customers without any comment on their open invoices">No comment (${all.length - nCm})</button></div>
     <div class="drbar"><b class="lb">Deadline:</b><button class="${DRDF ? '' : 'on'}" onclick="drDlSet('')">All invoices</button>${DRDL_B.map(([k, l]) => `<button class="${DRDF === k ? 'on' : ''}" onclick="drDlSet('${k}')" title="Click: only the invoices with this deadline status (number of invoices; counted from today)"${k === 'over' && dlN.over && DRDF !== k ? ' style="color:#c62828;border-color:#c62828;font-weight:700"' : ''}>${k === 'over' ? '⏰ ' : ''}${l} (${dlN[k]})</button>`).join('')}
@@ -3178,7 +3183,7 @@ async function cuBuild(d) {
   const pm = one && $('oPar').checked ? parentMap([...new Set(D.L.filter(r => !fr || (!isJ(r) && drRepOf(rk, r) === fr)).map(r => r.customer || '(no name)'))]) : null;
   const {L, opOf, cmOf, dlOf, txt, cmp, co, cl, mcc, nc, jt} = D, num = v => Number(v || 0);
   const O = new Map();   // operation -> customer -> {l: invoices}
-  L.forEach(r => { if ((isJ(r) && (fb.size || fr)) || (fb.size && !fb.has(drBand(r.days))) || (fr && drRepOf(rk, r) !== fr) || (fd && dlState(dlOf(cmOf(r)))[0] !== fd)) return; const o = opOf(r), c = r.customer || '(no name)';
+  L.forEach(r => { if ((isJ(r) && (fb.size || fr)) || (fb.size && !fb.has(drBandF(r.days))) || (fr && drRepOf(rk, r) !== fr) || (fd && dlState(dlOf(cmOf(r)))[0] !== fd)) return; const o = opOf(r), c = r.customer || '(no name)';
     if (!O.has(o)) O.set(o, new Map()); const m = O.get(o); if (!m.has(c)) m.set(c, {cu: c, l: [], t: 0, a: 0, old: 0, cm: 0, ci: 0}); const g = m.get(c), seen = new Set(), cm = cmOf(r).filter(x => { const k = (x.by_name || '') + '|' + x.comment.trim() + '|' + fmtT(x.at).slice(0, 10); return !seen.has(k) && seen.add(k); });   // the same text saved twice by one person on one day = one comment
     g.l.push({r, cm}); g.t += num(r.remaining); g.a += num(r.amount); g.old = Math.max(g.old, num(r.days)); g.cm += cm.length; if (cm.length) g.ci++; });
   const ops = [...O.entries()].map(([n, m]) => { const C = [...m.values()].filter(g => (!fq || g.cu.toUpperCase().includes(fq) || (pm && String(pm.get(g.cu) || '').includes(fq))) && (!fc || (g.cm > 0) === (fc === 'yes'))).sort((a, b) => b.t - a.t || cmp(a.cu, b.cu));
@@ -3191,12 +3196,12 @@ async function cuBuild(d) {
   const used = new Set(['summary']), sheetName = n => { const s = n.replace(/[\[\]:*?\/\\']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || 'Operation'; let x = s, i = 2; while (used.has(x.toLowerCase())) x = s.slice(0, 28) + ' ' + i++; used.add(x.toLowerCase()); return x; };
   const name = sc === 'ALL' ? (ACC.all ? 'All operations' : 'My operations') : cl || co + ' all classes', fdl = fd ? DRDL_B.find(x => x[0] === fd)[1] : '', flt = [fr ? 'sales rep ' + fr : '', fl ? fl + ' days only' : '', fd ? 'deadline ' + fdl.toLowerCase() : '', fc === 'yes' ? 'customers with comments' : fc ? 'customers without comments' : '', fq ? 'search "' + DRQ.trim() + '"' : '', pm ? 'Outlet Parent (one line for each chain)' : ''].filter(Boolean).join(', ');
   const sub = `Open invoices as at ${fmtD(d)} (C40 B2011) · downloaded ${new Date().toLocaleString('en-GB')}${nc ? ' · without Cargills' : ''}${mcc || one ? '' : ' · MCC Colombo not included'}${flt ? ' · filter: ' + flt : ''}`;
-  const bn = k => BANDS.find(x => x[0] === k)[1];
+  const bn = k => [...BANDS, ...B45].find(x => x[0] === k)[1];
   const sheets = ops.map(o => { const mx = Math.max(2, ...o.C.map(g => Math.max(...g.l.map(x => x.cm.length)))), bl = [...Array(mx - 1)].fill(''), rows = [];
     const cust = (g, i, up) => {
       rows.push({t: 1, ...(up ? {lv: 1, hide: 1, col: 1} : pm ? {col: 1} : {}), a: [up ? '' : {i: i + 1}, g.cu, {i: g.l.length}, '', '', '', '', {i: g.old}, '', {m: g.a}, {m: g.a - g.t}, {m: g.t}, g.cm ? g.cm + (g.cm === 1 ? ' comment' : ' comments') + ' on ' + g.ci + (g.ci === 1 ? ' invoice' : ' invoices') : '', ...bl]});
       g.l.sort((x, y) => num(y.r.days) - num(x.r.days) || cmp(x.r.ref_no, y.r.ref_no)).forEach(x => { const r = x.r;
-        rows.push({lv: up ? 2 : 1, ...(pm ? {hide: 1} : {}), a: ['', {g: g.cu}, '', r.ref_no, r.txn_type, {d: r.txn_date}, {d: r.due_date}, {i: num(r.days)}, bn(drBand(r.days)), {m: r.amount}, {m: num(r.amount) - num(r.remaining)}, {m: r.remaining}, ...[...Array(mx)].map((_, j) => ({w: x.cm[j] ? txt(x.cm[j]) : ''}))]}); }); };
+        rows.push({lv: up ? 2 : 1, ...(pm ? {hide: 1} : {}), a: ['', {g: g.cu}, '', r.ref_no, r.txn_type, {d: r.txn_date}, {d: r.due_date}, {i: num(r.days)}, bn(fb.size ? drBandF(r.days) : drBand(r.days)), {m: r.amount}, {m: num(r.amount) - num(r.remaining)}, {m: r.remaining}, ...[...Array(mx)].map((_, j) => ({w: x.cm[j] ? txt(x.cm[j]) : ''}))]}); }); };
     (o.C.P || o.C).forEach((g, i) => { if (!g.kids) { cust(g, i); return; }
       rows.push({t: 2, col: 1, a: [{i: i + 1}, `${g.cu} (${g.kids.length} outlet${g.kids.length === 1 ? '' : 's'})`, {i: g.q}, '', '', '', '', {i: g.old}, '', {m: g.a}, {m: g.a - g.t}, {m: g.t}, g.cm ? g.cm + (g.cm === 1 ? ' comment' : ' comments') + ' on ' + g.ci + (g.ci === 1 ? ' invoice' : ' invoices') : '', ...bl]}); g.kids.forEach(k => cust(k, 0, 1)); });
     return {name: sheetName(o.n), title: o.n + ' · Customers and open invoices', sub, freeze: 2, filter: 1, rows,
