@@ -176,6 +176,11 @@ table.tva td.pc{font-weight:700}
 body.dvc label:has(#oCur),body.dvc label:has(#oMcc),body.dvc label:has(#oSub),body.dvc label:has(#oHeat){display:none} body:not(.dvc) #dvCtl{display:none}
 table.dvt td.c small,table.dvt th small{font-weight:400;color:var(--mute);font-size:.8em} table.dvt th small{color:inherit} table.dvt th.on{box-shadow:inset 0 -4px 0 #f9a825} table.dvt td.pc{font-weight:600}
 @media print{table.dvt.p2{margin-top:0;break-before:page} table.dvt tr,.dvch .tpanel{break-inside:avoid} .dvch{margin-top:8px;gap:10px} body.dvc .tiles{margin:8px 0;gap:8px} body.dvc .tile{padding:4px 10px} body.dvc .tile .p{font-size:11px} body.dvc .foot{font-size:10px;margin-top:6px} table.dvt th,table.dvt td{padding:2.5px 6px}}
+/* v18.0 Two Months Sales and Outstanding */
+body.s2o label:has(#oCur),body.s2o label:has(#oMcc),body.s2o label:has(#oSub),body.s2o label:has(#oHeat),body.s2o label:has(#oNoCg){display:none} body:not(.s2o) #soCtl{display:none}
+.sok{display:flex;gap:22px;flex-wrap:wrap;font-size:16px;margin:2px 0 6px} .sok i{display:inline-block;width:22px;height:14px;border-radius:3px;margin-right:7px;vertical-align:-2px}
+body.s2o .tc text{font-size:15px} body.s2o .tc text.on{font-size:16px;font-weight:600;fill:var(--ink)} body.s2o .tc text.ob{font-size:15px;font-weight:700;fill:var(--ink)} body.s2o .sow{background:#fff3cd;color:#5d4300;border-radius:8px;padding:8px 14px;margin-top:10px;font-size:16px}
+@media print{body.s2o .tpanel{break-inside:avoid} body.s2o svg.tc{height:auto;max-height:118mm} body.s2o table.sot{break-before:page} body.s2o table.sot tr{break-inside:avoid}}
 .tr2{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:16px}
 .tpanel{border:1px solid var(--line);border-radius:8px;padding:12px 14px 6px}
 .tpanel h3{margin:0;font-size:18px;color:var(--ink)} .tpanel .sub{font-size:13px;color:var(--mute);margin:2px 0 6px}
@@ -320,6 +325,7 @@ body.present #pbtn{display:block} #pbtn:hover{opacity:1}
     <select id="rtMon" onchange="store('c40d_rtMon', this.value); render()" title="Month the cheque was returned"></select>
     <select id="rtOp" onchange="rtnPick(this.value)" title="Operation"></select></span>
   <span id="dvCtl"><select id="dvSel" onchange="store('c40d_dvSel', this.value); render()" title="Which collection is compared with the target"><option value="over">Collection: bills over the credit period</option><option value="all">Collection: all bills</option></select></span>
+  <span id="soCtl"><select id="soMon" onchange="SOM = this.value; load()" title="The two months of sales"></select></span>
   <span id="tvCtl"><select id="tvWeek" onchange="store('c40d_tvWeek', this.value + '|' + tvToday()); load()" title="Week: Tuesday to Tuesday (ERP of the Tuesday, collections in the exports Wed to next Tue)"></select></span>
   <select id="units" onchange="render()"><option value="rs">Rs (as C40)</option><option value="mn">Rs Mn</option></select>
   <label><input type="checkbox" id="oCur" onchange="render()">Current column</label>
@@ -525,6 +531,7 @@ async function load() {
   if (curReport === 'dg') return loadDg();
   if (curReport === 'rep') return loadRep();
   if (curReport === 'dvc') return loadDv();
+  if (curReport === 's2o') return loadSo();
   const d = $('dsel').value; $('msg').textContent = '';
   // Without Cargills: every class rebuilt from that day's B2011 with the Cargills customers left out (view c40_class_no_cargills)
   // Last Week Compare: both dates from B2011 by one rule (c40_class_b2011), because the 30-11 C40 class summary was
@@ -613,10 +620,10 @@ function render() {
   document.body.classList.toggle('ts', tsRep()); document.body.classList.toggle('tsd', curReport === 'tsd');
   document.body.classList.toggle('drill', curReport === 'dd' || curReport === 'ts' || (!!DR && (curReport === 'total' || curReport === 'lw')) || curReport === 'o60' || curReport === 'rep' || (curReport === 'rtn' && !!RO));   // long lists: fit the width and scroll
   document.body.classList.toggle('o60', curReport === 'o60');
-  document.body.classList.toggle('dg', curReport === 'dg'); document.body.classList.toggle('dvc', curReport === 'dvc');
+  document.body.classList.toggle('dg', curReport === 'dg'); document.body.classList.toggle('dvc', curReport === 'dvc'); document.body.classList.toggle('s2o', curReport === 's2o');
   document.body.classList.toggle('rep', curReport === 'rep');
   document.body.classList.toggle('rpf', curReport === 'rep' && !!$('rpOp').value);   // one operation picked: alone and larger
-  if (curReport !== 'ws' && curReport !== 'trend' && curReport !== 'dd' && curReport !== 'o60' && curReport !== 'dg' && curReport !== 'rep' && curReport !== 'ts' && curReport !== 'dvc') $('ttip').hidden = true;
+  if (curReport !== 'ws' && curReport !== 'trend' && curReport !== 'dd' && curReport !== 'o60' && curReport !== 'dg' && curReport !== 'rep' && curReport !== 'ts' && curReport !== 'dvc' && curReport !== 's2o') $('ttip').hidden = true;
   CHX = null;   // charts for Current View
   CSVX = null;   // extra CSV sections a report adds (e.g. the trend's daily figures, which are only drawn as charts)
   if (curReport === 'trend') return renderTrend();
@@ -630,6 +637,7 @@ function render() {
   if (curReport === 'dg') return renderDg();
   if (curReport === 'rep') return renderRep();
   if (curReport === 'dvc') return renderDv();
+  if (curReport === 's2o') return renderSo();
   if (DR) return renderDrill();
   const showCur = $('oCur').checked, mcc = $('oMcc').checked, subs = $('oSub').checked, heat = $('oHeat').checked;
   const cols = BANDS.filter(b => showCur || b[0] !== 'cur');
@@ -2083,7 +2091,7 @@ function renderWs() {
 function niceStep(x) { const p = Math.pow(10, Math.floor(Math.log10(x || 1))), f = x / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; }
 // hover tooltip for Week Summary charts (data-tip = "title|line|line")
 document.addEventListener('mousemove', e => {
-  if (curReport !== 'ws' && curReport !== 'dg' && curReport !== 'rep' && curReport !== 'dvc') return;
+  if (curReport !== 'ws' && curReport !== 'dg' && curReport !== 'rep' && curReport !== 'dvc' && curReport !== 's2o') return;
   const el = e.target.closest && e.target.closest('#board [data-tip]'), t = $('ttip');
   if (!el) { t.hidden = true; return; }
   const p = el.dataset.tip.split('|'); t.innerHTML = `<b>${p[0]}</b>` + p.slice(1).map(s => `<div>${s}</div>`).join('');
@@ -2353,6 +2361,69 @@ function renderDv() {
 window.addEventListener('beforeprint', () => { if (curReport === 'dvc' && DVD) { DVP = true; render(); } });   // before the listener that measures the print width
 window.addEventListener('afterprint', () => { if (DVP) { DVP = false; render(); } });
 
+// ---------- Two Months Sales and Outstanding (v18.0, Oshan 2027-01-02: "previous 2 months sale, and the current outstanding inside it") ----------
+// Per operation: sales of two whole months (C40 Sales By Customer Details, credit notes off, with VAT) and, inside that bar, the bills of those
+// months that are still open in the export of the chosen date. Older bills, returned cheques and newer bills apart: all together = the outstanding.
+// Function c40_sales_out (Supabase/124). SOM = the later of the two months (yyyy-mm-01); opens on the last two closed months before the date.
+let SOD = null, SOM = '';
+const soAdd = (m, k) => { const x = day0(m); x.setDate(1); x.setMonth(x.getMonth() + k); return iso(x); };
+const soName = (m, y) => day0(m).toLocaleString('en-US', y ? {month: 'short', year: 'numeric'} : {month: 'short'});
+async function loadSo() {
+  $('msg').textContent = '';
+  const d = $('dsel').value, tk = LT, def = soAdd(d, -1); if (!SOM || SOM > def) SOM = def;
+  try {
+    const A = await api('/rest/v1/rpc/c40_sales_asof?p_last=' + SOM); if (tk !== LT) return;
+    const lo = A.length ? soAdd(A.map(x => x.first_month).sort().pop(), 1) : def, O = []; for (let m = def; m >= lo && O.length < 12; m = soAdd(m, -1)) O.push(m);   // both months must be loaded for both companies
+    if (!O.includes(SOM)) O.unshift(SOM);
+    $('soMon').innerHTML = O.map(m => `<option value="${m}"${m === SOM ? ' selected' : ''}>${soName(soAdd(m, -1))} + ${soName(m, 1)}</option>`).join('');
+    const [l, r] = await Promise.all([api('/rest/v1/c40_week_lines?select=ord,line,company,parent,credit_days&credit_days=not.is.null&order=ord'), api(`/rest/v1/rpc/c40_sales_out?p_date=${d}&p_last=${SOM}`)]);
+    if (tk !== LT) return;
+    l.forEach(x => { if (x.parent && !l.some(p => p.ord === x.parent)) x.parent = null; });
+    SOD = {d, m: SOM, l, r, a: A};
+  } catch (x) { $('msg').textContent = 'Could not load: ' + x.message; return; }
+  render();
+}
+function renderSo() {
+  if (!SOD) { $('board').innerHTML = '<div class="ttl"><div class="t1">TWO MONTHS SALES AND OUTSTANDING</div><div class="t3">Loading…</div></div>'; fit(); return; }
+  const {d, m, l: L, r: R, a: A} = SOD, m1 = soAdd(m, -1), n1 = soName(m1), n2 = soName(m), two = `${n1} + ${soName(m, 1)}`, r2 = x => Math.round(x * 100) / 100;
+  const V = new Map(R.map(x => { const g = k => x[k] == null ? null : Number(x[k]), s = x.s1 == null || x.s2 == null ? null : r2(g('s1') + g('s2')), o = r2(g('o1') + g('o2'));
+    return [x.ord, {s1: g('s1'), s2: g('s2'), s, o1: g('o1'), o2: g('o2'), o, old: g('old'), rtn: g('rtn'), nw: g('newer'), t: g('total')}]; }));
+  const M = L.filter(x => !x.parent), T = {}; ['s1', 's2', 's', 'o1', 'o2', 'o', 'old', 'rtn', 'nw', 't'].forEach(k => { const v = M.map(x => V.get(x.ord)[k]); T[k] = k[0] === 's' && v.some(y => y == null) ? null : r2(v.reduce((a, y) => a + (y || 0), 0)); });
+  const pct = v => v.s > 0 ? v.o / v.s * 100 : null, pT = p => p == null ? '-' : p.toFixed(1) + '%';
+  const nx = soAdd(m, 1), lim = (x => { x.setDate(2); return iso(x); })(day0(nx)), cos = new Set(L.map(x => x.company)), part = A.filter(x => cos.has(x.company) && (!x.as_of || x.as_of < lim));
+  const over = L.some(x => { const v = V.get(x.ord); return v.s != null && v.o > v.s; });
+  // chart: one group per main operation, largest sales first; the wide bar = sales, the dark part inside it = still unpaid, the thin bar = older bills and returned cheques
+  const G = [...M].sort((a, b) => (V.get(b.ord).s || 0) - (V.get(a.ord).s || 0)), rh = 50, W0 = 1700, l0 = 250, rt = 330, t0 = 30, pw = W0 - l0 - rt, H0 = t0 + G.length * rh + 8;
+  const ov = v => r2(v.old + v.rtn), mx = Math.max(1, ...G.map(x => { const v = V.get(x.ord); return Math.max(v.s || 0, v.o, ov(v)); })), st = niceStep(mx / 6), top = Math.ceil(mx / st) * st, X = v => v / top * pw, mn = v => (v / 1e6).toFixed(1) + ' Mn';
+  let g = ''; for (let v = 0; v <= top + 1; v += st) g += `<line class="${v ? 'gl' : 'ax'}" x1="${l0 + X(v)}" x2="${l0 + X(v)}" y1="${t0}" y2="${H0 - 8}"/><text x="${l0 + X(v)}" y="20" text-anchor="middle">${+(v / 1e6).toFixed(2)} Mn</text>`;
+  G.forEach((x, i) => { const v = V.get(x.ord), y = t0 + i * rh + 6, w = X(v.s || 0), u = X(v.o), e = l0 + Math.max(w, u, X(ov(v))) + 10;
+    g += `<g data-tip="${esc(x.line)}|Sales ${n1} Rs ${v.s1 == null ? '-' : money(v.s1)}|Sales ${n2} Rs ${v.s2 == null ? '-' : money(v.s2)}|Still unpaid of ${n1} Rs ${money(v.o1)}|Still unpaid of ${n2} Rs ${money(v.o2)}|Older bills and returned cheques Rs ${money(ov(v))}|Outstanding now Rs ${money(v.t)}"><rect x="0" y="${y - 6}" width="${W0}" height="${rh}" fill="transparent"/>
+      <text class="on" x="${l0 - 12}" y="${y + 18}" text-anchor="end">${esc(x.line)}</text>
+      <rect x="${l0}" y="${y}" width="${w}" height="25" rx="3" fill="var(--s1)" opacity=".28"/><rect x="${l0}" y="${y + 4}" width="${u}" height="17" rx="2" fill="var(--s1)"/>
+      <rect x="${l0}" y="${y + 28}" width="${X(ov(v))}" height="8" rx="2" fill="var(--s2)"/>
+      <text class="ob" x="${e}" y="${y + 17}">${mn(v.o)} of ${v.s == null ? '-' : mn(v.s)} · ${pT(pct(v))}</text><text x="${e}" y="${y + 36}">older ${mn(ov(v))}</text></g>`; });
+  const chart = `<div class="tpanel" style="margin-top:14px"><div class="sok"><span><i style="background:var(--s1);opacity:.28"></i>Sales of ${two}</span><span><i style="background:var(--s1)"></i>Still unpaid of those sales</span><span><i style="background:var(--s2);height:8px;vertical-align:1px"></i>Older bills and returned cheques</span></div>
+    <svg class="tc" viewBox="0 0 ${W0} ${H0}" role="img" aria-label="Sales of ${two} and the part still unpaid, by operation">${g}</svg></div>`;
+  const mc = (k, v, c) => v == null ? `<td class="n z${c || ''}">-</td>` : `<td class="n${Math.abs(v) < 0.5 ? ' z' : ''}${c || ''}${CS.has('#so|' + k) ? ' cs' : ''}" data-cell="#so|${k}" data-v="${v}">${money(v)}</td>`;
+  const row = (nm, k, v, c) => `<tr class="${c}"><td class="c">${nm}</td>${mc(k + '|s1', v.s1, ' bl')}${mc(k + '|s2', v.s2)}${mc(k + '|s', v.s)}${mc(k + '|o1', v.o1, ' bl')}${mc(k + '|o2', v.o2)}${mc(k + '|o', v.o)}<td class="n pc">${pT(pct(v))}</td>${mc(k + '|old', v.old, ' bl')}${mc(k + '|rtn', v.rtn)}${mc(k + '|nw', v.nw)}${mc(k + '|t', v.t, ' bl')}</tr>`;
+  const table = `<table class="tva sot" style="margin-top:16px"><thead><tr><th rowspan="2" style="text-align:left">Operation</th><th class="bh bl" colspan="3">Sales with VAT</th><th class="bh bl" colspan="4">Still unpaid of those sales</th><th class="bh bl" colspan="3">Other outstanding</th><th class="bl" rowspan="2">Outstanding<br>now</th></tr>
+    <tr><th class="bl">${n1}</th><th>${n2}</th><th>Two months</th><th class="bl">${n1}</th><th>${n2}</th><th>Two months</th><th>% of sales</th><th class="bl">Older bills</th><th>Returned cheques</th><th>After ${n2}</th></tr></thead>
+    <tbody>${L.map(x => row(esc(x.line), x.ord, V.get(x.ord), (x.parent ? 'subl' : '') + (x.ord === 17 ? ' gap' : ''))).join('')}${row('Total', 'T', T, 'total')}</tbody></table>`;
+  CHX = [{k: 'col', t: `Sales of ${two} and what is still unpaid (Rs)`, side: 2, cats: G.map(x => x.line), ser: [{n: 'Sales', c: '#a9cdf5', v: G.map(x => V.get(x.ord).s)}, {n: 'Still unpaid of those sales', c: 'var(--s1)', v: G.map(x => V.get(x.ord).o)}, {n: 'Older bills and returned cheques', c: 'var(--s2)', v: G.map(x => ov(V.get(x.ord)))}]}];
+  const tile = (c, k, v, p) => `<div class="tile"${c ? ` style="--c:${c}"` : ''}><div class="k">${k}</div><div class="v">${v}</div><div class="p">${p}</div></div>`, rs = v => v == null ? '-' : 'Rs ' + money(v), sh = v => T.t ? (v / T.t * 100).toFixed(1) + '% of the outstanding' : '';
+  const tiles = !$('oTiles').checked ? '' : `<div class="tiles">${tile('', 'Sales, ' + two, rs(T.s), 'with VAT, credit notes taken off')}${tile('#1757ac', 'Still unpaid of those sales', rs(T.o), pT(pct(T)) + ' of the sales')}${tile('#ef6c00', 'Older bills and returned cheques', rs(ov(T)), sh(ov(T)))}${tile('#6a4ce2', 'Outstanding now', rs(T.t), 'on ' + fmtD(d))}</div>`;
+  const warn = T.s == null ? `<div class="sow"><b>The sales of ${two} are not loaded for every operation.</b> Load them from C40 Sales By Customer Details.</div>` : part.length ? `<div class="sow"><b>${n2} sales are not complete:</b> ${part.map(x => `${x.company} sales come from the export of ${x.as_of ? fmtD(x.as_of) : '-'}`).join(', ')}, so the last days of ${n2} are missing. Sales are too low and the % too high until a newer sales export is loaded.</div>` : '';
+  const notes = ['Sales = C40 Sales By Customer Details, credit notes taken off, with VAT', `Still unpaid = open invoices dated in ${two} in the C40 export of ${fmtD(d)}, before credit notes and advances that are not set off yet`,
+    'The outstanding = still unpaid + older bills + returned cheques + bills after the two months; no journals', 'Total = main lines (Modern Trade = MT + Horeca rows); classes outside the operation list (YARA, CRYSBRO, MCC ...) are left out']; if (over) notes.push('Over 100% = more is open than the net sales loaded: sales days missing, or credit notes not set off against the bills');
+  $('board').innerHTML = `
+    <div class="ttl"><div class="t0">Iceman · Main Dashboard</div><div class="t1">TWO MONTHS SALES AND OUTSTANDING</div>
+      <div class="t2">Sales ${two} · outstanding on ${fmtD(d)}</div><div class="t3">How much of the last two months' sales is still unpaid, by operation</div></div>
+    ${tiles}${warn}${chart}${table}
+    <div class="foot"><div></div><div>${notes.join(' · ')} · Source: C40 · IMS</div></div>`;
+  const live = new Map([...$('board').querySelectorAll('td[data-cell]')].map(td => [td.dataset.cell, Number(td.dataset.v)]));
+  [...CS.keys()].forEach(k => { if (live.has(k)) CS.set(k, live.get(k)); else CS.delete(k); });
+  showSum(); fit();
+}
 // ---------- Rep Breakdown report (v7.15, Oshan 2026-12-03: "operation-wise rep breakdown") ----------
 // View c40_rep_ageing (Supabase/59, /60 from 2026-12-05): that day's B2011 by class and rep. Rep = the invoice's SalesRep in that
 // day's C40 B2002 (c40_b2002, Push-C40ToIMS.ps1), else the customers.csv MainRep (c40_customer_rep, Push-WeekDataToIMS.ps1);
@@ -2502,7 +2573,7 @@ function fit() {
   oldBar();
   const tl = !ACC.all && document.querySelector('#board .ttl'); if (tl && !tl.querySelector('.accn')) tl.insertAdjacentHTML('beforeend', '<div class="t3 accn" style="font-weight:700">' + esc($('accTag').textContent) + '</div>');   // printed reports say whose operations they hold
   const b = $('board'), pres = document.body.classList.contains('present');
-  const bw = bfOn() ? 1600 : curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : curReport === 'ws' ? 2300 : curReport === 'dg' ? 2000 : curReport === 'dvc' ? 2500 : curReport === 'rep' ? ($('rpOp').value ? 1300 : 2000) : curReport === 'dd' || curReport === 'ts' ? 1700 : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
+  const bw = bfOn() ? 1600 : curReport === 'lw' ? 2150 : curReport === 'rtn' ? 1900 : curReport === 'tva' ? 2400 : curReport === 'ws' ? 2300 : curReport === 'dg' ? 2000 : curReport === 'dvc' ? 2500 : curReport === 's2o' ? 1800 : curReport === 'rep' ? ($('rpOp').value ? 1300 : 2000) : curReport === 'dd' || curReport === 'ts' ? 1700 : 1600;   // RTN Cheque has 13 columns   // Last Week Compare has two columns per band
   b.style.transform = 'none'; b.style.width = bw + 'px';
   // a wide table (Present mode uses larger fonts) can be wider than the board: widen the board to the content so nothing is cut
   const cw = Math.max(...[...b.querySelectorAll('table, svg, .tiles')].map(e => e.scrollWidth + 44), 0);
@@ -3125,7 +3196,8 @@ const REPORTS = [['total', 'All Operation Total', 'C40 ageing summary by class, 
   ['dd', 'Day by Day Outstanding', 'Every day of the month: Grand Total, Over 30, Over 60, Over 90, Over 120 as charts and a summary table', 'DD'],
   ['ts', 'Truck Shortages', 'Shortages still to be recovered by operation and age (Over 30 / 60 / 90 / 120), month by month and day by day; click an operation for persons and items', 'TS'],
   ['tsd', 'Truck Shortages Day Summary', 'One page for the day: before, new, cleared, remaining', 'SD'],
-  ['dvc', 'Daily Target vs Collection', 'Outstanding over the credit period against the collection, day by day from Monday to Sunday, by operation', 'DT']];
+  ['dvc', 'Daily Target vs Collection', 'Outstanding over the credit period against the collection, day by day from Monday to Sunday, by operation', 'DT'],
+  ['s2o', 'Two Months Sales and Outstanding', 'Sales of the previous two months and how much of them is still unpaid, by operation; older bills apart', '2M']];
 let curReport = REPORTS.some(r => r[0] === store('c40d_report')) ? store('c40d_report') : 'total';
 function listReports() {
   const opNow = curReport === 'trend' ? ($('trOp').value || store('c40d_trOp') || 'ALL') : null;
