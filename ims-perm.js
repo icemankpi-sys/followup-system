@@ -6,6 +6,7 @@
 // v15.0 (2026-12-27): FOC claims to CCS (module ccsfoc) has box 7: one person is None / View / Enter / Confirm, never Enter and Confirm together. v15.3: a level for each ice cream operation (E.fc = {operation: level}), "All operations" covers the rest. Rows of the old module 'foc' are left alone and not shown.
 // v8.4 (2026-12-12): Outstanding has its own box (5) in the editor: a level per operation, apart from the operations ticked for the other modules.
 (function () {
+  // v19.7 (2027-01-02): button "CBL link" (Supabase/130): the link without an end date, the people who signed in with a name through it, Remove / Let in again. They are not in the other lists.
   const LV = ['none', 'view', 'edit', 'full'];
   const LVTXT = {none: 'None', view: 'View', edit: 'Edit', full: 'Full'}, FCTXT = {none: 'None', view: 'View', edit: 'Enter', full: 'Confirm'};
   const ROLES = [
@@ -97,7 +98,7 @@
   const osOf = id => { const m = {}; accOf(id).forEach(a => { if (a.module === 'receivable') m[a.operation] = a.level; }); return m; };
   const osLv = (id, o) => Math.max(0, ...accOf(id).filter(a => ['receivable', '*'].includes(a.module) && [o, '*'].includes(a.operation)).map(a => rk(a.level)));
   function osCard() {
-    const us = uData.users.filter(u => u.active && u.role !== 'admin'), nm = l => l.length ? l.map(u => '<a data-uact="acc" data-id="' + u.id + '" style="cursor:pointer">' + esc(u.full_name || u.username) + '</a>').join(', ') : '<span class="hint">nobody</span>';
+    const us = uData.users.filter(u => u.active && u.role !== 'admin' && !isLk(u)), nm = l => l.length ? l.map(u => '<a data-uact="acc" data-id="' + u.id + '" style="cursor:pointer">' + esc(u.full_name || u.username) + '</a>').join(', ') : '<span class="hint">nobody</span>';
     const all = u => osLv(u.id, '*') > 0, line = (t, f) => '<tr><td>' + t + '</td><td>' + nm(us.filter(u => f(u) === 1)) + '</td><td>' + nm(us.filter(u => f(u) >= 2)) + '</td></tr>';
     return '<div class="card" style="margin-top:12px"><h3>Outstanding: who can open which operation</h3><div class="hint">View = see that operation only. Edit = also write remarks and deadlines. To change: press the name (or the user in the list below), box 5 "Outstanding", Save. Admins see everything and are not listed.</div>'
       + '<div class="wrap" style="box-shadow:none"><table><thead><tr><th>Operation</th><th>View</th><th>Edit</th></tr></thead><tbody>' + line('<b>All operations</b>', u => osLv(u.id, '*'))
@@ -111,23 +112,58 @@
       return '<span class="pm-tag ' + x.l + '" title="' + esc(o) + '">' + esc(pmName(m.split(' ')[0])) + ' · ' + esc(o.length > 22 ? x.o.length + ' ops' : o) + '<i>' + (m.split(' ')[0] === 'ccsfoc' ? FCTXT[x.l] : x.l) + '</i></span>'; }).join('');
   }
 
+  // ---------- CBL link (v19.7) ----------
+  const isLk = u => /^cbl\.(link$|p\.)/i.test(String(u.username || ''));
+  const dt = s => s ? new Date(s).toLocaleString('en-GB', {timeZone: 'Asia/Colombo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
+  let B = null, ARM = '';   // B = cbl_guest_board(); ARM = the button waiting for the second press
+  const lkUrl = () => B && B.link && B.link.token ? location.origin + location.pathname.replace(/[^\/]*$/, '') + 'cbl.html#g=' + B.link.token : '';
+  const rpcL = (f, b) => api('/rest/v1/rpc/' + f, {method: 'POST', body: b || {}});
+  async function loadLk(msg) { try { B = await rpcL('cbl_guest_board'); ARM = ''; if (F.show === 'lk' && $('uMsg')) renderUsers(msg || ''); } catch (e) { B = {err: e.message}; if (F.show === 'lk' && $('uMsg')) renderUsers(''); } }
+  function lkCard() {
+    if (!B) { loadLk(); return '<div class="hint" style="margin-top:12px">Loading the CBL link...</div>'; }
+    if (B.err) return '<div class="card err" style="margin-top:12px">' + esc(B.err) + ' <button class="btn" data-uact="lkload">Try again</button></div>';
+    const url = lkUrl(), q = F.q.toLowerCase(), P = B.people.filter(p => !q || p.name.toLowerCase().includes(q)), on = P.filter(p => p.on), off = P.filter(p => !p.on), two = (k, t, t2) => ARM === k ? t2 : t, R = ' style="text-align:right"';
+    const row = p => '<tr><td><b>' + esc(p.name) + '</b></td><td>' + dt(p.made) + '</td><td>' + dt(p.seen) + '</td><td' + R + '>' + p.comments + '</td><td>' + (p.on ? '<button class="btn d" data-uact="lkrem" data-id="' + p.id + '">' + two(p.id, 'Remove', 'Press again to remove') + '</button>' : '<span class="tag t-b">removed ' + dt(p.removed) + '</span> <button class="btn" data-uact="lkallow" data-id="' + p.id + '">Let in again</button>') + '</td></tr>';
+    return '<div class="card" style="margin-top:12px"><h3>CBL Outstanding link</h3><div class="hint">Opens CBL Colombo, Kandy and Galle outstanding only, with remarks and deadlines. The person types a name and it is shown on every remark. The link has no end date. Anyone who has it can come in, so send it only to the people who need it.</div>'
+      + (B.link ? (url ? '<div class="row2" style="margin-top:8px"><input id="lkUrl" readonly value="' + esc(url) + '" style="flex:1;min-width:220px" aria-label="CBL link"><button class="btn p" data-uact="lkcopy">Copy link</button></div>' : '<div class="pm-warn" style="margin-top:8px">The link is working, but it cannot be shown yet: it was made before links were kept here. Open that link once in any browser (the one you sent in the morning), then press Refresh.</div>')
+        : '<div class="pm-warn" style="margin-top:8px">The link is off. Nobody new can come in.</div>')
+      + '<div class="row2" style="margin-top:8px"><button class="btn" data-uact="lkload">Refresh</button><button class="btn" data-uact="lknew">' + two('new', 'Make a new link', B.link ? 'Press again: the old link stops' : 'Press again to make it') + '</button>' + (B.link ? '<button class="btn d" data-uact="lkstop">' + two('stop', 'Turn the link off', 'Press again to turn it off') + '</button>' : '') + '</div>'
+      + '<div class="hint" style="margin-top:6px">A new link, or turning it off, stops new sign-ins only. People in the list stay in until you remove them. A removed person who still has the working link could type another name, so make a new link too if that matters.</div></div>'
+      + '<div class="card" style="margin-top:12px"><h3>People on the CBL link (' + on.length + ')</h3><div class="wrap" style="box-shadow:none"><table><thead><tr><th>Name typed</th><th>First sign-in</th><th>Last seen</th><th>Remarks</th><th></th></tr></thead><tbody>'
+      + (B.shared && (B.shared.on || B.shared.comments) && !q ? '<tr><td><b>Hiran (CBL link)</b><br><small>shared login of 02-01-2027, before names</small></td><td></td><td></td><td' + R + '>' + B.shared.comments + '</td><td>' + (B.shared.on ? '<button class="btn d" data-uact="lkshared">' + two('shared', 'Remove', 'Press again to remove') + '</button>' : '<span class="tag t-b">off</span>') + '</td></tr>' : '')
+      + on.map(row).join('') + off.map(row).join('') + (P.length ? '' : '<tr><td colspan="5" class="hint">' + (q ? 'No names match.' : 'Nobody has signed in with a name yet.') + '</td></tr>') + '</tbody></table></div></div>';
+  }
+  async function lkClick(act, id) {
+    const key = {lkrem: id, lknew: 'new', lkstop: 'stop', lkshared: 'shared'}[act];
+    if (act === 'lkload') return loadLk();
+    if (act === 'lkcopy') { try { await navigator.clipboard.writeText(lkUrl()); $('uMsg').textContent = 'Link copied.'; } catch (e) { $('lkUrl').select(); $('uMsg').textContent = 'Press Ctrl+C to copy the link.'; } return; }
+    if (key && ARM !== key) { ARM = key; return renderUsers(''); }   // second press does it
+    ARM = ''; const nm = ((B.people || []).find(p => p.id === id) || {}).name || '';
+    if (act === 'lkrem') { await rpcL('cbl_guest_remove', {p_id: id}); return loadLk(nm + ' is removed.'); }
+    if (act === 'lkallow') { await rpcL('cbl_guest_allow', {p_id: id}); return loadLk(nm + ' can come in again with the link.'); }
+    if (act === 'lknew') { await rpcL('cbl_guest_new'); return loadLk('New link made. Copy it and send it.'); }
+    if (act === 'lkstop') { await rpcL('cbl_guest_stop'); return loadLk('The link is off.'); }
+    if (act === 'lkshared') { await rpcL('cbl_guest_shared_stop'); return loadLk('The shared login is removed.'); }
+  }
   const hasOs = u => accOf(u.id).some(a => ['receivable', '*'].includes(a.module));
   // ---------- users page ----------
   renderUsers = function (msg) {
-    const list = uData.users.filter(u => {
+    const US = uData.users.filter(u => !isLk(u)), nLk = B && B.people ? B.people.filter(p => p.on).length : uData.users.filter(u => u.active && /^cbl\.p\./i.test(String(u.username || ''))).length;
+    const list = US.filter(u => {
       const q = F.q.toLowerCase(), hit = !q || [u.full_name, u.username, u.rep_name, u.job_title].some(v => String(v || '').toLowerCase().includes(q));
       const s = F.show, ac = accOf(u.id).length;
       return hit && (s === 'all' || (s === 'admin' && u.role === 'admin') || (s === 'none' && u.role !== 'admin' && !ac && u.active) || (s === 'off' && !u.active) || (s === 'reps' && (u.rep_name || /rep/i.test(u.job_title || ''))) || (s === 'acct' && isAcct(u)) || (s === 'os' && u.role !== 'admin' && hasOs(u)));
     });
-    const cnt = k => uData.users.filter(u => k === 'os' ? u.role !== 'admin' && hasOs(u) : k === 'acct' ? isAcct(u) : k === 'admin' ? u.role === 'admin' : k === 'none' ? u.role !== 'admin' && !accOf(u.id).length && u.active : k === 'off' ? !u.active : k === 'reps' ? (u.rep_name || /rep/i.test(u.job_title || '')) : true).length;
+    const cnt = k => k === 'lk' ? nLk : US.filter(u => k === 'os' ? u.role !== 'admin' && hasOs(u) : k === 'acct' ? isAcct(u) : k === 'admin' ? u.role === 'admin' : k === 'none' ? u.role !== 'admin' && !accOf(u.id).length && u.active : k === 'off' ? !u.active : k === 'reps' ? (u.rep_name || /rep/i.test(u.job_title || '')) : true).length;
     let h = '<div class="card"><div class="pm-top"><h2 class="pt" style="margin:0">Permission</h2><input id="pmQ" class="pm-search" placeholder="Search name, username, rep, job title" value="' + esc(F.q) + '"><button class="btn p" data-uact="newtoggle">+ New user</button></div>'
-      + '<div class="pm-chips" style="margin-top:10px">' + [['all', 'All'], ['reps', 'Sales reps'], ['acct', 'Accountants'], ['os', 'Outstanding'], ['none', 'No access'], ['admin', 'Admins'], ['off', 'Switched off']].map(c => '<button class="pm-chip' + (F.show === c[0] ? ' on' : '') + '" data-uact="show" data-id="' + c[0] + '">' + c[1] + ' (' + cnt(c[0]) + ')</button>').join('') + '</div>'
+      + '<div class="pm-chips" style="margin-top:10px">' + [['all', 'All'], ['reps', 'Sales reps'], ['acct', 'Accountants'], ['os', 'Outstanding'], ['lk', 'CBL link'], ['none', 'No access'], ['admin', 'Admins'], ['off', 'Switched off']].map(c => '<button class="pm-chip' + (F.show === c[0] ? ' on' : '') + '" data-uact="show" data-id="' + c[0] + '">' + c[1] + ' (' + cnt(c[0]) + ')</button>').join('') + '</div>'
       + '<div class="err" id="uMsg" style="margin-top:6px">' + esc(msg || '') + '</div>'
       + (F.newOpen ? '<div class="pm-new"><input id="nName" placeholder="Full name"><input id="nUser" placeholder="Username or email"><input id="nPass" type="password" placeholder="Password (8+ characters)" autocomplete="new-password"><select id="nRole"><option value="user">User</option><option value="admin">Admin</option></select><button class="btn p" data-uact="create">Create and set access</button></div>' : '')
       + '</div>';
     if (F.show === 'acct') h += acctCard();
     if (F.show === 'os') h += osCard();
-    h += '<div class="pm-list">' + (list.map(u => '<div class="pm-user' + (u.active ? '' : ' off') + '" data-uact="acc" data-id="' + u.id + '"><div class="pm-av">' + esc(initials(u.full_name || u.username)) + '</div>'
+    if (F.show === 'lk') h += lkCard();
+    else h += '<div class="pm-list">' + (list.map(u => '<div class="pm-user' + (u.active ? '' : ' off') + '" data-uact="acc" data-id="' + u.id + '"><div class="pm-av">' + esc(initials(u.full_name || u.username)) + '</div>'
       + '<div class="pm-who"><b>' + esc(u.full_name || u.username) + (u.active ? '' : ' <span class="tag t-b">off</span>') + '</b><span class="pm-un">@' + esc(String(u.username || '').replace(/@iceman-followup\.local$/i, '')) + '</span><small>' + esc([u.job_title, u.rep_name ? 'rep: ' + u.rep_name : ''].filter(Boolean).join(' · ')) + '</small></div>'
       + '<div class="pm-acc">' + summary(u) + '</div>'
       + '<div class="pm-act"><button class="btn p" data-uact="acc" data-id="' + u.id + '">Edit access</button><button class="btn" data-uact="pwd" data-id="' + u.id + '">Password</button><button class="btn" data-uact="role" data-id="' + u.id + '">' + (u.role === 'admin' ? 'Make User' : 'Make Admin') + '</button><button class="btn d" data-uact="act" data-id="' + u.id + '">' + (u.active ? 'Switch off' : 'Switch on') + '</button></div></div>').join('') || '<div class="hint">No users match.</div>') + '</div>';
@@ -141,7 +177,8 @@
   permClick = async function (b) {
     const act = b.dataset.uact, id = b.dataset.id;
     try {
-      if (act === 'show') { F.show = id; renderUsers(''); }
+      if (act === 'show') { F.show = id; if (id === 'lk') B = null; ARM = ''; renderUsers(''); }
+      else if (/^lk/.test(act)) await lkClick(act, id);
       else if (act === 'newtoggle') { F.newOpen = !F.newOpen; renderUsers(''); if (F.newOpen) $('nName').focus(); }
       else if (act === 'create') {
         const nm = nk($('nName').value), un = $('nUser').value.trim(), unk = un.toLowerCase().split('@')[0];
@@ -212,7 +249,7 @@
     if (!$('pmBack')) { const b = document.createElement('div'); b.id = 'pmBack'; b.onclick = closeEditor; document.body.appendChild(b); }
     let d = $('pmDrawer'); if (!d) { d = document.createElement('div'); d.id = 'pmDrawer'; document.body.appendChild(d); d.onclick = drawerClick; d.oninput = drawerInput; }
     const u = E.u, admin = u.role === 'admin', rl = ROLES.find(r => r.k === E.role), dd = diff(), allOps = E.ops.includes('*'), rp = admin ? '' : repProblem();
-    const others = uData.users.filter(x => x.id !== u.id && x.role !== 'admin' && accOf(x.id).length);
+    const others = uData.users.filter(x => x.id !== u.id && x.role !== 'admin' && !isLk(x) && accOf(x.id).length);
     const coveredAll = E.lv['*'] && E.lv['*'] !== 'none';
     let h = '<div class="pm-dh"><div class="pm-av" style="background:#fff">' + esc(initials(u.full_name || u.username)) + '</div><b>' + esc(u.full_name || u.username) + '<br><small style="opacity:.75;font-weight:400">' + esc(u.username) + '</small></b><button class="hbtn" data-pm="close">Close</button></div><div class="pm-db">';
     if (admin) h += '<div class="pm-warn">This user is an Admin and can do everything. Use "Make User" on the list to give limited access.</div>';
