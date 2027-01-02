@@ -39,6 +39,7 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",
 [data-theme="dark"] .tile .k{filter:brightness(1.6)}
 .tile .v{font-size:28px;font-weight:700;margin-top:2px;white-space:nowrap}
 .tile .p{font-size:14px;color:var(--mute)}
+.tiles.t6{grid-template-columns:repeat(6,1fr)} @media screen{.tiles.t6 .tile .v{font-size:25px}} @media print{.tiles.t6{gap:8px} .tiles.t6 .tile{padding:8px 10px} .tiles.t6 .tile .v{font-size:16px} .tiles.t6 .tile .k{font-size:14px} .tiles.t6 .tile .p{font-size:10.5px}}   /* CBL: Over 45 days too (v19.6) */
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{border:1px solid var(--line);padding:6px 10px;font-size:17px;white-space:nowrap}
 th{background:var(--head);color:var(--headink);font-size:17px;text-align:center}
@@ -1647,7 +1648,7 @@ function renderDrill() {
   const agg = (name, ls) => { const o = {name, lines: ls, n: ls.length, nj: 0, jn: 0, total: 0, old: 0}; BK.forEach(b => o[b] = 0);
     ls.forEach(r => { const v = Number(r.remaining); o.total += v; if (isJ(r)) { o.jn += v; o.nj++; return; } o[drBand(r.days)] += v; if (drBandF(r.days) !== drBand(r.days)) o[drBandF(r.days)] += v; o.old = Math.max(o.old, Number(r.days || 0)); });
     if (ls.length && o.nj === ls.length) o.old = Math.max(...ls.map(r => Number(r.days || 0)));   // journals only
-    o.o30 = o.d31_60 + o.d61_90 + o.d91_120 + o.over120; o.o60 = o.o30 - o.d31_60; o.o90 = o.o60 - o.d61_90; return o; };
+    o.o30 = o.d31_60 + o.d61_90 + o.d91_120 + o.over120; o.o60 = o.o30 - o.d31_60; o.o90 = o.o60 - o.d61_90; o.o45 = o.o60 + o.d46_60; return o; };
   const byC = new Map(); L.forEach(r => { const c = r.customer || '(no name)'; if (!byC.has(c)) byC.set(c, []); byC.get(c).push(r); });
   const all = [...byC.entries()].map(([c, ls]) => agg(c, ls)), T = agg('Total', L), TA = L === LA ? T : agg('All', LA), nAll = new Set(LA.map(r => r.customer || '(no name)')).size;
   const q = DRQ.trim().toUpperCase();
@@ -1693,9 +1694,9 @@ function renderDrill() {
     `<td class="n${cs(id + '|total')}"${ck(id + '|total', o.total)}>${money(o.total)}</td><td class="n">${o.n}</td><td class="n">${o.old}</td></tr>`;
   const pct = v => TA.total ? (v / TA.total * 100).toFixed(1) + '% of ' + esc(who) : '';
   const tile = (k, v, c, p) => `<div class="tile" style="--c:${c}"><div class="k">${k}</div><div class="v">Rs ${money(v)}${$('units').value === 'mn' ? ' Mn' : ''}</div><div class="p">${p}</div></div>`;
-  const tiles = !$('oTiles').checked ? '' : `<div class="tiles">
+  const tiles = !$('oTiles').checked ? '' : `<div class="tiles${is45() ? ' t6' : ''}">
     ${tile('Total outstanding', TA.total, 'var(--head)', `${nAll} customers · ${TA.n - TA.nj} invoices${TA.nj ? ` · ${TA.nj} journals (net Rs ${money(TA.jn)})` : ''}`)}
-    ${tile('Over 30 days', TA.o30, '#f9a825', pct(TA.o30))}${tile('Over 60 days', TA.o60, '#ef6c00', pct(TA.o60))}
+    ${tile('Over 30 days', TA.o30, '#f9a825', pct(TA.o30))}${is45() ? tile('Over 45 days', TA.o45, '#f57c00', pct(TA.o45)) : ''}${tile('Over 60 days', TA.o60, '#ef6c00', pct(TA.o60))}
     ${tile('Over 90 days', TA.o90, '#d84315', pct(TA.o90))}${tile('Over 120 days', TA.over120, '#c62828', pct(TA.over120))}</div>`;
   // the class line on the main table (B2001 summary, or B2011 rebuilt) vs these B2011 lines: say so when they differ
   const src = (nc ? [] : rows).find(r => r.company + '|' + r.class === DR.rk), notes = [], T0 = LA0.reduce((a, r) => a + Number(r.remaining), 0);
