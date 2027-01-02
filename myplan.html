@@ -192,7 +192,11 @@ body{padding:10px 12px}
 .em-item{margin:6px 0} .em-item .rt-card{margin:0;border-top-left-radius:0;border-top-right-radius:0;border-top:0}
 .em button.em-head{display:flex;align-items:center;gap:9px;width:100%;text-align:left;padding:10px 12px;border-left:6px solid var(--p2);border-radius:10px;font-size:10.5pt;color:var(--navy)}
 .em button.em-head:hover{background:var(--blues)} .em button.em-head.P1{border-left-color:var(--p1)} .em button.em-head.P3,.em button.em-head.sent{border-left-color:var(--p3)}
-.em-item.open>button.em-head{background:var(--blues);border-bottom-left-radius:0;border-bottom-right-radius:0}
+.em-item.open button.em-head{background:var(--blues);border-bottom-left-radius:0;border-bottom-right-radius:0}
+.em-line{display:flex;align-items:center;gap:6px} .em-line .em-head{flex:1;min-width:0} .em .em-ck{flex:none;width:17px;height:17px;margin:0;cursor:pointer}
+.em button.em-x{font-size:12pt;padding:6px 8px;flex:none} .em-pick{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 2px} .em button.em-del{background:var(--p1s);border-color:#f5c2bd;color:var(--p1);font-weight:700}
+.em-undo{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:50;display:flex;gap:12px;align-items:center;background:var(--navy);color:#fff;border-radius:10px;padding:9px 14px;font-size:10.5pt;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.em-gone{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:7px 10px;border:1px dashed var(--line);border-radius:9px;margin:5px 0;color:var(--muted)} .em-gone .em-ht{flex:1;min-width:180px}
 .em-head .em-ar{flex:none;width:12px;color:var(--muted);transition:transform .15s} .em-item.open .em-ar{transform:rotate(90deg)}
 .em-head .em-ht{flex:1;min-width:0;font-weight:700;overflow-wrap:anywhere}
 @media print{.em-row,.em-lang,.em-book{display:none!important}}
@@ -563,7 +567,7 @@ function renderR() {
 }
 
 // ---------- tab 4: Emails to Send (v12.0). The page only prepares and copies; the email is sent by hand from Outlook ----------
-const M = {list: [], date: '', lang: {}, ready: false, err: '', book: null, bookErr: '', showBook: false, q: '', fold: {}, open: {}};   // open: the emails that are unfolded (v12.7: only the headlines are shown)
+const M = {list: [], date: '', lang: {}, ready: false, err: '', book: null, bookErr: '', showBook: false, q: '', fold: {}, open: {}, pick: {}, undo: [], undoT: 0};   // pick: ticked emails, undo: the last deleted ones (v19.4); open: the emails that are unfolded (v12.7: only the headlines are shown)
 const mbox = $('tab-emails'), HOME = '@icemanlk.com';
 const ts = s => Date.parse(s || '') || 0, dayOf = s => ts(s) ? ymd(new Date(ts(s))) : '';
 const mails = s => String(s || '').match(/[^\s<>;,"()]+@[^\s<>;,"()]+\.[^\s<>;,"()]+/g) || [];
@@ -650,7 +654,7 @@ function mcard(x) {
   top.appendChild(label('යවන දිනය', dayIn(x.date, 'යවන්න තියෙන දිනය', v => { if (v) { set('date', v); renderM(); } })));
   const dl = dayIn(x.deadline, 'Deadline', v => { set('deadline', v); renderM(); }); dl.classList.toggle('late', !sent && !!x.deadline && x.deadline < today()); top.appendChild(label('Deadline', dl));
   const rp = mk('input'); rp.type = 'checkbox'; rp.checked = !!x.reply; rp.addEventListener('change', () => { if (rp.checked && !x.thread) x.thread = x.subject || ''; if (!rp.checked && !x.subject) x.subject = x.thread || ''; set('reply', rp.checked); renderM(); }); top.appendChild(label('Reply එකක්', rp));
-  const del = btn('em-x', '🗑', () => { if (del.dataset.ask) { x.deleted = true; touchM(x); renderM(); } else { del.dataset.ask = '1'; del.textContent = 'Delete කරන්නද? ආයෙත් click කරන්න'; setTimeout(() => { delete del.dataset.ask; del.textContent = '🗑'; }, 4000); } }); del.title = 'Delete'; top.appendChild(del);
+  const del = btn('em-x', '🗑', () => delM([x])); del.title = 'Delete'; top.appendChild(del);
   c.appendChild(top);
   const t = mk('input', 'em-title'); t.value = x.title || ''; t.placeholder = 'මේ email එක මොකක්ද (ඔයාට බලාගන්න විතරයි, email එකට යන්නේ නැහැ)'; t.addEventListener('input', () => set('title', t.value)); c.appendChild(t);
   if (x.note) c.appendChild(mk('div', 'rt-warn', '📎 ' + x.note));
@@ -676,6 +680,13 @@ function mcard(x) {
 }
 // v12.7 (Oshan, 2026-12-25): one line per email; a click on the headline unfolds the email, another click folds it again
 const headOf = x => x.title || subjectOf(x) || '(නමක් නැති email එකක්)';
+// v19.4 (Oshan, 2027-01-02): delete on every line, several at once with the ticks; "undo" for 15 seconds, and for 14 days under "Delete කරපු emails"
+function delM(xs) { xs.forEach(x => { x.deleted = true; x.deletedAt = now(); delete M.open[x.id]; delete M.pick[x.id]; touchM(x); }); M.undo = xs.map(x => x.id); clearTimeout(M.undoT); M.undoT = setTimeout(() => { M.undo = []; undoBar(); }, 15000); renderM(); }
+function backM(ids) { M.list.filter(x => x.deleted && ids.includes(x.id)).forEach(x => { x.deleted = false; x.deletedAt = ''; touchM(x); }); M.undo = []; clearTimeout(M.undoT); renderM(); }
+function undoBar() { const o = $('em-undo'); if (o) o.remove(); if (!M.undo.length) return; const d = mk('div', 'em-undo tk-ui'), ids = M.undo; d.id = 'em-undo'; d.appendChild(mk('span', '', '🗑 Emails ' + ids.length + ' ක් delete කළා')); d.appendChild(btn('', '↩ ආපහු ගන්න', () => backM(ids))); mbox.appendChild(d); }
+const picked = () => liveM().filter(x => M.pick[x.id]);
+function pickBar() { const b = $('em-pick'); if (!b) return; const p = picked(), d = M.date || today(), u = unsent(d), all = u.length && u.every(x => M.pick[x.id]); b.textContent = ''; b.appendChild(btn('', all ? '☐ තේරීම අයින් කරන්න' : '☑ ඔක්කොම තෝරන්න', () => { M.pick = {}; if (!all) u.forEach(x => { M.pick[x.id] = 1; }); renderM(); })); if (p.length) b.appendChild(btn('em-del', '🗑 තෝරපු emails ' + p.length + ' delete කරන්න', () => delM(picked()))); }
+const delRow = x => { const r = mk('div', 'em-gone'); r.appendChild(mk('span', 'em-ht', headOf(x))); r.appendChild(mk('span', 'gr-t', dmy(x.date || ''))); r.appendChild(btn('', '↩ ආපහු ගන්න', () => backM([x.id]))); return r; };
 function mrow(x) {
   const sent = !!x.sentAt, day = M.date || today(), pr = /^P[123]$/.test(x.priority) ? x.priority : 'P2', it = mk('div', 'em-item'); it.dataset.row = x.id;
   const ht = mk('span', 'em-ht', headOf(x)), h = btn('em-head ' + pr + (sent ? ' sent' : ''), '', () => { if (M.open[x.id]) delete M.open[x.id]; else M.open[x.id] = 1; paint(); tools(); });
@@ -686,11 +697,12 @@ function mrow(x) {
     if (!x.reply && !mails(x.to).length) h.appendChild(mk('span', 'pill over', 'To නැහැ'));
   }
   const paint = () => { const o = !!M.open[x.id]; it.classList.toggle('open', o); h.setAttribute('aria-expanded', o); const c = it.children[1]; if (c) c.remove(); if (o) { const n = mcard(x); n.addEventListener('input', () => { ht.textContent = headOf(x); }); it.appendChild(n); } };
-  it.appendChild(h); paint(); return it;
+const line = mk('div', 'em-line'), ck = mk('input', 'em-ck tk-ui'), bin = btn('em-x tk-ui', '🗑', () => delM([x])); ck.type = 'checkbox'; ck.checked = !!M.pick[x.id]; ck.title = 'තෝරන්න'; ck.setAttribute('aria-label', 'තෝරන්න: ' + headOf(x)); ck.addEventListener('change', () => { if (ck.checked) M.pick[x.id] = 1; else delete M.pick[x.id]; pickBar(); }); bin.title = 'Delete'; bin.setAttribute('aria-label', 'Delete: ' + headOf(x));
+  line.append(ck, h, bin); it.appendChild(line); paint(); return it;
 }
 function tools() { const b = $('em-shut'); if (b) b.style.display = Object.keys(M.open).length ? '' : 'none'; }
 function addMail() { const x = {id: 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date: M.date && M.date > today() ? M.date : today(), title: '', reply: false, thread: '', subject: '', to: '', cc: '', bodySi: '', bodyEn: '', priority: 'P2', deadline: '', note: '', createdAt: now(), sentAt: '', sentMarkAt: ''}; if (M.date && M.date < today()) M.date = ''; M.list.push(x); M.open[x.id] = 1; touchM(x); renderM(); const f = mbox.querySelector('[data-id="' + x.id + '"] .em-title'); if (f) { f.scrollIntoView({block: 'center'}); f.focus(); } }
-function fold(key, title, list) { if (!list.length) return; const d = mk('details'), s = mk('summary', '', title + ' (' + list.length + ')'); d.open = !!M.fold[key]; d.appendChild(s); const fill = () => { if (d.open && d.childNodes.length === 1) list.forEach(x => d.appendChild(mrow(x))); }; d.addEventListener('toggle', () => { M.fold[key] = d.open; fill(); }); fill(); mbox.appendChild(d); }
+function fold(key, title, list, row) { if (!list.length) return; const d = mk('details'), s = mk('summary', '', title + ' (' + list.length + ')'); d.open = !!M.fold[key]; d.appendChild(s); const fill = () => { if (d.open && d.childNodes.length === 1) list.forEach(x => d.appendChild((row || mrow)(x))); }; d.addEventListener('toggle', () => { M.fold[key] = d.open; fill(); }); fill(); mbox.appendChild(d); }
 function renderM() {
   mbox.textContent = ''; const day = M.date || today(), top = mk('div', 'rt-top tk-ui');
   top.appendChild(btn('main', '+ Email එකක්', addMail)); top.append('දිනය: '); top.appendChild(dayIn(day, 'දිනය', v => { M.date = v === today() ? '' : v; renderM(); }));
@@ -701,8 +713,10 @@ function renderM() {
   const by = (a, b) => (a.priority || 'P2').localeCompare(b.priority || 'P2') || (a.deadline || '9999').localeCompare(b.deadline || '9999') || (a.date || '').localeCompare(b.date || '') || (a.createdAt || '').localeCompare(b.createdAt || '');
   const u = unsent(day).sort(by), all = liveM(), s = all.filter(x => x.sentAt && (dayOf(x.sentAt) === day || x.date === day)).sort((a, b) => ts(b.sentAt) - ts(a.sentAt)), fut = all.filter(x => !x.sentAt && x.date > day).sort((a, b) => a.date.localeCompare(b.date) || by(a, b));
   const sm = mk('div', 'rt-sum'); [[u.length, 'යවන්න තියෙන emails'], [u.filter(x => x.date < day).length, 'කලින් දවස් වලින් ඉතුරු ඒවා'], [u.filter(x => outside(x.to + ';' + x.cc).length).length, 'පිට company වලට යන ඒවා'], [s.length, 'මේ දවසේ යැව්ව ඒවා']].forEach(q => { const d = mk('div'); d.appendChild(mk('b', '', q[0])); d.appendChild(mk('span', '', q[1])); sm.appendChild(d); }); mbox.appendChild(sm);
+  if (u.length) { const pb = mk('div', 'em-pick tk-ui'); pb.id = 'em-pick'; mbox.appendChild(pb); pickBar(); }
   u.forEach(x => mbox.appendChild(mrow(x))); if (!u.length) mbox.appendChild(mk('div', 'mp-empty', dmy(day) + ' දිනට යවන්න තියෙන emails නැහැ.'));
   fold('later', 'ඉදිරි දවස් වල emails', fut); fold('sent', '✓ යැව්ව emails', s);
+  fold('gone', '🗑 Delete කරපු emails (දවස් 14ක්)', M.list.filter(x => x.deleted && ts(x.deletedAt) > Date.now() - 14 * 864e5).sort((a, b) => ts(b.deletedAt) - ts(a.deletedAt)), delRow); undoBar();
 }
 // address book: only what is in the database (RTN contacts, mail_cdo, mail_cdo_cc, Email Addresses page)
 function book() {
